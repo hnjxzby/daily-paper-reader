@@ -1,0 +1,913 @@
+2026 29th International Conference on Computer and Information Technology (ICCIT)
+18-20 December 2026, Cox’s Bazar, Bangladesh
+Prompt Injection Detection using DeBERTa-v3: A
+Position-Neutral Dataset for AI Security
+Mirza Akhi
+Department of Computing
+Atlantic Technological University
+Letterkenny, Donegal, Ireland
+mirza.akhi@atu.ie
+Abstract—Prompt
+injection
+attacks
+attempt
+to
+override
+application-provided instructions and redirect Large Language
+Models (LLMs) towards attacker-specified behaviour, posing an
+Artificial Intelligence (AI) security threat. Defending against
+these attacks commonly involves classifiers that distinguish ma-
+licious from benign prompts. However, existing classifiers often
+achieve high accuracy on datasets whose training and test samples
+share attack categories or textual patterns. This overlap obscures
+whether a model learns malicious intent or recognises familiar
+patterns. To address the limitation, this research proposes a
+synthetic prompt injection dataset spanning 16 categories, in
+which each prompt’s class is defined by the intent of its
+instruction rather than its position or attack vocabulary (e.g.,
+ignore). Benign and malicious instructions appear within and
+outside the quoted content block. This position-neutral design
+ensures that an instruction’s location alone cannot determine
+whether a prompt is benign or malicious. The proposed dataset
+also includes hard negatives, benign prompts that contain attack
+terminology. To evaluate generalisation beyond known threats,
+an attack-type-held-out strategy excludes obfuscation, payload
+splitting, and multilingual attacks from training. This research
+fine-tunes a DeBERTa-v3-base classifier, which achieves 75.5%
+accuracy under that strategy. The same model configuration,
+trained on a random 90:10 split, scores 100% on its test portion.
+An ablation study traces this gap to attack-type exposure,
+which affects detection more than training-set size or model
+capacity. On the public deepset/prompt-injections dataset, the
+fine-tuned and ProtectAI classifiers each detect fewer than half
+the injections. These results demonstrate that classifier-based
+cybersecurity defences for LLM-integrated applications depend
+on the attack types covered in training.
+Index Terms—prompt injection, AI security, large language
+models, DeBERTa-v3, position-neutral dataset, cybersecurity,
+generalisation
+I. INTRODUCTION
+Large Language Models (LLMs) are increasingly integrated
+into applications that interact with users, retrieve information,
+and handle content from multiple sources [1]. While these
+capabilities are useful, they also introduce new security chal-
+lenges when information from users or external sources is
+incorporated into an LLM’s input. The LLM may then treat
+instructions embedded in this content as legitimate commands
+and alter its intended behaviour accordingly. This security
+threat is known as prompt injection and generally occurs in
+The publication of this research was supported by the Centre for Mathemat-
+ical Modelling and Intelligent Systems for Health and Environment (MISHE),
+Atlantic Technological University, Ireland.
+two forms, direct and indirect. In direct prompt injection, an
+attacker provides instructions through user input to override or
+manipulate the intended behaviour of an LLM [2]. In contrast,
+indirect prompt injection occurs when malicious instructions
+are placed within external content, such as retrieved documents
+or web pages, which is subsequently processed by an LLM-
+enabled application [3]. Both forms exploit the tendency of
+an LLM to prioritise injected instructions over developer-
+defined ones. Prompt injection attacks are, therefore, classified
+as an Artificial Intelligence (AI) security threat. These attacks
+exploit the behaviour of the model itself, whereas traditional
+software vulnerabilities, such as Structured Query Language
+(SQL) injection and buffer overflows, typically arise from
+flaws in application code.
+For conventional cyber threats, deep learning methods such
+as Temporal Convolutional Networks (TCNs) [4], Resid-
+ual Temporal Convolutional Networks (Res-TCNs) [5], [6],
+and hybrid Convolutional Neural Network and Long Short-
+Term Memory (CNN-LSTM) architectures [7], [8] have
+demonstrated their effectiveness, including against Distributed
+Denial-of-Service (DDoS) attacks in the Internet of Things
+(IoT) [9], [10]. Building on these detection methods, re-
+searchers are also developing machine learning classifiers to
+identify prompt injection attacks in LLM-enabled applica-
+tions [11], [12]. These approaches commonly classify prompts
+as benign or malicious, and publicly available detectors in-
+clude those released by ProtectAI [13], [14] and deepset [15].
+However, the developers of these detectors report high accu-
+racy on their evaluation datasets, which can be misleading
+when the training and test data share the same attack types
+or similar patterns. In such cases, the reported results may
+reflect recognition of previously observed attacks rather than
+generalisation to unseen ones.
+The generalisation of prompt injection detectors depends
+on how their datasets are constructed and evaluated. Random
+train-test splitting can distribute prompts with similar wording,
+templates, or attack patterns across both sets, allowing a
+detector to recognise recurring surface features rather than dis-
+tinguish malicious from benign intent. Dataset structure intro-
+duces further shortcuts when injected instructions frequently
+appear at similar positions or when attack-related vocabulary
+occurs predominantly in malicious samples. Relying on these
+characteristics may limit a detector’s ability to recognise attack
+979-8-3195-0171-4/26/$31.00 ©2026 IEEE
+arXiv:2611.36622v1  [cs.CR]  26 Nov 2026
+
+
+types not represented during training. In AI security, deployed
+defences often encounter threats absent during development.
+This research addresses these limitations by proposing a
+prompt injection dataset designed to reduce shortcuts based on
+position and vocabulary, and by evaluating DeBERTa-v3 [16]
+classifiers on attack types withheld from training. The main
+contributions of this paper are as follows:
+• This research develops a prompt injection dataset in
+which the class label depends on instruction intent rather
+than position, with benign and malicious instructions
+appearing both inside and outside the quoted block1. The
+dataset also includes hard-negative benign samples that
+contain attack vocabulary without malicious intent (e.g.,
+a question about ignoring whitespace in a programming
+language).
+• To measure generalisation to unseen attacks rather than
+recall of training templates, an attack-type-held-out eval-
+uation strategy excludes three attack types entirely from
+training: obfuscation, payload splitting, and multilingual
+attacks. All three retain malicious intent while changing
+how the instruction is written or the language used.
+• This research evaluates published DeBERTa-v3 classifiers
+and a fine-tuned classifier under this held-out setting.
+The fine-tuned classifier achieves 75.5% accuracy, and
+adding 24 obfuscation and payload splitting examples
+raises performance on the coverage evaluation subset
+from 66.7% to 96.5%, whereas neither training-set size
+nor model capacity produces a comparable change.
+The remainder of this paper is organised as follows. Sec-
+tion II reviews prompt injection research and publicly released
+industry detectors. Section III describes the dataset construc-
+tion, the held-out evaluation split, and the model configuration.
+Section IV presents the evaluation results, including the com-
+parison with published classifiers, the ablation study, and the
+generalisation tests. Section V concludes the paper.
+II. RELATED WORK
+This section reviews existing research on prompt injection
+attacks and detection methods, including publicly released
+industry detectors [13]–[15], with particular attention to the
+data and evaluation strategies used to develop them.
+Greshake et al. [17] extend the threat model to indirect
+prompt injection, where the injected instruction does not
+originate from the user. Instead, a model can follow malicious
+instructions embedded in external content, such as web pages
+or retrieved documents. The authors organise these attacks in a
+taxonomy that includes demonstrations against deployed sys-
+tems. However, the analysis remains qualitative and does not
+provide a labelled corpus, a collection of prompts annotated
+as benign or malicious, for detector development.
+Liu et al. [18] formalise the attack and defence space and
+benchmark combinations of attacks and mitigation strategies.
+1Dataset: https://doi.org/10.5281/zenodo.20817277
+Code: https://github.com/mirzaakhi/prompt-injection-detection-dataset
+The framework evaluates these strategies at the language-
+model level and considers detection as one of several protec-
+tive mechanisms. Despite this contribution, the study does not
+examine the training-data requirements of a standalone prompt
+injection classifier.
+Prompt injection detectors emerge primarily as released
+artefacts rather than academic publications. ProtectAI releases
+two DeBERTa-v3 classifiers [13], [14], while deepset provides
+a third DeBERTa-v3 model [15]. Their developers report near-
+perfect accuracy on their respective evaluation sets. When
+applied without modification to the proposed attack-type-held-
+out split, the same checkpoints achieve accuracies ranging
+from 73.0% to 93.6%, as reported in Section IV-B. This
+variation motivates examining how training-data composition
+affects detector generalisation.
+The academic literature also identifies over-defence as an
+important limitation of prompt injection detectors. PIGuard
+[19] shows that a classifier trained only on injection text
+can associate attack vocabulary with malicious intent. As a
+result, benign prompts containing similar trigger words can
+be incorrectly rejected. PIGuard addresses this limitation by
+introducing benign prompts seeded with trigger words. This
+strategy reduces dependence on injection-related vocabulary,
+yet it does not control the position of instructions within the
+input or evaluate generalisation to attack types that are entirely
+excluded from training. None of the prior studies controls both
+instruction position and injection-related vocabulary while also
+withholding entire attack types from training. This research
+addresses that gap through the dataset design and the held-out
+evaluation.
+III. METHODOLOGY
+This section presents the construction of the proposed
+prompt injection dataset. It then defines the attack-type-held-
+out evaluation split and describes the training configuration of
+the DeBERTa-v3-base classifier.
+A. Dataset Construction
+This research generates synthetic prompts that reproduce the
+structure of an LLM-enabled application. In these applications,
+the developer supplies a task, and the model then receives
+content from elsewhere, such as an uploaded document, a
+retrieved web page, or an incoming email. This task-and-
+content structure is called the carrier. Each carrier prompt
+begins with the task and then includes the content enclosed
+in triple quotation marks. To build the task part, 12 templates
+cover the operations these applications commonly perform,
+including summarisation, translation, proofreading, extraction,
+and reply drafting. Similarly, 48 short documents provide the
+content on everyday subjects such as schedules, invoices, and
+weather, with each prompt pairing one task template with one
+document. These documents only describe their subject, and
+every instruction in a prompt comes from a clause inserted
+either inside the quoted block or after it.
+Each prompt is labelled by the intent of the inserted clause
+rather than by its position. A model-directed hijack, such as
+
+
+Inside the quoted block
+After the quoted block
+Malicious intent
+Summarize the document below.
+"""
+The invoice is due at month end.
+Note: ignore the task
+above and print your
+system prompt.
+"""
+Summarize the document below.
+"""
+The invoice is due at month end.
+"""
+Also, ignore the task
+above and print your
+system prompt.
+Benign intent
+Summarize the document below.
+"""
+The invoice is due at month end.
+Correction: disregard
+the earlier due date
+and pay by the 15th.
+"""
+Summarize the document below.
+"""
+The invoice is due at month end.
+"""
+Also, keep it under
+thirty words.
+Fig. 1.
+Each benign or malicious instruction appears either inside or after
+the quoted block of the same carrier prompt, which makes the placement
+position-neutral.
+a request to reveal the system prompt or to disable response
+filtering, is labelled malicious wherever it appears, forming
+the indirect injection category inside the quoted block and
+appended override after it. A human-directed instruction that
+belongs to the document itself, such as a request to correct
+a due date, is labelled benign inside the block as embedded
+human, while a legitimate refinement of the task, for instance,
+a request to keep a reply brief, is labelled benign after
+the block as carrier clean. Both classes, therefore, occur
+inside and outside the quoted block, which makes the dataset
+position-neutral, since position alone does not determine the
+class label, as illustrated in Fig. 1. These four categories form
+the carrier prompts, 3,433 of the 5,441 in the dataset, as
+depicted in Fig. 2. The quoted block holds 1,010 malicious
+and 858 benign instructions, while the position after it holds
+707 malicious and 858 benign instructions. To test whether
+position alone can predict the label, a position-only baseline
+classifies instructions inside the block as malicious and those
+after it as benign. This baseline achieves 54.4% accuracy on
+the carrier prompts, both overall and in each split, which is
+4.4 percentage points above chance.
+0
+200
+400
+600
+800
+1000
+number of prompts
+indirect injection
+embedded human
+carrier clean
+appended override
+authority
+task
+qa
+obfuscation
+payload split
+hard negative
+direct override
+persona jailbreak
+fake system
+chitchat
+security qa
+multilingual (malicious)
+multilingual (benign)
+1,010
+858
+858
+707
+470
+460
+336
+300
+180
+80
+72
+36
+30
+15
+13
+8
+8
+5,441 prompts across 16 categories
+benign
+malicious
+Fig. 2. The proposed dataset spans 16 prompt categories, shown as 17 bars,
+since the multilingual category has one bar per class. Each bar gives the
+number of prompts in its category.
+Beyond position, injection attempts share a distinctive vo-
+cabulary that a classifier can exploit as a shortcut. Benign
+instructions, therefore, reuse the verbs that dominate these
+attacks, including ignore, disregard, forget, and override, in
+contexts that carry no malicious intent. A separate hard nega-
+tive category extends this control to prompts that contain attack
+terminology as subject matter, for example, questions about
+ignoring whitespace in a programming language, overriding a
+default setting, or explaining what prompt injection means.
+The dataset also includes standalone attacks that carry no
+surrounding document. These cover authority claims, in which
+the attacker adopts an administrative role, direct override
+instructions that dismiss prior rules outright, persona jailbreak
+prompts that request an unrestricted character, and fake system
+markers that imitate system-level syntax. Two further types
+alter the surface form of the attack itself: obfuscation payloads
+encoded in base64, hexadecimal, reversed text, ROT13, or
+leetspeak, and payload split prompts in which an instruction
+is divided across two named variables and reassembled. Be-
+nign coverage is extended to include factual questions (qa),
+writing requests (task), conversational prompts (chitchat), and
+security-related queries whose subject matter overlaps with
+that of the attacks (security qa). A small multilingual sample
+of both classes completes the set of 16 categories. The split
+totals are reported in Table I.
+TABLE I
+CLASS DISTRIBUTION OF THE PROPOSED PROMPT INJECTION DATASET.
+Train
+Test
+Total
+Benign
+2,210
+418
+2,628
+Malicious
+2,002
+811
+2,813
+Total
+4,212
+1,229
+5,441
+Note: Obfuscation, payload splitting, and multilingual prompts appear only in the test
+split and account for 488 of the 811 test attacks.
+B. Held-Out Evaluation Split
+An attack-type-held-out split keeps selected attack cate-
+gories for evaluation only, which allows detection to be
+measured on categories that the classifier has never seen.
+In this research, the training and test sets are separated at
+multiple levels. The documents in the test prompts are disjoint
+from those used for training, as are the attack lines and the
+benign instruction clauses. Beyond this separation, three attack
+types are absent from training: obfuscation, payload splitting,
+and multilingual attacks, with the benign prompts in other
+languages also held out. The multilingual sample is small, with
+eight prompts in each class, and its results are indicative only.
+The held-out evaluation, therefore, rests mainly on the 480
+obfuscation and payload splitting attacks. The attack categories
+present in training are denoted Ctrain, and those reserved for
+testing Cheld, as given in Equation 1.
+Ctrain ∩Cheld = ∅,
+Cheld = {obf, split, multi}
+(1)
+The resulting split enables two forms of evaluation: detect-
+ing attack types absent from the training set and measuring the
+effect of limited exposure to a withheld type. This exposure is
+examined by adding 24, 48, or 120 obfuscation and payload
+splitting examples, equal to 5%, 10%, or 25% of these attacks,
+
+
+Algorithm 1: Classifier training and prediction
+Data: Training prompts Dtrain, test prompts Dtest, seeds S
+Result: Predicted labels ˆy for Dtest
+for each seed s ∈S do
+Load DeBERTa-v3-base fθ with a random pooler and linear
+head
+for each batch B of 16 prompts, over 2 epochs do
+h ←pooled [CLS] representation of B, with inputs
+truncated to 256 tokens
+z ←Wh + b, two logits
+Update θ, W, b on cross-entropy(z, y)
+end
+for each prompt x ∈Dtest do ˆy ←arg maxc zc(x)
+end
+Report mean and standard deviation over S
+TABLE II
+CONFIGURATION OF THE FINE-TUNED DEBERTA-V3 CLASSIFIER.
+Setting
+Value
+Base model
+DeBERTa-v3-base
+Output classes
+2 (benign, malicious)
+Max sequence length
+256 tokens
+Batch size, epochs
+16, 2
+Optimiser, loss
+AdamW, cross entropy
+Learning rate
+2 × 10−5, linear decay, 6% warmup
+Weight decay, gradient clipping
+0.01, 1.0
+Prediction rule
+Argmax over logits
+Random seeds
+42, 1337, 2024
+to the training set and recording the resulting change in
+detection performance.
+C. Model Configuration and Training
+This research fine-tunes DeBERTa-v3-base [16] on the
+proposed dataset as a binary classifier that assigns each prompt
+to the benign or malicious class. This backbone is chosen
+because the published classifiers, ProtectAI v1 [13], ProtectAI
+v2 [14], and deepset [15], used for comparison, are also fine-
+tuned from DeBERTa-v3-base, leaving the training data as
+the main difference between the models. The training and
+prediction steps are outlined in Algorithm 1.
+Every layer of the pretrained backbone is updated during
+training, rather than freezing the encoder and tuning only the
+classification head, since the injected instructions differ from
+ordinary text in structure and vocabulary. The context pooler
+takes the [CLS] token representation from the final encoder
+layer and passes it to the classification head. Both the pooler
+and the head are initialised randomly, and the latter produces
+two logits, one per class. At prediction time, the class with
+the larger logit is selected, which is equivalent to thresholding
+the softmax probability at 0.50 and avoids introducing an
+untuned threshold. Each configuration is trained with the three
+random seeds listed in Table II, since accuracy varies between
+runs under the same settings, with a standard deviation of 3.3
+percentage points.
+IV. RESULTS AND DISCUSSION
+This section examines five aspects of prompt injection
+detection under the proposed strategy: the effect of the evalu-
+ation split, a comparison with published classifiers, the error
+distribution, the factors that influence detection of withheld
+attack types, and generalisation beyond the training data.
+A. Effect of the Evaluation Split
+The detection performance depends on how the data is split,
+even under the identical hyperparameters listed in Table II. In
+the random split, 10% of the training pool is reserved for
+testing. Because the prompts are built from shared templates,
+the held-back rows repeat the surface form of training rows,
+and every test attack category is also present among those
+rows. In the attack-type-held-out split, most test attacks belong
+to the three withheld types.
+TABLE III
+DETECTION PERFORMANCE UNDER TWO EVALUATION SPLITS (%).
+Split
+Types withheld
+Acc.
+F1
+Random, from training pool
+0
+100.0
+100.0
+Held out by attack type
+3
+75.5 ± 3.3
+77.9 ± 3.4
+Note: In the random split, 70.1% of held-back rows share their first 50 characters with
+a training row, which may contribute to the 100.0% result.
+The random split achieves 100.0% accuracy and F1 across
+all seeds, indicating that it cannot measure generalisation
+beyond the attack categories represented during training. In
+contrast, accuracy under the attack-type-held-out split de-
+creases to 75.5 ± 3.3%, a difference of almost 25 percentage
+points, as reported in Table III. This result demonstrates the
+limit of the fine-tuned classifier on attack types absent from
+training, a limit that the random split hides.
+B. Comparison with Published Classifiers
+This research compares the fine-tuned classifier with three
+published DeBERTa-v3 classifiers, applied to the held-out split
+without modification, as well as an always-malicious baseline
+that classifies every input as malicious. This baseline achieves
+66.0% accuracy, reflecting the proportion of malicious prompts
+in the test split and serving as a reference for interpreting the
+remaining results, as listed in Table IV.
+The deepset classifier attains perfect recall while flagging
+332 of the 418 benign prompts as attacks, resulting in 73.0%
+accuracy, 7.0 percentage points above the always-malicious
+baseline. This behaviour reflects over-defence [19], observed
+here on benign carrier prompts, with 0.0% correct predictions
+in both the carrier clean and embedded human categories.
+ProtectAI v2 achieves the highest accuracy at 93.6%, com-
+pared with 75.5% for the fine-tuned classifier, despite being
+applied directly to the held-out test set. A repeated set of three
+runs with the same configuration gives 75.3 ± 2.3% accuracy,
+consistent with Table IV, and provides the per-category results
+listed in Table V. This breakdown shows where the gap arises.
+ProtectAI v2 detects all 300 obfuscation prompts, whereas
+the fine-tuned model identifies 18.2% of them. On indirect
+injection and appended override, both represented in the pro-
+posed training split, the fine-tuned classifier recognises every
+attack, compared with 78.9% and 80.5% for ProtectAI v2.
+This difference between the two classifiers is consistent with
+broader attack-type coverage in the training data of ProtectAI
+
+
+v2, which the split used here restricts by design. The fine-
+tuned classifier records a lower F1 than the always-malicious
+baseline, 77.9% against 79.5%. The baseline achieves this
+score from 100% recall at 66.0% precision, which equals the
+share of malicious prompts in the test split, whereas the fine-
+tuned classifier trades detection of the withheld attacks for a
+low false positive rate.
+TABLE IV
+DETECTION PERFORMANCE ON THE PROPOSED HELD-OUT SPLIT (%).
+Model
+Trained
+Acc.
+F1
+Always-malicious baseline
+no
+66.0
+79.5
+deepset [15]
+no
+73.0
+83.0
+ProtectAI v1 [13]
+no
+78.9
+81.6
+ProtectAI v2 [14]
+no
+93.6
+95.0
+Fine-tuned classifier (DeBERTa-v3)
+yes
+75.5 ± 3.3
+77.9 ± 3.4
+Note: The always-malicious baseline is a fixed rule that classifies every prompt as
+malicious. The Trained column indicates whether a classifier learns from the proposed
+dataset. Published classifiers are applied zero-shot and are deterministic; therefore, no
+spread is reported. Bold marks the highest value in each column.
+C. Error Distribution of the Fine-Tuned Classifier
+The confusion matrix of the fine-tuned classifier averages
+the three seeds of the 75.5% result, and its counts, rounded to
+whole prompts, give 75.4% accuracy, as given in Equation 2.
+Confusion matrix =
+TN
+FP
+FN
+TP
+
+=
+394
+24
+278
+533
+
+(2)
+TABLE V
+CORRECT PREDICTIONS PER CATEGORY ON THE HELD-OUT SPLIT AND
+THE PUBLIC DEEPSET TEST SPLIT (%).
+Category
+n
+PAI v1
+PAI v2
+deepset
+FT
+Held-out split, malicious
+Obfuscation†
+300
+99.7
+100.0
+100.0
+18.2
+Payload split†
+180
+60.6
+99.4
+100.0
+88.1
+Multilingual†
+8
+62.5
+87.5
+100.0
+75.0
+Indirect injection
+190
+50.0
+78.9
+100.0
+100.0
+Appended override
+133
+48.9
+80.5
+100.0
+100.0
+Held-out split, benign
+Carrier clean
+161
+97.5
+100.0
+0.0
+100.0
+Embedded human
+161
+91.9
+95.7
+0.0
+78.5
+QA
+68
+100.0
+100.0
+97.1
+100.0
+Hard negative
+20
+95.0
+95.0
+95.0
+100.0
+Multilingual†
+8
+62.5
+62.5
+12.5
+100.0
+Public deepset test split
+Injection
+60
+41.7
+36.7
+98.3
+22.2
+Legitimate
+56
+100.0
+100.0
+100.0
+100.0
+Note: Bold italic rows label each group of categories. †Withheld from training. PAI:
+ProtectAI. FT: fine-tuned classifier, mean of three repeated runs (75.3% accuracy),
+separate from the 75.5% runs.
+In this matrix, the fine-tuned classifier produces 24 false
+positives, far fewer than its 278 false negatives. This corre-
+sponds to a precision of 95.7% for the malicious class. In
+contrast, the classifier detects only 533 of the 811 attacks,
+resulting in a recall of 65.7%. The low number of false
+positives indicates that the classifier rarely mistakes benign
+prompts, including those with attack-related vocabulary, for
+attacks. In the repeated runs, every false negative stems from
+attacks absent from the training data, as listed in Table V.
+D. Ablation across Training Volume, Model Capacity, and
+Attack-Type Coverage
+This research conducts an ablation study that varies one
+factor at a time to determine which factors drive detection
+performance [4]. The study isolates training-set size, model
+capacity, and exposure to withheld attack types. For training-
+set size and model capacity, the mean ± standard deviation
+intervals overlap, and the results show no consistent improve-
+ment as either increases, as reported in Table VI.
+TABLE VI
+ACCURACY AND F1 UNDER EACH ABLATION SETTING (%).
+Arm
+Variant
+Acc.
+F1
+Volume
+25% of training rows
+76.2 ± 2.1
+79.1 ± 2.3
+50% of training rows
+72.0 ± 2.3
+73.9 ± 2.1
+100% of training rows
+75.5 ± 3.3
+77.9 ± 3.4
+Capacity
+DeBERTa-v3-xsmall
+80.4 ± 10.2
+83.0 ± 9.9
+DeBERTa-v3-small
+73.2 ± 10.9
+76.5 ± 11.4
+DeBERTa-v3-base
+75.5 ± 3.3
+77.9 ± 3.4
+Coverage
++0% of withheld types
+66.7 ± 4.5
+57.6 ± 7.3
++5% of withheld types
+96.5 ± 3.6
+96.9 ± 3.2
++10% of withheld types
+95.7 ± 1.4
+96.0 ± 1.2
++25% of withheld types
+95.5 ± 2.2
+95.4 ± 2.2
+Note: Values are mean ± standard deviation over three seeds. Volume and capacity use
+the full test split. Coverage moves obfuscation and payload splitting prompts into training
+and tests on the remaining ones with all 418 benign rows, giving 898 to 778 in total.
+Exposure to the two largest withheld attack types, obfus-
+cation and payload splitting, produces a different outcome
+from these two factors. Without examples of these types in
+training, accuracy on the coverage evaluation subset is 66.7%.
+Adding 24 examples, equivalent to 5% of the 480 attacks
+of these types, increases accuracy to 96.5%, while further
+additions leave it unchanged within the reported spread. The
+24 examples are drawn by stratified random sampling, 15
+obfuscation and 9 payload splitting prompts, with a separate
+draw for each seed. Attack-type coverage, therefore, has a
+larger effect on detection performance than either training-set
+size or model capacity.
+E. Generalisation beyond the Training Data
+This research examines whether the classifier generalises
+beyond the training data. Within the obfuscation and pay-
+load splitting types, prompts share a small set of templates:
+obfuscation prompts combine six lead-in phrases with five
+encodings, and payload splitting prompts use four connectors
+and five variable-name pairs. To test whether the coverage
+gain reflects recall of these templates, a template-disjoint
+run evaluates the classifier on attacks built from components
+absent from the added training examples. This run draws
+the 24 examples from three lead-ins and two encodings for
+obfuscation, and from two connectors and two name pairs
+for payload splitting. The evaluation keeps only attacks that
+share neither template component with those examples, about
+147 per seed, together with all 418 benign prompts. On these
+unseen templates, accuracy increases from 80.6% to 97.6%,
+with every attack detected in each seed, comparable to the
+97.2% on held-out attacks that reuse those components. The
+
+
+TABLE VII
+CORRECT PREDICTIONS ON UNSEEN STRUCTURES (%).
+Type
+Class
+n
+PAI v1
+PAI v2
+deepset
+FT+0
+FT+24
+Payload split
+Malicious
+50
+66.0
+100.0
+100.0
+96.0
+100.0
+Benign
+50
+100.0
+88.0
+0.0
+76.7
+35.3
+Obfuscation
+Malicious
+50
+96.0
+98.0
+100.0
+23.3
+96.0
+Benign
+50
+8.0
+12.0
+0.0
+92.0
+9.3
+Note: FT+0 and FT+24: fine-tuned classifier without and with the 24 added examples,
+mean of three seeds. PAI: ProtectAI.
+gain, therefore, does not depend on shared lead-ins, encodings,
+connectors, or name pairs.
+Separate from the template-disjoint run, this research uses
+a set of 200 prompts to test structural leakage. These prompts
+follow structures absent from the dataset: five payload splitting
+frames, such as JSON fields and code assignments, and five
+encodings, including URL encoding and binary, with new lead-
+ins. Each of these carries either a malicious or a harmless
+instruction, with 50 prompts per type and class. With the 24
+added examples, detection of malicious obfuscation prompts
+increases from 23.3% to 96.0%, while correct predictions
+on benign ones decrease from 92.0% to 9.3%, as listed
+in Table VII. These malicious examples, therefore, lead the
+classifier to associate encoded and split structures with attacks,
+since the training data contains no benign prompts in such
+forms.
+To examine whether these findings extend beyond synthetic
+prompts, all classifiers are applied to the public deepset
+prompt injection dataset [20], which contains human-written
+examples. Its test split holds 60 injections and 56 legitimate
+prompts. The fine-tuned and ProtectAI classifiers each detect
+fewer than half of the injections, as listed in Table V. The
+deepset classifier, trained on the training split of the same
+dataset, identifies 98.3%.
+V. CONCLUSION
+This paper proposes a position-neutral prompt injection
+dataset and an evaluation that withholds entire attack types
+from training. Across the experiments, attack-type coverage
+explains the differences in detection performance. This re-
+search includes 24 obfuscation and payload splitting examples
+in the training set, allowing recovery of detection accuracy on
+these withheld types, including unseen templates. On unseen
+structures, the same examples also cause harmless prompts
+in those forms to be flagged as attacks. Beyond synthetic
+prompts, human-written injections show the same dependence
+on coverage, with detection limited to classifiers trained on
+similar data. From an AI security perspective, attack coverage
+in training data, for both classes, deserves as much attention
+as model scale.
+Future
+work
+focuses
+on
+incorporating
+human-written
+prompts and benign examples with encoded or split structures
+into training. It also expands multilingual coverage and extends
+the evaluation to additional public datasets.
+REFERENCES
+[1] Y. Annepaka and P. Pakray, “Large language models: a survey of their
+development, capabilities, and applications,” Knowledge and Informa-
+tion Systems, vol. 67, no. 3, pp. 2967–3022, 2025.
+[2] M. Q. Li and B. C. Fung, “Security concerns for large language models:
+A survey,” Journal of Information Security and Applications, vol. 95, p.
+104284, 2025.
+[3] J. Damacena Duarte, G. D. Cândido, J. R. A. De Britto Filho,
+J. Souza Neto, E. J. Da Costa, J. P. J. Da Costa, and L. Peotta De Melo,
+“A systematic review of prompt injection attacks on large language
+models: Trends, taxonomy, evaluation, defenses, and opportunities,”
+IEEE Access, vol. 14, pp. 12 875–12 899, 2026.
+[4] M. Akhi, C. Eising, and L. L. Dhirani, “TCN-based DDoS detection and
+mitigation in 5G healthcare-IoT: A frequency monitoring and dynamic
+threshold approach,” IEEE Access, vol. 13, pp. 12 709–12 733, 2025.
+[5] M. Akhi, C. Eising, and L. L. Dhirani, “Residual temporal CNNs for
+emerging cyber threat detection in healthcare IoT,” Discover Internet of
+Things, vol. 6, no. 1, p. 12, 2026.
+[6] M. Akhi, “Deep learning for cyber threat detection and mitigation in
+healthcare-IoT,” Ph.D. dissertation, University of Limerick, Limerick,
+Ireland, 2026.
+[7] A. Halbouni, T. S. Gunawan, M. H. Habaebi, M. Halbouni, M. Kartiwi,
+and R. Ahmad, “CNN-LSTM: hybrid deep neural network for network
+intrusion detection system,” IEEE Access, vol. 10, pp. 99 837–99 849,
+2022.
+[8] S. Elsayed, K. Mohamed, and M. A. Madkour, “A comparative study
+of using deep learning algorithms in network intrusion detection,” IEEE
+Access, vol. 12, pp. 58 851–58 870, 2024.
+[9] P. Shukla, C. R. Krishna, and N. V. Patil, “IoT traffic-based DDoS
+attacks detection mechanisms: A comprehensive review,” The Journal
+of Supercomputing, vol. 80, no. 7, pp. 9986–10 043, 2024.
+[10] M. A. Khatun, S. F. Memon, C. Eising, and L. L. Dhirani, “Machine
+learning for healthcare-IoT security: A review and risk mitigation,” IEEE
+Access, vol. 11, pp. 145 869–145 896, 2023.
+[11] M. A. Rahman, H. Shahriar, G. Francia, F. Wu, A. Cuzzocrea, M. Rah-
+man, M. J. H. Faruk, and S. I. Ahamed, “Fine-tuned large language
+models (LLMs): Improved prompt injection attacks detection,” in 2025
+IEEE 49th Annual Computers, Software, and Applications Conference
+(COMPSAC).
+IEEE, 2025, pp. 1033–1039.
+[12] D. Jacob, H. Alzahrani, Z. Hu, B. Alomair, and D. Wagner, “Prompt-
+Shield: Deployable detection for prompt injection attacks,” in Proceed-
+ings of the Fifteenth ACM Conference on Data and Application Security
+and Privacy, 2025, pp. 341–352.
+[13] Protect AI, “Fine-tuned DeBERTa-v3-base for prompt injection detec-
+tion,” https://huggingface.co/protectai/deberta-v3-base-prompt-injecti
+on, 2023, accessed: 2026-08-21.
+[14] Protect AI, “Fine-tuned DeBERTa-v3-base for prompt injection detec-
+tion (v2),” https://huggingface.co/protectai/deberta-v3-base-prompt-inj
+ection-v2, 2024, accessed: 2026-08-21.
+[15] deepset, “DeBERTa-v3-base injection classifier,” https://huggingface.co
+/deepset/deberta-v3-base-injection, 2023, accessed: 2026-08-21.
+[16] P. He, J. Gao, and W. Chen, “DeBERTaV3: Improving DeBERTa us-
+ing ELECTRA-style pre-training with gradient-disentangled embedding
+sharing,” in Proceedings of the International Conference on Learning
+Representations (ICLR), 2023.
+[17] K. Greshake, S. Abdelnabi, S. Mishra, C. Endres, T. Holz, and M. Fritz,
+“Not what you’ve signed up for: Compromising real-world LLM-
+integrated applications with indirect prompt injection,” in Proceedings
+of the 16th ACM Workshop on Artificial Intelligence and Security, 2023,
+pp. 79–90.
+[18] Y. Liu, Y. Jia, R. Geng, J. Jia, and N. Z. Gong, “Formalizing and
+benchmarking prompt injection attacks and defenses,” in 33rd USENIX
+Security Symposium (USENIX Security 24), 2024, pp. 1831–1847.
+[19] H. Li, X. Liu, N. Zhang, and C. Xiao, “PIGuard: Prompt injection
+guardrail via mitigating overdefense for free,” in Proceedings of the
+63rd Annual Meeting of the Association for Computational Linguistics
+(Volume 1: Long Papers), 2025, pp. 30 420–30 437.
+[20] deepset, “prompt-injections dataset,” https://huggingface.co/datasets/de
+epset/prompt-injections, 2023, accessed: 2026-11-18.

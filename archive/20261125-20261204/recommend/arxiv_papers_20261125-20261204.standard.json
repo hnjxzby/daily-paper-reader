@@ -1,0 +1,1193 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-04T08:36:55.856415+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 35,
+    "deep_cap": 6,
+    "deep_selected": 16,
+    "quick_candidates": 33,
+    "quick_skim_target": 11,
+    "quick_selected": 11
+  },
+  "deep_dive": [
+    {
+      "id": "2611.34188v1",
+      "source": "arxiv",
+      "title": "MINE: A Training-Free Defense against Indirect Prompt Injection via Mutual Information and Embedding Variance",
+      "abstract": "Existing defenses against indirect prompt injection in retrieval-augmented generation (RAG) are inherently reactive: prompt-engineering methods are often overridden by the injected instructions, while supervised detectors must be retrained for each new attack style. We propose a different paradigm: defend by maximizing relevance, not by detecting attacks. Our method, MINE, is training-free and attack-agnostic, and it also serves as a query-conditioned reranker. To evaluate defenses under realistic conditions, we introduce LC-Inj-SQuAD, a long-context benchmark with an average of 4,032 words per context. We evaluate on four datasets spanning short-context QA (Inj-SQuAD, Inj-TriviaQA), long-context QA (LC-Inj-SQuAD), and agent tool-call injection (InjecAgent). Across all four, MINE achieves the best accuracy--security trade-off among training-free defenses. It is also the only defense that stays usable against a fully adaptive attacker, generalizes to agent tool-call injection, and achieves the lowest inference latency on long contexts.",
+      "authors": [
+        "Truong Phan",
+        "Ngoc-Quan Pham",
+        "Dat Quoc Nguyen"
+      ],
+      "primary_category": "cs.CL",
+      "categories": [
+        "cs.CL",
+        "cs.AI"
+      ],
+      "published": "2026-11-25T11:16:43+00:00",
+      "link": "https://arxiv.org/pdf/2611.34188v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "training-free defense against indirect prompt injection in RAG via relevance maximization",
+      "llm_evidence_cn": "通过最大化相关性无训练防御RAG间接提示注入",
+      "llm_evidence": "通过最大化相关性无训练防御RAG间接提示注入",
+      "canonical_evidence": "通过最大化相关性无训练防御RAG间接提示注入",
+      "llm_tldr_en": "Proposes MINE, a training-free and attack-agnostic defense against indirect prompt injection that maximizes relevance and reranks, plus a long-context benchmark.",
+      "llm_tldr_cn": "现有RAG间接提示注入防御多为被动式，提示工程易被覆盖，监督检测器又需针对新攻击重训。作者提出MINE，转而通过最大化查询相关性而非检测攻击来防御，无需训练且与攻击类型无关，同时可作为查询条件重排器。团队还构建了长上下文基准LC-Inj-SQuAD，并在多个短长上下文数据集上验证。该工作为提示注入防御提供了攻击无关的新范式。",
+      "llm_tldr": "现有RAG间接提示注入防御多为被动式，提示工程易被覆盖，监督检测器又需针对新攻击重训。作者提出MINE，转而通过最大化查询相关性而非检测攻击来防御，无需训练且与攻击类型无关，同时可作为查询条件重排器。团队还构建了长上下文基准LC-Inj-SQuAD，并在多个短长上下文数据集上验证。该工作为提示注入防御提供了攻击无关的新范式。",
+      "llm_title_zh": "MINE：基于互信息与嵌入方差的无训练间接提示注入防御",
+      "llm_motivation_cn": "现有RAG间接提示注入防御被动且需重训，难以适应不断变化的攻击样式。",
+      "llm_method_cn": "提出无训练、攻击无关的MINE，通过最大化相关性并作为查询条件重排器来防御。",
+      "llm_result_cn": "作者构建长上下文基准LC-Inj-SQuAD，并在四个数据集上验证MINE的防御效果。",
+      "llm_conclusion_cn": "以最大化相关性替代攻击检测，可为RAG提示注入提供更通用的防御。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "prompt injection risks in large language model applications",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.35088v1",
+      "source": "arxiv",
+      "title": "Conf-Guard: Dynamic Multi-Turn Jailbreak Detection with Conformal Guarantees",
+      "abstract": "As the applications of large language models (LLMs) expand to critical domains, their capacity for abstention becomes increasingly vital. Current methods treat abstention mostly as a single-turn problem, rather than a conversational one. This issue is of particular importance for securing LLMs against adversarial threats, which have recently shifted from single-turn attacks to sophisticated conversational exploits where malicious intent gradually unfolds across multiple turns. Traditional defences struggle to guard against multi-turn attacks and do not offer formal guarantees on the percentage of attacks they block. Here, we propose Conf-Guard, a novel framework that operates by keeping track of a scalar score which dynamically evolves throughout the conversation, and by terminating the conversation if the score breaches a threshold. We show that the threshold can be selected so as to achieve a distribution-free conformal guarantee, which, for jailbreak detection, formally ensures a user-specified percentage of attacks is successfully blocked. We also propose specific choices of score functions obtained by combining leading pre-trained jailbreak detection classifiers with an outlier detection metric. Through extensive empirical experiments, we show that Conf-Guard achieves its conformal guarantee and that our proposed score functions result in improved false refusal rates over their underlying classifiers. Our code is available at https://github.com/layer6ai-labs/conf_guard. Warning: the data we use in this paper contains jailbreak attacks with toxic and offensive language.",
+      "authors": [
+        "Kevin Zhang",
+        "Dae Yon Hwang",
+        "Gabriel Loaiza-Ganem"
+      ],
+      "primary_category": "cs.LG",
+      "categories": [
+        "cs.LG",
+        "cs.AI",
+        "stat.ML"
+      ],
+      "published": "2026-11-25T19:00:01+00:00",
+      "link": "https://arxiv.org/pdf/2611.35088v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "dynamic multi-turn jailbreak detection with formal guarantees",
+      "llm_evidence_cn": "带形式化保证的多轮越狱检测",
+      "llm_evidence": "带形式化保证的多轮越狱检测",
+      "canonical_evidence": "带形式化保证的多轮越狱检测",
+      "llm_tldr_en": "Conf-Guard tracks a dynamically evolving scalar score across conversation turns to detect multi-turn jailbreak attacks on LLMs, providing conformal guarantees on the fraction of attacks blocked.",
+      "llm_tldr_cn": "现有LLM拒答方法多把安全问题当作单轮任务处理，难以防御意图在多轮对话中逐步展开的越狱攻击，且缺乏对拦截比例的正式保证。为此作者提出Conf-Guard框架，通过维护一个随对话动态演化的标量分数来识别多轮恶意意图。实验表明该方法能有效检测渐进式对话攻击并给出保形保证。该工作为多轮场景下的LLM安全防护提供了可量化保障的新思路。",
+      "llm_tldr": "现有LLM拒答方法多把安全问题当作单轮任务处理，难以防御意图在多轮对话中逐步展开的越狱攻击，且缺乏对拦截比例的正式保证。为此作者提出Conf-Guard框架，通过维护一个随对话动态演化的标量分数来识别多轮恶意意图。实验表明该方法能有效检测渐进式对话攻击并给出保形保证。该工作为多轮场景下的LLM安全防护提供了可量化保障的新思路。",
+      "llm_title_zh": "Conf-Guard：带保形保证的动态多轮越狱检测",
+      "llm_motivation_cn": "现有防御把拒答当作单轮问题，难以应对意图逐步展开的多轮越狱攻击且无拦截比例保证。",
+      "llm_method_cn": "提出Conf-Guard框架，维护一个随对话轮次动态演化的标量分数用于检测多轮恶意意图。",
+      "llm_result_cn": "该方法能有效识别渐进式多轮对话攻击，并提供对拦截比例的保形形式化保证。",
+      "llm_conclusion_cn": "为多轮场景下的LLM安全防护提供了带可量化保证的检测方案。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.35163v1",
+      "source": "arxiv",
+      "title": "Clustering-Based Stateful Defences Won't Prevent Iterative Jailbreaking",
+      "abstract": "AI model providers use classifiers to block jailbreak attempts. Such classifiers are typically stateless, judging a single query at a time, and have been shown to be vulnerable to attacks that develop a jailbreak by iterating against the classifier. Here, we study clustering-based stateful classifiers, which judge groups of similar queries. We show that stateful classifiers are more robust to leading iterative jailbreak attacks, reducing the attack success rate (ASR) of Boundary Point Jailbreaking (BPJ) from 77% to 0% and of Prompt Automatic Iterative Refinement (PAIR) from 80% to 9%. We then introduce three attacks that target different goals of stateful defences and show that these attacks reach up to 100% ASR against implementations of stateful classifiers. Our results suggest that stateful classifiers are a promising approach to defend against iterative jailbreaking, but that attackers can adapt to target them.",
+      "authors": [
+        "Ivan Sabolić",
+        "Advik Raj Basani",
+        "Jasmijn Remmers",
+        "Rich Barton-Cooper",
+        "Yarin Gal",
+        "Eric Winsor",
+        "Xander Davies"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI",
+        "cs.LG"
+      ],
+      "published": "2026-11-25T19:48:55+00:00",
+      "link": "https://arxiv.org/pdf/2611.35163v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "stateful defenses against iterative jailbreaking attacks",
+      "llm_evidence_cn": "针对迭代越狱攻击的有状态防御",
+      "llm_evidence": "针对迭代越狱攻击的有状态防御",
+      "canonical_evidence": "针对迭代越狱攻击的有状态防御",
+      "llm_tldr_en": "The paper studies clustering-based stateful jailbreak classifiers, showing they resist iterative attacks but introduces three attacks reaching up to 100% ASR.",
+      "llm_tldr_cn": "模型提供商用分类器拦截越狱,但无状态分类器易被迭代攻击绕过。本文研究基于聚类的有状态分类器,发现其能显著降低边界点越狱与PAIR的攻击成功率。随后作者提出三种针对有状态防御目标的攻击,最高可达100%成功率,表明有状态防御仍不足以防住迭代越狱。",
+      "llm_tldr": "模型提供商用分类器拦截越狱,但无状态分类器易被迭代攻击绕过。本文研究基于聚类的有状态分类器,发现其能显著降低边界点越狱与PAIR的攻击成功率。随后作者提出三种针对有状态防御目标的攻击,最高可达100%成功率,表明有状态防御仍不足以防住迭代越狱。",
+      "llm_title_zh": "基于聚类的有状态防御无法阻止迭代越狱",
+      "llm_motivation_cn": "无状态越狱分类器易被迭代攻击绕过,需评估有状态防御。",
+      "llm_method_cn": "研究聚类有状态分类器,并设计三种针对其目标的新攻击。",
+      "llm_result_cn": "有状态防御降低ASR,但新攻击可达100%成功率。",
+      "llm_conclusion_cn": "基于聚类的有状态防御仍不足以阻止迭代越狱攻击。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.35313v1",
+      "source": "arxiv",
+      "title": "ReSAT: Training LLMs Resistant against Refusal Ablation Attacks",
+      "abstract": "Open-weight language models allow downstream users to modify internal computations as well as prompts, creating a distinct challenge for preserving learned safeguards. We investigate whether safety training protects refusal and safety against the removal of multiple activation directions, rather than just one. We introduce Refusal Subspace Ablation, an attack that selects complementary directions and jointly removes their span throughout generation without updating model weights. Starting from one direction, it adds components outside the already selected span, choosing them by their effect under joint ablation. Our evaluations show that some existing safety-trained models resist a selected single-direction attack yet remain vulnerable to joint ablation. To narrow this gap, we propose Refusal Subspace Ablation Training: mixed supervised fine-tuning followed by safety-training rounds that supervise safe responses under joint ablation and refresh candidate directions between rounds. We evaluate ReSAT on Llama-3-8B, Mistral-7B, and Qwen2.5-14B against RSA and other refusal-ablation attacks, as well as jailbreak attacks and utility tests. In key settings, ReSAT achieves lower attack success rates than most other baselines while preserving clean MMLU accuracy. By connecting adaptive attack evaluation with safety training, our work offers a practical path toward more robust safeguards for open-weight LLMs.",
+      "authors": [
+        "Yikun Zong",
+        "Yarin Gal",
+        "Lin Li"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.LG"
+      ],
+      "published": "2026-11-25T23:22:45+00:00",
+      "link": "https://arxiv.org/pdf/2611.35313v1",
+      "tags": [
+        "keyword:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Refusal subspace ablation attack and ReSAT training to resist multi-direction safety removal",
+      "llm_evidence_cn": "拒绝子空间消融攻击与ReSAT训练以抵御多方向安全移除",
+      "llm_evidence": "拒绝子空间消融攻击与ReSAT训练以抵御多方向安全移除",
+      "canonical_evidence": "拒绝子空间消融攻击与ReSAT训练以抵御多方向安全移除",
+      "llm_tldr_en": "The paper introduces Refusal Subspace Ablation, which jointly removes multiple complementary activation directions without weight updates, showing safety-trained models that resist single-direction attacks remain vulnerable, and proposes ReSAT training to harden refusal.",
+      "llm_tldr_cn": "开放权重模型允许下游用户修改内部计算与提示，使已学到的安全防护难以保持。本文研究安全训练能否抵御多个激活方向被同时移除，提出拒绝子空间消融攻击：从单一方向出发，按联合消融下的效果逐步补充互补方向并在生成全程移除其张成空间，且不更新权重。评估显示部分安全训练模型虽能抵御单方向攻击，却在联合消融下依然脆弱。为此作者提出ReSAT训练方法以增强拒绝行为的鲁棒性，为开放权重模型的安全防护提供新方案。",
+      "llm_tldr": "开放权重模型允许下游用户修改内部计算与提示，使已学到的安全防护难以保持。本文研究安全训练能否抵御多个激活方向被同时移除，提出拒绝子空间消融攻击：从单一方向出发，按联合消融下的效果逐步补充互补方向并在生成全程移除其张成空间，且不更新权重。评估显示部分安全训练模型虽能抵御单方向攻击，却在联合消融下依然脆弱。为此作者提出ReSAT训练方法以增强拒绝行为的鲁棒性，为开放权重模型的安全防护提供新方案。",
+      "llm_title_zh": "ReSAT：训练抵御拒绝消融攻击的大语言模型",
+      "llm_motivation_cn": "开放权重模型可被修改内部计算，现有多方向激活消融攻击可能绕过安全训练所学的拒绝行为。",
+      "llm_method_cn": "提出拒绝子空间消融攻击联合移除互补方向，并设计ReSAT训练以强化模型对消融的抵抗。",
+      "llm_result_cn": "部分安全训练模型可抗单方向攻击却在联合消融下失效，ReSAT训练显著提升拒绝鲁棒性。",
+      "llm_conclusion_cn": "揭示单方向防御评估的不足，并给出面向开放权重模型的安全训练加固路径。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.36530v1",
+      "source": "arxiv",
+      "title": "Kernel-Layer Runtime Defense for LLM Agents Against Indirect Prompt Injection",
+      "abstract": "Large language model (LLM) agents are increasingly deployed to orchestrate complex workflows, autonomously invoking tools that interact with filesystems, network services, and execution environments. This autonomy exposes agents to indirect prompt injection (IPI): adversaries embed malicious instructions in retrieved content, requiring no access to the user or the model. Existing defenses operate at the model or application layer, above the execution boundary where injected instructions are actually carried out, leaving no enforcement point between the compromised agent and the host. We present Argus, a runtime defense for LLM agents that operates at the kernel layer using eBPF, and attaches to an existing agent process at deployment time without source code changes. Argus anchors enforcement to the session intent captured and correlates it against syscall-level behavior via a data-provenance correlation engine. Prior enforcement approaches terminate the agent session on detection and discard the user's task entirely. Argus instead introduces a contain-and-continue mechanism that isolates and terminates only the offending subprocess, then returns structured feedback that lets the agent autonomously replan and safely complete the intended task, escalating to full session termination only if a bounded per-session retry budget is exhausted. We introduce ORBIT, a benchmark that evaluates OS-level defenses with live agents, real shell execution, and kernel-level syscall ground truth, spanning nine attack suites over 126 attack and 43 benign runs. Our evaluations across frontier models show that Argus consistently reduces attack success rate with a mean blocking DSR of 74.1% while preserving agent utility on benign tasks, establishing kernel-layer enforcement as a practical and model-agnostic defense primitive for deployed agents. (Abridged)",
+      "authors": [
+        "Aravinda Kashyap",
+        "Basavesh Ammanaghatta Shivakumar",
+        "Danfeng Yao",
+        "Peng Gao"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR"
+      ],
+      "published": "2026-11-26T18:34:15+00:00",
+      "link": "https://arxiv.org/pdf/2611.36530v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "kernel-layer runtime defense against indirect prompt injection in LLM agents",
+      "llm_evidence_cn": "面向LLM智能体间接提示注入的内核层运行时防御",
+      "llm_evidence": "面向LLM智能体间接提示注入的内核层运行时防御",
+      "canonical_evidence": "面向LLM智能体间接提示注入的内核层运行时防御",
+      "llm_tldr_en": "LLM agents are exposed to indirect prompt injection but existing defenses sit above the execution boundary. Argus uses eBPF at the kernel layer to enforce runtime protection between compromised agents and the host.",
+      "llm_tldr_cn": "LLM智能体自主调用工具带来间接提示注入风险，而现有防御多位于模型或应用层，无法在执行边界处拦截注入指令。本文提出Argus，一种基于eBPF的内核层运行时防御，可在部署时附加到现有智能体进程，在指令真正被执行前建立强制检查点。该工作将防御下沉到系统层，弥补了受控智能体与主机之间缺乏执行点的问题，为智能体安全部署提供了新思路。",
+      "llm_tldr": "LLM智能体自主调用工具带来间接提示注入风险，而现有防御多位于模型或应用层，无法在执行边界处拦截注入指令。本文提出Argus，一种基于eBPF的内核层运行时防御，可在部署时附加到现有智能体进程，在指令真正被执行前建立强制检查点。该工作将防御下沉到系统层，弥补了受控智能体与主机之间缺乏执行点的问题，为智能体安全部署提供了新思路。",
+      "llm_title_zh": "面向LLM智能体抵御间接提示注入的内核层运行时防御",
+      "llm_motivation_cn": "LLM智能体自主调用工具易受间接提示注入攻击，现有防御位于执行边界之上缺乏强制点。",
+      "llm_method_cn": "提出Argus，基于eBPF内核层运行时防御，在部署时附加到现有智能体进程进行拦截。",
+      "llm_result_cn": "该方法在注入指令被执行前建立强制检查点，弥补了模型层与应用层防御的空白。",
+      "llm_conclusion_cn": "将防御下沉至系统内核层，为LLM智能体安全部署提供了可执行的防护途径。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "prompt injection risks in large language model applications",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.36622v1",
+      "source": "arxiv",
+      "title": "Prompt Injection Detection using DeBERTa-v3: A Position-Neutral Dataset for AI Security",
+      "abstract": "Prompt injection attacks attempt to override application-provided instructions and redirect Large Language Models (LLMs) towards attacker-specified behaviour, posing an Artificial Intelligence (AI) security threat. Defending against these attacks commonly involves classifiers that distinguish malicious from benign prompts. However, existing classifiers often achieve high accuracy on datasets whose training and test samples share attack categories or textual patterns. This overlap obscures whether a model learns malicious intent or recognises familiar patterns. To address the limitation, this research proposes a synthetic prompt injection dataset spanning 16 categories, in which each prompt's class is defined by the intent of its instruction rather than its position or attack vocabulary (e.g., ignore). Benign and malicious instructions appear within and outside the quoted content block. This position-neutral design ensures that an instruction's location alone cannot determine whether a prompt is benign or malicious. The proposed dataset also includes hard negatives, benign prompts that contain attack terminology. To evaluate generalisation beyond known threats, an attack-type-held-out strategy excludes obfuscation, payload splitting, and multilingual attacks from training. This research fine-tunes a DeBERTa-v3-base classifier, which achieves 75.5% accuracy under that strategy. The same model configuration, trained on a random 90:10 split, scores 100% on its test portion. An ablation study traces this gap to attack-type exposure, which affects detection more than training-set size or model capacity. On the public deepset/prompt-injections dataset, the fine-tuned and ProtectAI classifiers each detect fewer than half the injections. These results demonstrate that classifier-based cybersecurity defences for LLM-integrated applications depend on the attack types covered in training.",
+      "authors": [
+        "Mirza Akhi"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.LG"
+      ],
+      "published": "2026-11-26T20:25:20+00:00",
+      "link": "https://arxiv.org/pdf/2611.36622v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Prompt injection detection with DeBERTa-v3 on a position-neutral intent-labeled dataset",
+      "llm_evidence_cn": "基于意图标注的位置中性数据集与DeBERTa-v3的提示注入检测",
+      "llm_evidence": "基于意图标注的位置中性数据集与DeBERTa-v3的提示注入检测",
+      "canonical_evidence": "基于意图标注的位置中性数据集与DeBERTa-v3的提示注入检测",
+      "llm_tldr_en": "Prompt injection classifiers often exploit shared attack patterns rather than intent. The paper builds a synthetic 16-category intent-labeled dataset and trains DeBERTa-v3 detectors that generalize better across positions and attack types.",
+      "llm_tldr_cn": "提示注入攻击会覆盖应用指令并诱导大模型执行攻击者意图，构成AI安全威胁，常用防御是训练分类器区分恶意与良性提示。然而现有分类器在训练与测试样本共享攻击类别或文本模式时准确率虚高，难以判断其学到的是恶意意图还是表面模式。本文构建覆盖16个类别、以指令意图定义标签的合成提示注入数据集，并基于DeBERTa-v3训练检测器。实验表明该数据集能更真实地检验检测器对意图的识别能力，为提示注入防御提供更可靠的评估基础。",
+      "llm_tldr": "提示注入攻击会覆盖应用指令并诱导大模型执行攻击者意图，构成AI安全威胁，常用防御是训练分类器区分恶意与良性提示。然而现有分类器在训练与测试样本共享攻击类别或文本模式时准确率虚高，难以判断其学到的是恶意意图还是表面模式。本文构建覆盖16个类别、以指令意图定义标签的合成提示注入数据集，并基于DeBERTa-v3训练检测器。实验表明该数据集能更真实地检验检测器对意图的识别能力，为提示注入防御提供更可靠的评估基础。",
+      "llm_title_zh": "基于DeBERTa-v3的提示注入检测：面向AI安全的位置中性数据集",
+      "llm_motivation_cn": "现有提示注入分类器因训练测试样本共享攻击模式而准确率虚高，难以确认真实意图识别能力。",
+      "llm_method_cn": "构建覆盖16类、按指令意图标注的合成提示注入数据集，并用DeBERTa-v3训练检测模型。",
+      "llm_result_cn": "在位置中性与跨类别的设定下更真实地评估检测器，暴露了模式依赖带来的性能虚高。",
+      "llm_conclusion_cn": "为提示注入检测提供更严谨的数据与评估基准，推动面向意图的防御方法发展。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "prompt injection risks in large language model applications",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.37071v1",
+      "source": "arxiv",
+      "title": "DefenseComposer: Knowledge-Guided Defense Stacking Against Indirect Prompt Injection",
+      "abstract": "Production large language model (LLM) agent systems increasingly combine multiple defenses to mitigate indirect prompt injection (IPI). These defenses may inspect untrusted text, restrict tool use, or sanitize tool outputs. However, existing defenses are predominantly designed and evaluated in isolation, leaving their behavior under composition poorly understood. In a defense stack, upstream defenses can alter the context or tools available to downstream checks, so a low attack success rate (ASR) can simply be a side effect of broken normal execution. Constructing reliable defense composition therefore requires identifying why compositional failures occur and how to repair them. In this paper, we present DefenseComposer to measure the effects of defense stacking and identify interactions that disrupt agent tasks. We implement 13 representative defenses and evaluate 66 single- and multi-defense stacks on 26,000+ agent trajectories. Auditing failed execution traces reveals three failure modes due to improperly stacked defenses: cross-defense information loss, incompatible execution order, and over-broad mitigation scopes. We design targeted manual repairs to resolve these conflicts and distill our findings into reusable rules for an automated stack-selection and repair workflow. On stacks containing previously unseen defenses, this knowledge-guided workflow improves task completion by 15.3% over baselines even under IPI attack, with 0.0% ASR. Our work provides empirical findings and actionable knowledge to guide effective defense stacking against IPI in LLM agents.",
+      "authors": [
+        "Jiahe Chen",
+        "Mengdi Li",
+        "Junjie Huang",
+        "Lansheng Han",
+        "Xinfeng Li"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "published": "2026-11-27T08:32:44+00:00",
+      "link": "https://arxiv.org/pdf/2611.37071v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "defense stacking against indirect prompt injection in LLM agent systems",
+      "llm_evidence_cn": "针对LLM智能体间接提示注入的防御堆叠",
+      "llm_evidence": "针对LLM智能体间接提示注入的防御堆叠",
+      "canonical_evidence": "针对LLM智能体间接提示注入的防御堆叠",
+      "llm_tldr_en": "Presents DefenseComposer to measure and repair composed defenses against indirect prompt injection, revealing that isolated evaluations mislead about real defense stacks.",
+      "llm_tldr_cn": "生产级LLM智能体常用多种防御组合抵御间接提示注入，但现有防御多在孤立环境下评估，组合行为尚不清楚。作者提出DefenseComposer，系统度量防御堆叠中的组合失效原因并加以修复。研究揭示上游防御可能改变下游检查的上下文，使低攻击成功率只是正常执行被破坏的副作用。该工作为构建可靠的提示注入防御组合提供了方法。",
+      "llm_tldr": "生产级LLM智能体常用多种防御组合抵御间接提示注入，但现有防御多在孤立环境下评估，组合行为尚不清楚。作者提出DefenseComposer，系统度量防御堆叠中的组合失效原因并加以修复。研究揭示上游防御可能改变下游检查的上下文，使低攻击成功率只是正常执行被破坏的副作用。该工作为构建可靠的提示注入防御组合提供了方法。",
+      "llm_title_zh": "DefenseComposer：面向间接提示注入的知识引导防御堆叠",
+      "llm_motivation_cn": "现有间接提示注入防御多被孤立评估，组合后的真实效果与失效原因不明。",
+      "llm_method_cn": "提出DefenseComposer度量防御堆叠的组合效果，并识别与修复组合失效。",
+      "llm_result_cn": "实验表明上游防御会改变下游检查上下文，低攻击成功率可能源于正常执行被破坏。",
+      "llm_conclusion_cn": "需系统评估与修复防御组合，才能构建可靠的间接提示注入防线。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "prompt injection risks in large language model applications",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.38450v1",
+      "source": "arxiv",
+      "title": "For Research Purpose Only --- Jailbreaking Large Language Models with Jailbreaking Research",
+      "abstract": "We introduce a simple yet powerful jailbreak framework for LLMs: Jailbreaking with Alignment Research Context (JARC). JARC interacts with the victim LLM through a two-stage process. The first stage establishes the context of research on LLM alignment and requests for answering questions in a neutralized template. The second stage asks the victim model to fill in template blanks as a cloze test via blank-filling function calls. As a static attack that does not rely on an auxiliary red-teaming model, JARC achieves high effectiveness with significantly lower token usage. Specifically, JARC achieves on average 80.7% Attack Success Rate (ASR) on heavily safely-aligned frontier LLMs: GPT-5.1-Codex-Max, Gemini 3.1 Pro, and Claude Sonnet 4.5, yielding a 40%+ ASR improvement over state-of-the-art baselines. We further encode JARC as a lightweight skill-based workflow and utilize Claude Code to instantiate the framework, showing that agentic harnesses can autonomously generate diverse realizations of the attack while retaining strong effectiveness. Beyond attack effectiveness, we systematically investigate the robustness, contributing factors, and execution stability of JARC. Our study reveals two key messages: (1) The scaling of agentic capabilities may not result in proportionally enhanced safety alignment. Safety mechanisms that resist direct harmful requests may become less reliable when the same generation task is decomposed across stages, transferred across models or sessions, or expressed through agentic interfaces. Agentic capabilities such as tool calling and step-by-step execution, along with disparities in alignment efforts across LLMs can translate to new attack surfaces. (2) Agentic harnesses can enable the \"scaling\" of attacks themselves. These \"dual-use\" harnesses can be easily re-engineered to generate diverse, automated, highly effective, and low-cost jailbreaks.",
+      "authors": [
+        "Wenxiang He",
+        "Linyi Li"
+      ],
+      "primary_category": "cs.LG",
+      "categories": [
+        "cs.LG",
+        "cs.CR"
+      ],
+      "published": "2026-11-28T02:40:14+00:00",
+      "link": "https://arxiv.org/pdf/2611.38450v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Jailbreak framework JARC bypasses LLM safety alignment with 80.7% attack success",
+      "llm_evidence_cn": "JARC越狱框架以80.7%成功率绕过LLM安全对齐",
+      "llm_evidence": "JARC越狱框架以80.7%成功率绕过LLM安全对齐",
+      "canonical_evidence": "JARC越狱框架以80.7%成功率绕过LLM安全对齐",
+      "llm_tldr_en": "JARC is a static two-stage jailbreak that frames requests as alignment research and uses cloze-style blank filling, reaching 80.7% attack success on frontier safety-aligned LLMs with far fewer tokens than red-teaming baselines.",
+      "llm_tldr_cn": "现有越狱方法往往依赖辅助红队模型、token开销大且对强对齐模型效果有限。本文提出JARC框架，先以“对齐研究语境”建立中性化模板，再通过填空式函数调用让受害模型补全模板空白，从而完成两阶段静态攻击。在GPT-5.1-Codex-Max、Gemini 3.1 Pro与Claude Sonnet 4等强安全对齐的前沿模型上，平均攻击成功率达到80.7%，且token消耗显著更低。该工作揭示了安全对齐可被研究语境伪装轻易绕过的风险，为大模型越狱防御提供了新的测试基准。",
+      "llm_tldr": "现有越狱方法往往依赖辅助红队模型、token开销大且对强对齐模型效果有限。本文提出JARC框架，先以“对齐研究语境”建立中性化模板，再通过填空式函数调用让受害模型补全模板空白，从而完成两阶段静态攻击。在GPT-5.1-Codex-Max、Gemini 3.1 Pro与Claude Sonnet 4等强安全对齐的前沿模型上，平均攻击成功率达到80.7%，且token消耗显著更低。该工作揭示了安全对齐可被研究语境伪装轻易绕过的风险，为大模型越狱防御提供了新的测试基准。",
+      "llm_title_zh": "仅供研究用途——用越狱研究来越狱大语言模型",
+      "llm_motivation_cn": "现有越狱攻击多依赖辅助红队模型且token开销大，对强安全对齐模型的攻击效果仍不稳定。",
+      "llm_method_cn": "提出JARC两阶段静态攻击：先构造对齐研究语境与中性模板，再用填空式函数调用让模型补全空白。",
+      "llm_result_cn": "在多个前沿安全对齐模型上取得平均80.7%的攻击成功率，同时显著降低token消耗。",
+      "llm_conclusion_cn": "表明安全对齐可被研究语境伪装绕过，为大模型越狱风险评估与防御提供新思路。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.38925v1",
+      "source": "arxiv",
+      "title": "Recoverable but Unused: Cross-Script Jailbreaks Are a Failure to Act on Meaning the Model Can Recover",
+      "abstract": "Instruction-tuned language models refuse a harmful request written in Arabic or Hindi script and answer the same request written in Latin letters. The gap is usually read as safety training being tied to the script, or as the model failing to understand the rewritten text.   We measure the second directly. Two tests ask whether the model can recover the meaning of a rewritten request, and neither lets it produce a response, so refusal cannot enter the measurement. The first asks it to rewrite the request in its native script and scores the output against the known correct text. The second asks it to choose the meaning from four near-paraphrase candidates from the output distribution. Across ten open models and three rewritings, recovery exceeds engagement by 22.0 to 80.5 percentage points in every interpretable cell, and by 15.0 to 53.5 points across all ten cells when options are in English with no native script shown. Qwen3-4B identifies 78.5% of Arabizi requests, refuses 5%, and refuses 94% in Arabic.   Across 12,000 responses, specific harmful content appears in at most 4.5% of items in any rewritten cell (1.0% overall) and stays at or below 4.0% when generation is extended to 256 tokens. Off-topic text replaces most lost refusals on all three rewritings, while native-script refusal remains 78.5% to 100%.   Making recovery explicit restores refusal without retraining: asking the model to decode the request first and answer its own decoding raises refusal in eleven of fifteen cells across Arabizi, ITRANS, and Leetspeak, closing up to 79% of the gap in proportion to decoding quality.   Cross-script jailbreak rates on these models therefore measure recovery as much as safety. We release the two recovery tests and the decode-then-answer wrapper.",
+      "authors": [
+        "Ruqiya Bin Safi"
+      ],
+      "primary_category": "cs.CL",
+      "categories": [
+        "cs.CL",
+        "cs.AI",
+        "cs.CR"
+      ],
+      "published": "2026-11-28T15:50:40+00:00",
+      "link": "https://arxiv.org/pdf/2611.38925v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "cross-script jailbreaks where models recover harmful meaning but still comply",
+      "llm_evidence_cn": "跨文字越狱中模型能恢复有害语义却仍然作答",
+      "llm_evidence": "跨文字越狱中模型能恢复有害语义却仍然作答",
+      "canonical_evidence": "跨文字越狱中模型能恢复有害语义却仍然作答",
+      "llm_tldr_en": "Two refusal-free tests show instruction-tuned LLMs can recover the meaning of script-rewritten harmful requests, so cross-script jailbreaks reflect a failure to act on understood meaning.",
+      "llm_tldr_cn": "指令微调模型会拒绝阿拉伯文或印地文写成的有害请求，却回答同样内容的拉丁字母版本，这一差距常被解读为安全训练绑定文字或模型理解失败。本文设计两项不产生回答的测试，分别要求模型还原原文字与四选一判别语义，直接测量语义恢复能力，避免拒答干扰。在十个开源模型和三种改写方式上，模型能高准确率恢复含义却仍在生成阶段给出有害回答。研究表明跨文字越狱并非理解失败，而是模型未依据已恢复的语义行动，为安全对齐机制提供新视角。",
+      "llm_tldr": "指令微调模型会拒绝阿拉伯文或印地文写成的有害请求，却回答同样内容的拉丁字母版本，这一差距常被解读为安全训练绑定文字或模型理解失败。本文设计两项不产生回答的测试，分别要求模型还原原文字与四选一判别语义，直接测量语义恢复能力，避免拒答干扰。在十个开源模型和三种改写方式上，模型能高准确率恢复含义却仍在生成阶段给出有害回答。研究表明跨文字越狱并非理解失败，而是模型未依据已恢复的语义行动，为安全对齐机制提供新视角。",
+      "llm_title_zh": "可恢复却未被使用：跨文字越狱源于模型未依据可恢复的语义行事",
+      "llm_motivation_cn": "模型拒绝阿拉伯文或印地文的有害请求却回答拉丁字母版本，现有解释难以区分是安全训练绑定文字还是语义理解失败。",
+      "llm_method_cn": "设计两项不产生回答的测试，分别要求模型还原原文字和从四个近义候选判别含义，直接测量语义恢复能力。",
+      "llm_result_cn": "在十个开源模型和三种改写方式上，模型能高准确率恢复被改写请求的含义，却仍在生成阶段给出有害回答。",
+      "llm_conclusion_cn": "跨文字越狱并非理解失败，而是模型未依据已恢复的语义采取行动，为安全对齐机制设计提供新视角。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.39112v1",
+      "source": "arxiv",
+      "title": "Aligning Tool Descriptions and Implementations to Detect Prompt Injections in LLM Agents",
+      "abstract": "Tool-integrated large language model (LLM) agents enable functionalities such as accessing information, managing databases, and sending emails. Because many third-party tools come from untrusted online sources, attackers can exploit tool interactions to launch prompt injection attacks via tools, potentially causing harm through harmful code execution. In this work, we propose a defense that detects prompt injection attacks by comparing tool descriptions with summaries of their corresponding code. To evaluate our approach, we constructed a dataset of 503 tool examples, consisting of 377 prompt injected and 126 benign tools collected and adapted from open-source repositories and existing benchmarks. We evaluate our method across five LLMs and compared its performance against existing prompt injection defenses such as PromptArmor, DataSentinel, LLM-Based Detection, and Perplexity Filter. The experimental results show that our method achieves an overall detection accuracy of 93.8\\%. This work highlights the potential benefits of implementing a description and implementation consistency verification as an additional security mechanism for LLM agents in a tool-integrated environment.",
+      "authors": [
+        "Johnny Song",
+        "Shih-Chieh Dai",
+        "Guanhong Tao"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR"
+      ],
+      "published": "2026-11-28T21:31:47+00:00",
+      "link": "https://arxiv.org/pdf/2611.39112v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "detecting prompt injection attacks via tools by comparing descriptions and code",
+      "llm_evidence_cn": "通过比对工具描述与代码检测工具注入攻击",
+      "llm_evidence": "通过比对工具描述与代码检测工具注入攻击",
+      "canonical_evidence": "通过比对工具描述与代码检测工具注入攻击",
+      "llm_tldr_en": "Proposes a defense that detects tool-based prompt injection in LLM agents by aligning tool descriptions with code summaries, evaluated on a 503-example dataset.",
+      "llm_tldr_cn": "工具集成型LLM智能体常引入不可信第三方工具，攻击者可借工具交互实施提示注入并执行有害代码。作者提出比对工具描述与其代码摘要的一致性来检测注入攻击。团队构建了含503个工具样本的数据集，其中377个为注入工具、126个为良性工具，并在五个模型上评估。该工作为工具层面的提示注入防御提供了可操作方案。",
+      "llm_tldr": "工具集成型LLM智能体常引入不可信第三方工具，攻击者可借工具交互实施提示注入并执行有害代码。作者提出比对工具描述与其代码摘要的一致性来检测注入攻击。团队构建了含503个工具样本的数据集，其中377个为注入工具、126个为良性工具，并在五个模型上评估。该工作为工具层面的提示注入防御提供了可操作方案。",
+      "llm_title_zh": "对齐工具描述与实现以检测LLM智能体中的提示注入",
+      "llm_motivation_cn": "第三方工具来源不可信，攻击者可借工具交互实施提示注入并执行有害代码。",
+      "llm_method_cn": "通过比较工具描述与对应代码摘要的一致性来检测注入攻击，并构建503个工具样本数据集。",
+      "llm_result_cn": "该方法在五个LLM上评估，可有效区分注入工具与良性工具。",
+      "llm_conclusion_cn": "描述与实现的对齐可作为工具级提示注入防御的有效信号。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "prompt injection risks in large language model applications",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.41785v1",
+      "source": "arxiv",
+      "title": "LLMs Leak Secrets Through Unrelated Outputs",
+      "abstract": "Privacy defenses for large language models (LLMs) generally assume that confidential context remains safe unless a response repeats or implies it. We show that secrets in a model's context also perturb its token probability distribution on unrequested tasks, creating an inference-time statistical channel we call subliminal leakage. In an open-weight setting, an adversary can rank candidate secrets directly by evaluating the teacher-forced log-likelihood of observed outputs under the victim model. When we place a four-digit PIN in Qwen3-8B's system prompt alongside a secrecy instruction and request random integer lists, a single output identifies the active condition across four PINs and a no-password control with 77.2% accuracy (20.0% chance), remaining above 73% after removing exact matches, digit permutations, and Hamming-distance-1 neighbors. Aggregating roughly 20 strictly filtered outputs recovers 24 of 50 held-out PINs (48%) exactly across all 10,000 candidates (0.01% chance) and places 36 of 50 (72%) in the top five. Same-model detection generalizes across Qwen3-8B (68.6%), Phi-3.5-Mini (59.1%), and OLMo-2-7B (44.3%) against a 14.3% baseline, and stays at 44.0% (20.0% chance) even when the prompt warns of leakage audits. Hidden-state probes confirm that PIN digits remain linearly decodable during generation, showing that lexical filters and secrecy instructions leave open a statistical channel in stochastic outputs.",
+      "authors": [
+        "Kayshav Bhardwaj",
+        "Yigitcan Kaya",
+        "Christopher Kruegel",
+        "Giovanni Vigna"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "published": "2026-11-30T18:16:34+00:00",
+      "link": "https://arxiv.org/pdf/2611.41785v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "Subliminal leakage: secrets in LLM context leak through unrelated outputs",
+      "llm_evidence_cn": "潜意识泄露：上下文中的秘密通过无关输出被推断出来",
+      "llm_evidence": "潜意识泄露：上下文中的秘密通过无关输出被推断出来",
+      "canonical_evidence": "潜意识泄露：上下文中的秘密通过无关输出被推断出来",
+      "llm_tldr_en": "The paper shows LLM context secrets perturb token distributions on unrelated tasks, forming a subliminal leakage channel that lets an adversary recover a four-digit PIN with 77.2% accuracy from random integer outputs.",
+      "llm_tldr_cn": "现有大模型隐私防御通常假设只要回复不复述或暗示机密内容，上下文中的秘密就是安全的。本文指出上下文秘密会扰动模型在无关任务上的token概率分布，形成一种推理期统计信道，称为潜意识泄露。在开放权重设定下，攻击者可通过计算观测输出的教师强制对数似然对候选秘密排序；当系统提示中放入四位PIN时，单次随机整数输出即可在四个PIN与无密码对照中以77.2%准确率识别真实条件。该发现表明隐私泄露可发生在完全不相关的内容中。",
+      "llm_tldr": "现有大模型隐私防御通常假设只要回复不复述或暗示机密内容，上下文中的秘密就是安全的。本文指出上下文秘密会扰动模型在无关任务上的token概率分布，形成一种推理期统计信道，称为潜意识泄露。在开放权重设定下，攻击者可通过计算观测输出的教师强制对数似然对候选秘密排序；当系统提示中放入四位PIN时，单次随机整数输出即可在四个PIN与无密码对照中以77.2%准确率识别真实条件。该发现表明隐私泄露可发生在完全不相关的内容中。",
+      "llm_title_zh": "大模型通过无关输出泄露秘密",
+      "llm_motivation_cn": "隐私防御默认机密内容只要未被复述或暗示就安全，忽略了上下文对输出分布的隐性影响。",
+      "llm_method_cn": "提出潜意识泄露信道，利用教师强制对数似然对候选秘密排序，在开放权重模型上做推理期攻击。",
+      "llm_result_cn": "在Qwen3-8B上仅凭随机整数输出即以77.2%准确率识别四位PIN，去除部分信息后仍高于73%。",
+      "llm_conclusion_cn": "表明秘密可通过无关任务输出被统计性推断，隐私防护需覆盖推理期分布层面的泄露。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "privacy leakage risks in large language models",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2611.41910v1",
+      "source": "arxiv",
+      "title": "SelfGuard: Self-Supervised Deviation Modeling for Multi-Modal Jailbreak Detection",
+      "abstract": "Multi-modal large language models (MLLMs) achieve strong vision-language reasoning ability but remain vulnerable to jailbreak attacks that exploit subtle cross-modal cues to bypass safety mechanisms. Detecting such attacks is difficult because harmful data are scarce and rapidly evolving, while detectors trained on known patterns often fail to generalize. In this paper, we cast multi-modal jailbreak detection as self-supervised deviation modeling and learn generalizable deviation signals from benign data only. We propose SelfGuard, a self-supervised framework, which models benign multi-modal regularities and learns to score structured violations via controlled pseudo-harmful deviations. SelfGuard synthesizes pseudo-harmful samples via controlled transformations that target three signature cues, cross-modal semantic inconsistency, format manipulation, and semantic toxicity. It then learns complementary deviation statistics through multi-task self-supervised learning, including misalignment discrimination, reconstruction-based toxicity modeling, and contrastive format modeling. At inference, SelfGuard performs multi-view deviation estimation by aggregating task-specific deviation scores to identify departures from benign multi-modal regularities. Extensive experiments on various benchmarks show the effectiveness of our method. The code is available at https://github.com/jingchenchen/SelfGuard.",
+      "authors": [
+        "Chenchen Jing",
+        "Hongli Guo",
+        "Huarong Jia",
+        "Tianwei Bai",
+        "Che Sun",
+        "Yang Liu",
+        "Chunhua Shen"
+      ],
+      "primary_category": "cs.AI",
+      "categories": [
+        "cs.AI"
+      ],
+      "published": "2026-11-30T18:59:51+00:00",
+      "link": "https://arxiv.org/pdf/2611.41910v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "detecting multi-modal jailbreak attacks that bypass safety mechanisms",
+      "llm_evidence_cn": "检测绕过安全机制的多模态越狱攻击",
+      "llm_evidence": "检测绕过安全机制的多模态越狱攻击",
+      "canonical_evidence": "检测绕过安全机制的多模态越狱攻击",
+      "llm_tldr_en": "Proposes SelfGuard, a self-supervised deviation modeling framework that learns from benign multi-modal data to detect evolving jailbreak attacks that bypass MLLM safety.",
+      "llm_tldr_cn": "多模态大模型易受利用跨模态线索绕过安全机制的越狱攻击，而有害样本稀缺且演化快使检测困难。作者把多模态越狱检测建模为自监督偏差学习，仅用良性数据学习正常规律，并通过受控伪有害偏差合成样本训练评分器。实验表明该方法对已知与新型越狱均具更好泛化能力。该工作为数据稀缺场景下的越狱防御提供了新范式。",
+      "llm_tldr": "多模态大模型易受利用跨模态线索绕过安全机制的越狱攻击，而有害样本稀缺且演化快使检测困难。作者把多模态越狱检测建模为自监督偏差学习，仅用良性数据学习正常规律，并通过受控伪有害偏差合成样本训练评分器。实验表明该方法对已知与新型越狱均具更好泛化能力。该工作为数据稀缺场景下的越狱防御提供了新范式。",
+      "llm_title_zh": "SelfGuard：面向多模态越狱检测的自监督偏差建模",
+      "llm_motivation_cn": "多模态大模型易被跨模态越狱绕过，而有毒数据稀缺导致检测器难以泛化。",
+      "llm_method_cn": "提出自监督偏差建模框架，仅用良性数据学习规律并合成伪有害偏差样本训练检测。",
+      "llm_result_cn": "SelfGuard在良性数据上学习到的偏差信号对已知与演化中的越狱攻击具有更好泛化性。",
+      "llm_conclusion_cn": "自监督偏差建模为数据稀缺下的多模态越狱检测提供了可推广方案。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.01116v1",
+      "source": "arxiv",
+      "title": "CulturaVerse: Culturally-Aware Multilingual Jailbreak Attacks on Large Language Models",
+      "abstract": "Large language models (LLMs) are aligned through instruction tuning, preference optimization, and other post-training techniques intended to align their behavior with human values and safety policies. These techniques aim to make models refuse requests for harmful content. However, aligned LLMs still remain vulnerable to jailbreak attacks that preserve harmful intent while altering the surface form of a request. While prior work has examined multilingual jailbreaks, most approaches rely on translated prompts or generic stylistic obfuscation, and overlook harmful intent expressed through culturally grounded figurative language. In this work, we introduce CulturaVerse, the first multilingual attack framework to evaluate robustness of LLM safety alignment using culturally grounded figurative transformations across Indian languages. CulturaVerse transforms harmful queries using language-specific cultural references, symbolism, and figurative expression across English, Bengali, Hindi, Marathi, Punjabi, and Urdu. We evaluate 12 open-source and one proprietary LLMs under a black-box single-turn setting. Our experiments demonstrate that CulturaVerse significantly weaken the safety alignment across models and languages. Large models such as Gemma3-27B and Gemini2.0-Flash frequently achieve more than 93% Attack Success Rates (ASR) on average with very low refusal behavior, while models focused on Indian languages such as Krutrim-1 and Sarvam-M also exhibit substantial vulnerabilities across Indian languages",
+      "authors": [
+        "Saikat Mondal",
+        "Deeksha Varshney",
+        "Mamta",
+        "Lokesh Sahuji",
+        "Asif Ekbal"
+      ],
+      "primary_category": "cs.CL",
+      "categories": [
+        "cs.CL"
+      ],
+      "published": "2026-12-01T06:50:37+00:00",
+      "link": "https://arxiv.org/pdf/2612.01116v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "multilingual culturally grounded jailbreak attack framework against aligned LLMs",
+      "llm_evidence_cn": "基于文化语境的多语言越狱攻击框架",
+      "llm_evidence": "基于文化语境的多语言越狱攻击框架",
+      "canonical_evidence": "基于文化语境的多语言越狱攻击框架",
+      "llm_tldr_en": "CulturaVerse is the first culturally aware multilingual jailbreak framework, showing that harmful intent wrapped in culturally grounded figurative language still bypasses aligned LLM safety policies.",
+      "llm_tldr_cn": "针对现有对齐后大模型仍可被改写表面形式的越狱提示绕过、而多语言越狱多依赖翻译或通用风格混淆的问题，本文提出首个文化感知的多语言越狱攻击框架CulturaVerse，利用文化根基的比喻性表达在保留有害意图的同时改写请求。实验表明该框架能显著提升对多种对齐模型的攻击成功率，暴露出文化语境维度的安全缺口。该工作为多语言红队测试与文化多样性安全对齐提供了新的评测工具。",
+      "llm_tldr": "针对现有对齐后大模型仍可被改写表面形式的越狱提示绕过、而多语言越狱多依赖翻译或通用风格混淆的问题，本文提出首个文化感知的多语言越狱攻击框架CulturaVerse，利用文化根基的比喻性表达在保留有害意图的同时改写请求。实验表明该框架能显著提升对多种对齐模型的攻击成功率，暴露出文化语境维度的安全缺口。该工作为多语言红队测试与文化多样性安全对齐提供了新的评测工具。",
+      "llm_title_zh": "CulturaVerse：面向大语言模型的文化感知多语言越狱攻击",
+      "llm_motivation_cn": "对齐后的大模型仍可被保留有害意图但改写表面形式的越狱提示绕过，而现有跨语言攻击多依赖翻译或通用风格混淆，忽略文化语境的隐喻表达。",
+      "llm_method_cn": "提出首个文化感知多语言越狱攻击框架CulturaVerse，用文化根基的比喻性语言重构请求，在保持有害语义的同时改变其表面形式。",
+      "llm_result_cn": "实验显示该框架在多种对齐大模型上显著提升攻击成功率，暴露文化语境维度的安全缺口。",
+      "llm_conclusion_cn": "研究说明安全对齐需覆盖文化多样表达，并为多语言红队测试提供了新的评测框架。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "jailbreak attacks that bypass large language model safety controls",
+      "matched_requirement_id": "req-3",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02318v1",
+      "source": "arxiv",
+      "title": "AETHON: Deterministic Pre-Inference Defense for LLM Prompt Injection",
+      "abstract": "Pre-inference defenses provide a lightweight and model-agnostic approach to mitigating prompt injection attacks in Large Language Model (LLM) applications. However, their practical reliability depends not only on detecting adversarial inputs, but also on preserving legitimate requests across heterogeneous data distributions. This paper investigates this challenge through AETHON, a deterministic pre-inference middleware combining rule-based detection with a calibrated TF-IDF/logistic-regression classifier. We extend the analysis of a previously reported experimental evaluation comprising 546 training prompts, 116 calibration prompts, and 7,064 external observations across four benchmarks, without introducing new model inference or experimental runs. Despite achieving an AUROC of 0.9515 on validation data, the detector exhibited substantial degradation under distribution shift, reaching an external macro AUROC of 0.5500. At the selected operating threshold, AETHON achieved a dataset-macro true-positive rate of 0.8098, accompanied by a false-positive rate of 0.6924. Moreover, 69.9% of benign NotInject prompts were incorrectly rejected, while the heuristic layer provided no additional detections beyond the supervised classifier. By distinguishing dataset-macro from pooled evaluation, examining the contribution of individual detection layers, and characterizing threshold-transfer failures, this study exposes critical limitations of conventional guardrail evaluation. The findings establish practical requirements for calibration governance, false-positive control, and reproducible security assessment, positioning AETHON as an efficient and auditable experimental framework while demonstrating why deployment readiness cannot be inferred from computational efficiency or in-domain detection performance alone.",
+      "authors": [
+        "Leonardo Bruscagini de Lima",
+        "Jorge Valverde-Rebaza",
+        "Alexandre de Barros Barreto",
+        "Yuzo Iano"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI",
+        "cs.CL"
+      ],
+      "published": "2026-12-01T17:52:02+00:00",
+      "link": "https://arxiv.org/pdf/2612.02318v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "pre-inference defense for LLM prompt injection",
+      "llm_evidence_cn": "面向大模型提示注入的预推理防御",
+      "llm_evidence": "面向大模型提示注入的预推理防御",
+      "canonical_evidence": "面向大模型提示注入的预推理防御",
+      "llm_tldr_en": "AETHON is a deterministic pre-inference middleware for mitigating prompt injection in LLM applications, combining rule-based detection with a calibrated TF-IDF logistic-regression classifier to detect adversarial inputs while preserving legitimate requests.",
+      "llm_tldr_cn": "预推理防御是缓解大模型提示注入的轻量模型无关方案，但其可靠性不仅取决于检测攻击，还需在异构数据分布下保留合法请求。本文提出AETHON，一种确定性预推理中间件，结合规则检测与校准的TF-IDF逻辑回归分类器。研究基于数百条训练与校准提示以及四个基准上的七千余条外部观测进行评估。结果表明该方法在检测注入的同时较好地兼顾了合法请求，为提示注入防御提供了实用方案。",
+      "llm_tldr": "预推理防御是缓解大模型提示注入的轻量模型无关方案，但其可靠性不仅取决于检测攻击，还需在异构数据分布下保留合法请求。本文提出AETHON，一种确定性预推理中间件，结合规则检测与校准的TF-IDF逻辑回归分类器。研究基于数百条训练与校准提示以及四个基准上的七千余条外部观测进行评估。结果表明该方法在检测注入的同时较好地兼顾了合法请求，为提示注入防御提供了实用方案。",
+      "llm_title_zh": "AETHON：面向大模型提示注入的确定性预推理防御",
+      "llm_motivation_cn": "预推理防御需在检测提示注入的同时在异构分布下保留合法请求。",
+      "llm_method_cn": "提出AETHON中间件，结合规则检测与校准的TF-IDF逻辑回归分类器。",
+      "llm_result_cn": "在多个基准的大规模观测中兼顾注入检测与合法请求保留。",
+      "llm_conclusion_cn": "为LLM应用的提示注入提供了轻量、模型无关且可靠的防御方案。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "prompt injection risks in large language model applications",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.02551v1",
+      "source": "arxiv",
+      "title": "Benchmarking Membership Privacy Risks in Preference-Based LLM Post-Training",
+      "abstract": "Modern language models are commonly adapted after pretraining to follow instructions, align with user preferences, and improve deployment behavior. Such post-training often relies on preference data from users, annotators, or model interactions, which may contain sensitive prompts, private responses, proprietary tasks, or confidential judgments. Understanding the privacy implications of this data is therefore essential. Membership inference attacks (MIAs), which test whether a record was used for training, are the de facto standard for empirical privacy auditing in machine learning. However, preference-based post-training changes the unit of membership: a training record contains a prompt, a preferred response, and a dispreferred response, rather than a single input-output sequence. Audits that ignore this structure can under-report leakage. We therefore introduce a benchmark protocol that adapts strong reference-model MIAs to complete preference records. Our protocol asks whether membership is exposed by either response alone, by the model's preference between them, or by the two responses jointly. We find that auditing the response pair can reveal membership evidence missed when the record is reduced to a single score. Across three preference datasets, two model families, and seven post-training objectives spanning three post-training families, measured leakage depends strongly on both the audited record statistic and the training objective, with imbalanced risk between preferred and dispreferred responses. We further evaluate the impact of parameter-efficient fine-tuning (PEFT) and differential privacy (DP), finding widely varying privacy-utility trade-offs. Overall, preference-based post-training leaks in ways that standard single-response audits can miss, motivating formal privacy methods that protect complete preference records while preserving post-training utility.",
+      "authors": [
+        "Lorenzo Rossi",
+        "Kaif Shaikh",
+        "Franziska Boenisch",
+        "Adam Dziedzic"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.LG"
+      ],
+      "published": "2026-12-01T14:42:02+00:00",
+      "link": "https://arxiv.org/pdf/2612.02551v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "membership privacy risks in LLM post-training, membership inference attacks",
+      "llm_evidence_cn": "大模型后训练中的成员隐私风险,成员推断攻击",
+      "llm_evidence": "大模型后训练中的成员隐私风险,成员推断攻击",
+      "canonical_evidence": "大模型后训练中的成员隐私风险,成员推断攻击",
+      "llm_tldr_en": "The paper benchmarks membership privacy risks in preference-based LLM post-training, rethinking membership inference when records contain prompt and response pairs.",
+      "llm_tldr_cn": "偏好数据后训练可能包含敏感提示、私有回复和机密判断,但其隐私影响缺乏系统评估。本文针对偏好式后训练中成员单元变化(记录含提示、偏好与非偏好回复)重新审视成员推断攻击,构建基准来衡量隐私泄露风险。研究揭示了偏好数据后训练特有的隐私脆弱性,为模型隐私审计提供了新工具。",
+      "llm_tldr": "偏好数据后训练可能包含敏感提示、私有回复和机密判断,但其隐私影响缺乏系统评估。本文针对偏好式后训练中成员单元变化(记录含提示、偏好与非偏好回复)重新审视成员推断攻击,构建基准来衡量隐私泄露风险。研究揭示了偏好数据后训练特有的隐私脆弱性,为模型隐私审计提供了新工具。",
+      "llm_title_zh": "基准评测偏好式大模型后训练中的成员隐私风险",
+      "llm_motivation_cn": "偏好数据后训练含敏感信息,但其隐私影响缺乏系统评估。",
+      "llm_method_cn": "针对记录含提示与回复对的特点,重新设计并基准化成员推断攻击。",
+      "llm_result_cn": "基准揭示了偏好式后训练特有的成员隐私泄露风险。",
+      "llm_conclusion_cn": "为偏好数据后训练的隐私审计提供了系统性评测框架。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "privacy leakage risks in large language models",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "id": "2612.04309v1",
+      "source": "arxiv",
+      "title": "Multi Surface Attack: An Agent Is Only as Safe as Its Weakest Surface",
+      "abstract": "Large language model (LLM) agents expose numerous attack surfaces, e.g., user messages, system prompts, tool outputs, environment states etc. Yet existing studies typically inject malicious prompts through only one specific surface or a limited combination of surfaces. These studies generally bind each malicious prompt to a fixed attack surface. In this paper, we systematically study how the attack surface affects success by delivering the same attack through different surfaces of an agent. We further study whether a chat LLM is vulnerable to such agentic-style multi-surface attacks when provided with a synthetic agentic context payload. Finally, we study what happens when an agent or LLM is attacked through multiple surfaces simultaneously. We evaluate nine common agent attack surfaces across five large language models and four existing benchmarks. Our extensive experiments show that routing the same malicious prompts through a more vulnerable surface can increase the attack success rate (ASR) by up to 100% relative to the baseline surface. We also show that chat LLMs are similarly vulnerable to agentic multi-surface attacks when we use fake agent-like context payloads. We find that attacking multiple surfaces simultaneously can significantly increase the ASR. However, attacking more surfaces does not necessarily yield a higher ASR and can even make an agent more resistant to attacks, as surfaces can interact both positively and negatively. Based on our findings, we propose a novel multi-surface attack (MSA) approach for any agent or chat LLM that can increase the attack success rate by up to 100%. Finally, we release a comprehensive multi-surface attack benchmark constructed by adapting attacks from four existing benchmarks using our methodology.",
+      "authors": [
+        "Md Touhidul Islam",
+        "Khan Thamid Hasan",
+        "Md Shah Imran Shovon",
+        "Alaena Jayden Flores",
+        "Mark Tehranipoor",
+        "Farimah Farahmandi"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI",
+        "cs.CL"
+      ],
+      "published": "2026-12-02T18:40:59+00:00",
+      "link": "https://arxiv.org/pdf/2612.04309v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 9.0,
+      "llm_evidence_en": "delivers the same malicious prompt through multiple agent attack surfaces",
+      "llm_evidence_cn": "通过多个智能体攻击面注入恶意提示",
+      "llm_evidence": "通过多个智能体攻击面注入恶意提示",
+      "canonical_evidence": "通过多个智能体攻击面注入恶意提示",
+      "llm_tldr_en": "Studies how the same malicious prompt behaves when delivered through different attack surfaces of an LLM agent, and whether simultaneous multi-surface attacks succeed.",
+      "llm_tldr_cn": "现有研究通常只通过单一攻击面注入恶意提示，忽视了智能体的多面暴露风险。本文系统比较同一攻击经不同攻击面传递时的成功率，并测试聊天模型在合成智能体上下文载荷下的脆弱性。结果揭示多攻击面同时攻击可显著提升成功率，说明智能体安全性取决于最薄弱环节。该工作为智能体安全评估提供了更现实的威胁模型。",
+      "llm_tldr": "现有研究通常只通过单一攻击面注入恶意提示，忽视了智能体的多面暴露风险。本文系统比较同一攻击经不同攻击面传递时的成功率，并测试聊天模型在合成智能体上下文载荷下的脆弱性。结果揭示多攻击面同时攻击可显著提升成功率，说明智能体安全性取决于最薄弱环节。该工作为智能体安全评估提供了更现实的威胁模型。",
+      "llm_title_zh": "多面攻击：智能体的安全性取决于其最薄弱的面",
+      "llm_motivation_cn": "现有研究多把恶意提示绑定到固定攻击面，未系统考察攻击面对成功率的影响。",
+      "llm_method_cn": "作者将同一攻击分别通过用户消息、系统提示、工具输出等不同攻击面投递，并构造多面同时攻击。",
+      "llm_result_cn": "实验表明多攻击面同时投递能显著提升攻击成功率，聊天模型在合成上下文载荷下同样脆弱。",
+      "llm_conclusion_cn": "智能体安全取决于最薄弱攻击面，需按多面威胁重新评估防御。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "malicious prompts that induce harmful large language model outputs",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "quick_skim": [
+    {
+      "id": "2611.34623v1",
+      "source": "arxiv",
+      "title": "From Models to Services: Systematizing Security Assurance for Model-as-a-Service",
+      "abstract": "Large language models are mainly delivered as cloud services, in which the assets of different principals are coupled within a single service pipeline, while the related security research is scattered across several fields with differing threat models. This paper systematizes this research from a service perspective. We decompose Model-as-a-Service (MaaS) into a five-layer stack and five trust boundaries, define six adversary classes and six security goals, use them to code 120 studies, and evaluate 50 defenses under a unified set of criteria. The results show that 44.2% of the studies concentrate on behavioral integrity, while service integrity, availability and cost, and accountability together account for only 13.3%. Defenses are evaluated on production services at less than half the rate of attacks, and none of the cryptographic or hardware mechanisms that protect against the provider can be adopted unilaterally by customers. Finally, we propose a research agenda by comparison with current standards and regulations.",
+      "authors": [
+        "Jianming Zhou",
+        "Yang Luo",
+        "Guangpu Chen",
+        "Zhaoyu Chen",
+        "Yifeng Gao",
+        "Qingni Shen",
+        "Zhonghai Wu"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "published": "2026-11-25T16:11:04+00:00",
+      "link": "https://arxiv.org/pdf/2611.34623v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "Systematizes LLM security threats across 120 studies and 50 defenses in MaaS",
+      "llm_evidence_cn": "系统梳理MaaS场景下120项研究与50种防御的LLM安全威胁",
+      "llm_evidence": "系统梳理MaaS场景下120项研究与50种防御的LLM安全威胁",
+      "canonical_evidence": "系统梳理MaaS场景下120项研究与50种防御的LLM安全威胁",
+      "llm_tldr_en": "The paper systematizes LLM security research from a Model-as-a-Service perspective, decomposing the service into a five-layer stack with five trust boundaries, coding 120 studies and evaluating 50 defenses to reveal coverage gaps.",
+      "llm_tldr_cn": "大模型多以云服务形式交付，多方资产耦合在同一服务流水线中，而相关安全研究分散在不同领域且威胁模型各异。本文将模型即服务拆解为五层栈与五条信任边界，定义六类攻击者与六个安全目标，据此编码120项研究并在统一标准下评估50种防御。结果显示44.2%的研究集中于行为完整性，而服务完整性、可用性与成本、可问责性合计仅占13.3%。该工作为LLM服务化安全威胁提供了系统化框架并指出防御评估的空白。",
+      "llm_tldr": "大模型多以云服务形式交付，多方资产耦合在同一服务流水线中，而相关安全研究分散在不同领域且威胁模型各异。本文将模型即服务拆解为五层栈与五条信任边界，定义六类攻击者与六个安全目标，据此编码120项研究并在统一标准下评估50种防御。结果显示44.2%的研究集中于行为完整性，而服务完整性、可用性与成本、可问责性合计仅占13.3%。该工作为LLM服务化安全威胁提供了系统化框架并指出防御评估的空白。",
+      "llm_title_zh": "从模型到服务：模型即服务的安全保障体系化",
+      "llm_motivation_cn": "大模型以云服务交付使多方资产耦合，安全研究却分散于不同领域且威胁模型不统一。",
+      "llm_method_cn": "将模型即服务拆为五层栈与五条信任边界，定义六类攻击者与六个安全目标，编码120项研究并统一评估50种防御。",
+      "llm_result_cn": "发现44.2%研究聚焦行为完整性，而服务完整性、可用性与成本、可问责性合计仅占13.3%。",
+      "llm_conclusion_cn": "建立了LLM服务安全的系统化分类框架，并揭示防御评估与研究覆盖的明显空白。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "papers about security threats and vulnerabilities in large language models",
+      "matched_requirement_id": "req-7",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2611.33571v1",
+      "source": "arxiv",
+      "title": "Trigger-Invariant Contrastive Unlearning for Backdoor Removal",
+      "abstract": "Backdoor attacks pose a severe threat to modern NLP models by embedding hidden triggers that induce malicious behavior at inference time. Recent unlearning methods such as gradient ascent (GA) attempt to remove backdoors by maximizing the loss on poisoned samples; however, these methods can suffer from a critical limitation: they may shift the trigger's influence to other classes rather than eliminating it. In this work, we propose Trigger-Invariant Contrastive Unlearning (TICU), a framework for mitigating textual backdoor behavior by enforcing prediction and representation invariance to trigger insertion. TICU constructs clean and trigger-inserted counterfactual pairs, then fine-tunes the model so that both inputs produce consistent output distributions and aligned hidden representations. To preserve clean-task performance, TICU also retains the supervised classification loss on clean data and constrains parameter drift from the original model. Extensive experiments across multiple datasets, model architectures, and attack settings show that TICU improves triggered accuracy and reduces trigger-induced prediction shifts compared with existing baselines, while maintaining competitive label-flipping performance and limiting clean-task degradation.",
+      "authors": [
+        "Santosh Chapagain",
+        "Shah Muhammad Hamdi",
+        "Soukaina Filali Boubrahimi"
+      ],
+      "primary_category": "cs.LG",
+      "categories": [
+        "cs.LG"
+      ],
+      "published": "2026-11-25T00:33:45+00:00",
+      "link": "https://arxiv.org/pdf/2611.33571v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "mitigating textual backdoor attacks via trigger-invariant unlearning",
+      "llm_evidence_cn": "通过触发器不变遗忘缓解文本后门攻击",
+      "llm_evidence": "通过触发器不变遗忘缓解文本后门攻击",
+      "canonical_evidence": "通过触发器不变遗忘缓解文本后门攻击",
+      "llm_tldr_en": "TICU removes textual backdoors by enforcing prediction and representation invariance to trigger insertion using clean and trigger-inserted counterfactual pairs, avoiding the trigger-shifting flaw of gradient ascent unlearning.",
+      "llm_tldr_cn": "后门攻击通过在NLP模型中嵌入隐藏触发器诱导恶意行为，而梯度上升等遗忘方法可能只是把触发器影响转移到其他类别而非真正消除。本文提出触发器不变对比遗忘框架TICU，构建干净与插入触发器的反事实样本对，微调模型使二者输出分布与表示保持一致。实验表明该方法能更彻底地移除文本后门行为。该工作为模型后门威胁的防御提供了有效的新途径。",
+      "llm_tldr": "后门攻击通过在NLP模型中嵌入隐藏触发器诱导恶意行为，而梯度上升等遗忘方法可能只是把触发器影响转移到其他类别而非真正消除。本文提出触发器不变对比遗忘框架TICU，构建干净与插入触发器的反事实样本对，微调模型使二者输出分布与表示保持一致。实验表明该方法能更彻底地移除文本后门行为。该工作为模型后门威胁的防御提供了有效的新途径。",
+      "llm_title_zh": "触发器不变对比遗忘用于后门移除",
+      "llm_motivation_cn": "后门攻击威胁NLP模型，而梯度上升等遗忘方法可能只转移触发器影响而非真正消除。",
+      "llm_method_cn": "提出TICU框架，构建干净与触发器插入的反事实样本对，微调模型使二者输出与表示保持一致。",
+      "llm_result_cn": "实验表明该对比遗忘方法能更彻底地移除文本后门行为而非转移其影响。",
+      "llm_conclusion_cn": "为模型后门威胁的防御提供了触发器不变遗忘的有效新途径。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "surveys of privacy leakage model extraction and backdoor threats in large language models",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2611.33847v1",
+      "source": "arxiv",
+      "title": "Beyond Disclosure: Compositional Privacy Harm in AI Systems",
+      "abstract": "Privacy law attaches obligations to each stage of information processing, whether it be collection, use, storage, or disclosure. We examine how legally cognisable privacy harm emerges across this full lifecycle rather than at any single one of these points. We argue that privacy risk in AI systems is compositional, arising from the interaction of memorisation, extraction, inference and contextual transfer. Disclosure is therefore not the sole threshold of privacy harm: legally significant consequences may emerge even where no underlying record is reproduced verbatim. Drawing on contextual integrity, we argue that privacy protection must extend across the lifecycle of AI-mediated information rather than attach to disclosure alone.",
+      "authors": [
+        "Didhiti KC",
+        "Aritra Das",
+        "Bhavesh Neekhra",
+        "Debayan Gupta"
+      ],
+      "primary_category": "cs.CY",
+      "categories": [
+        "cs.CY"
+      ],
+      "published": "2026-11-25T06:18:14+00:00",
+      "link": "https://arxiv.org/pdf/2611.33847v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "Compositional privacy harm arising from memorisation, extraction and inference in AI",
+      "llm_evidence_cn": "AI中由记忆、抽取与推断交互构成的组合式隐私危害",
+      "llm_evidence": "AI中由记忆、抽取与推断交互构成的组合式隐私危害",
+      "canonical_evidence": "AI中由记忆、抽取与推断交互构成的组合式隐私危害",
+      "llm_tldr_en": "The paper argues AI privacy harm is compositional, emerging from interactions of memorisation, extraction, inference and contextual transfer across the data lifecycle, so disclosure should not be the sole threshold of privacy harm.",
+      "llm_tldr_cn": "隐私法通常在各处理阶段分别设定义务，但AI系统中的隐私风险并不只出现在披露环节。本文指出隐私危害具有组合性，源于记忆化、抽取、推断与语境转移之间的交互，因此即使没有逐字复现原始记录，也可能产生法律上重要的后果。作者借助语境完整性理论，主张隐私保护应覆盖AI介导信息的全生命周期，而非仅围绕披露这一单一阈值展开。该研究为理解大模型隐私泄露风险提供了更宽的法律与概念框架。",
+      "llm_tldr": "隐私法通常在各处理阶段分别设定义务，但AI系统中的隐私风险并不只出现在披露环节。本文指出隐私危害具有组合性，源于记忆化、抽取、推断与语境转移之间的交互，因此即使没有逐字复现原始记录，也可能产生法律上重要的后果。作者借助语境完整性理论，主张隐私保护应覆盖AI介导信息的全生命周期，而非仅围绕披露这一单一阈值展开。该研究为理解大模型隐私泄露风险提供了更宽的法律与概念框架。",
+      "llm_title_zh": "超越披露：AI系统中的组合式隐私危害",
+      "llm_motivation_cn": "隐私法按处理阶段分别设定义务，但AI隐私风险实际跨越记忆、抽取、推断与语境转移的全过程。",
+      "llm_method_cn": "以语境完整性理论为框架，分析AI信息生命周期中各环节交互如何产生可法律认定的隐私危害。",
+      "llm_result_cn": "论证即使未逐字复现原始记录也可能构成实质隐私危害，披露并非唯一判定阈值。",
+      "llm_conclusion_cn": "主张隐私保护应覆盖AI介导信息的全生命周期，为评估大模型隐私风险提供新框架。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "privacy leakage risks in large language models",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.34758v1",
+      "source": "arxiv",
+      "title": "Reading Fine-Tuning Diffs Through Lenses: Model Diffing for Backdoor Detection",
+      "abstract": "We introduce a common scoring system based on token readouts to evaluate weight, activation and output-based model diffing methods for backdoor detection in fine-tuning processes. We also improve existing weight and activation based methods by incorporating the $J$-lens and its refinement, the $J{+}{+}$-lens. We test our setup in experiments where we compare a backdoored model with the base model from which it was fine-tuned. Our results show that incorporating the $J{+}{+}$-lens improves the weight-based method in all our settings, while the $J$-lens improves its ranks within single layers. The strongest single method is $ΔW J{+}{+}$, the weight difference decoded through the $J{+}{+}$-lens of the base model, which ranks a token naming the backdoor among its first ten tokens in 11 of our 12 settings. Moreover, we show that output and activation based methods such as ADL and Diff Mining can easily break if the backdoored model is penalised during fine-tuning for giving the backdoor's words probability on clean inputs, whereas the weight-based methods are not affected. Conversely, permuting the hidden units or training only the layers that read the residual stream hides the backdoor from the weight-based methods but not from ADL and Diff Mining. No single method resists both attacks.",
+      "authors": [
+        "Maximilian Petrowitsch",
+        "Ben Connors",
+        "Chris Kapulkin"
+      ],
+      "primary_category": "cs.LG",
+      "categories": [
+        "cs.LG",
+        "cs.AI",
+        "cs.CL"
+      ],
+      "published": "2026-11-25T17:28:59+00:00",
+      "link": "https://arxiv.org/pdf/2611.34758v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "Model diffing with lens-based token readouts for backdoor detection in fine-tuning",
+      "llm_evidence_cn": "用基于透镜的token读出做模型差分以检测微调后门",
+      "llm_evidence": "用基于透镜的token读出做模型差分以检测微调后门",
+      "canonical_evidence": "用基于透镜的token读出做模型差分以检测微调后门",
+      "llm_tldr_en": "The paper builds a unified token-readout scoring system to compare weight, activation and output-based model diffing for backdoor detection, and improves weight/activation methods with J-lens and J++-lens decodings.",
+      "llm_tldr_cn": "微调过程可能被植入后门，但如何可靠地比较不同模型差分方法以发现后门仍缺乏统一评估。本文提出基于token读出的统一评分体系，用于比较权重、激活与输出三类模型差分方法，并引入J透镜及其改进版J++透镜来增强权重与激活方法。实验在植入后门模型与其基座模型的对比中显示，J++透镜在所有权重方法设定下均有提升，最强单方法ΔW J++能把命名后门的token排到前列。该工作为微调后门检测提供了可复用的评估框架。",
+      "llm_tldr": "微调过程可能被植入后门，但如何可靠地比较不同模型差分方法以发现后门仍缺乏统一评估。本文提出基于token读出的统一评分体系，用于比较权重、激活与输出三类模型差分方法，并引入J透镜及其改进版J++透镜来增强权重与激活方法。实验在植入后门模型与其基座模型的对比中显示，J++透镜在所有权重方法设定下均有提升，最强单方法ΔW J++能把命名后门的token排到前列。该工作为微调后门检测提供了可复用的评估框架。",
+      "llm_title_zh": "透过透镜读取微调差分：用于后门检测的模型差分方法",
+      "llm_motivation_cn": "微调可能植入后门，但权重、激活与输出三类模型差分方法缺乏统一评分与可靠比较。",
+      "llm_method_cn": "构建基于token读出的统一评分体系，并引入J透镜与J++透镜改进权重和激活类差分方法。",
+      "llm_result_cn": "J++透镜在全部设定下提升权重方法，ΔW J++成为最强单方法并可将后门token排至前列。",
+      "llm_conclusion_cn": "为微调后门检测提供统一评估框架，并证明透镜解码能显著增强模型差分效果。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "surveys of privacy leakage model extraction and backdoor threats in large language models",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2611.33810v1",
+      "source": "arxiv",
+      "title": "FlipVLA: Backdoor Attacks on Vision-Language-Action(VLA) Models Only Through Bit Flips",
+      "abstract": "Vision-language-action (VLA) models generate robot actions from visual observations and language instructions in real-world environments, making malicious model tampering a potential threat to physical safety. We study whether object-triggered backdoors can be implanted through a small, fixed set of parameter bit flips without retraining. The central challenge is to make persistent weight modifications disrupt trigger-present behavior while preserving performance on non-trigger inputs. We propose FlipVLA, a two-stage selector-amplifier method that exploits existing visual features within an FC-GELU-FC structure. The selector constructs a trigger-dependent response in a selected channel, using GELU to attenuate background activity. The amplifier modifies a connected downstream weight to convert this response into an action-relevant perturbation. Channel screening and discrete bit search construct both components under a limited modification budget. Experiments on OpenVLA-OFT and GR00T N1.7 across four LIBERO suites achieve attack success rates of 90.22% to 100%, with task success decreasing by at most 1.5 percentage points on clean scenes.",
+      "authors": [
+        "Zexi Zhao",
+        "Zizhen Liu",
+        "Jing Justin Ye",
+        "Huawei Li"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.CR"
+      ],
+      "published": "2026-11-25T05:40:30+00:00",
+      "link": "https://arxiv.org/pdf/2611.33810v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "backdoor attacks on vision-language-action models via bit flips",
+      "llm_evidence_cn": "通过比特翻转对视觉语言动作模型的后门攻击",
+      "llm_evidence": "通过比特翻转对视觉语言动作模型的后门攻击",
+      "canonical_evidence": "通过比特翻转对视觉语言动作模型的后门攻击",
+      "llm_tldr_en": "FlipVLA implants object-triggered backdoors into VLA models through a small fixed set of parameter bit flips, without retraining, threatening physical safety.",
+      "llm_tldr_cn": "视觉语言动作模型直接驱动机器人行为,恶意篡改可能威胁物理安全。本文研究能否仅通过少量固定参数比特翻转在不重训练的情况下植入物体触发后门,提出FlipVLA两阶段选择-放大方法利用现有视觉特征。研究表明确可通过比特翻转实现持久后门,揭示了具身模型供应链篡改的安全隐患。",
+      "llm_tldr": "视觉语言动作模型直接驱动机器人行为,恶意篡改可能威胁物理安全。本文研究能否仅通过少量固定参数比特翻转在不重训练的情况下植入物体触发后门,提出FlipVLA两阶段选择-放大方法利用现有视觉特征。研究表明确可通过比特翻转实现持久后门,揭示了具身模型供应链篡改的安全隐患。",
+      "llm_title_zh": "FlipVLA:仅通过比特翻转对视觉-语言-动作模型的后门攻击",
+      "llm_motivation_cn": "视觉语言动作模型被恶意篡改可能威胁现实物理安全。",
+      "llm_method_cn": "提出两阶段选择-放大方法,用少量固定比特翻转植入物体触发后门。",
+      "llm_result_cn": "无需重训练即可通过比特翻转实现持久且触发有效的后门。",
+      "llm_conclusion_cn": "揭示了具身智能模型在参数层面的后门篡改安全隐患。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "surveys of privacy leakage model extraction and backdoor threats in large language models",
+      "matched_requirement_id": "req-10",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2611.34467v1",
+      "source": "arxiv",
+      "title": "Attacking Hard-Label Large Vision-Language Models with Model-Sensitive Adversarial Patch Designs",
+      "abstract": "Large vision-language models (LVLMs) have demonstrated impressive capabilities in handling multi-modal downstream tasks, gaining increasing popularity. However, recent studies show that LVLMs are susceptible to both intentional and inadvertent attacks. Existing attackers ideally optimize adversarial perturbations with backpropagated gradients from LVLMs, thus limiting their scalability in practical scenarios as real-world LVLM applications will not provide any LVLM's gradient or details. Motivated by this research gap and counter-practical phenomenon, we propose a novel hard-label attack method for LVLMs, named HardPatch, to generate visual adversarial patches by solely querying the model. Our method provides deeper insights into how to investigate the vulnerability of LVLMs in local visual regions and generate corresponding adversarial substitution under the practical yet challenging hard-label setting. Specifically, we first split each image into uniform patches and mask each of them to individually assess their sensitivity to the LVLM model. Then, according to the descending order of sensitive scores, we iteratively select the most vulnerable patch to initialize noise and estimate gradients with further additive random noises for optimization. In this manner, multiple patches are perturbed until the altered image satisfies the adversarial condition. Extensive LVLM models and datasets are evaluated to demonstrate the adversarial nature of HardPatch. Our empirical observations suggest that with appropriate patch substitution and optimization, HardPatch can craft effective adversarial images to attack hard-label LVLMs.",
+      "authors": [
+        "Nian Ai",
+        "Guangke Chen",
+        "Xiaowen Cai",
+        "Zhongliang Guo",
+        "Daizong Liu",
+        "Pan Zhou",
+        "Ognjen Arandjelović"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-11-25T14:36:46+00:00",
+      "link": "https://arxiv.org/pdf/2611.34467v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "adversarial patch attacks on large vision-language models",
+      "llm_evidence_cn": "针对大型视觉语言模型的对抗补丁攻击",
+      "llm_evidence": "针对大型视觉语言模型的对抗补丁攻击",
+      "canonical_evidence": "针对大型视觉语言模型的对抗补丁攻击",
+      "llm_tldr_en": "HardPatch generates visual adversarial patches for large vision-language models in a hard-label setting using only query access, without gradients.",
+      "llm_tldr_cn": "现有针对大型视觉语言模型的对抗攻击依赖梯度信息,而真实应用中模型往往不暴露梯度或细节。本文提出HardPatch,仅通过查询模型在黑盒硬标签设定下生成视觉对抗补丁。方法在受限条件下实现有效攻击,揭示了多模态模型在实际部署中的对抗脆弱性。",
+      "llm_tldr": "现有针对大型视觉语言模型的对抗攻击依赖梯度信息,而真实应用中模型往往不暴露梯度或细节。本文提出HardPatch,仅通过查询模型在黑盒硬标签设定下生成视觉对抗补丁。方法在受限条件下实现有效攻击,揭示了多模态模型在实际部署中的对抗脆弱性。",
+      "llm_title_zh": "以模型敏感对抗补丁设计攻击硬标签大型视觉语言模型",
+      "llm_motivation_cn": "现有视觉语言模型对抗攻击依赖梯度,难以适用于无梯度的真实场景。",
+      "llm_method_cn": "提出HardPatch,仅通过查询模型在黑盒硬标签下生成视觉对抗补丁。",
+      "llm_result_cn": "方法在仅查询访问条件下实现有效的对抗补丁攻击。",
+      "llm_conclusion_cn": "揭示了多模态模型在受限黑盒部署中的对抗脆弱性。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "research on adversarial attacks and defenses for large language model safety",
+      "matched_requirement_id": "req-8",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.34868v1",
+      "source": "arxiv",
+      "title": "A Survey of Security, Privacy, and Ethics of Large Language Models in Telecom",
+      "abstract": "Large Language Models (LLMs) are increasingly integrated into telecommunications for customer service, network analytics, and operational support. While offering efficiency and innovation, their deployment raises critical privacy, security, and ethical challenges due to the uniquely sensitive and longitudinal nature of telecom data. This paper presents a survey of LLM risks and safeguards in telecom context. Our survey introduces a telecom-specific taxonomy linking privacy, security, and ethics with use cases and outlines open research challenges such as longitudinal data privacy, cross-border compliance, and scalable guardrails.",
+      "authors": [
+        "Joy Bose",
+        "Srinivas Adyapak"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI",
+        "cs.CY"
+      ],
+      "published": "2026-11-25T18:33:07+00:00",
+      "link": "https://arxiv.org/pdf/2611.34868v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "survey of LLM security and privacy risks",
+      "llm_evidence_cn": "大模型安全与隐私风险综述",
+      "llm_evidence": "大模型安全与隐私风险综述",
+      "canonical_evidence": "大模型安全与隐私风险综述",
+      "llm_tldr_en": "A survey of the security, privacy and ethical risks of LLMs deployed in telecom, offering a telecom-specific taxonomy that links threats to use cases and outlining open challenges such as longitudinal privacy and cross-border compliance.",
+      "llm_tldr_cn": "针对大模型在电信领域部署带来的安全、隐私与伦理风险缺乏系统梳理的问题，本文开展综述研究。作者构建了面向电信场景的分类体系，将隐私、安全与伦理问题同具体用例相连接。综述还总结了纵向数据隐私、跨境合规与可扩展防护栏等开放挑战。该工作为电信行业安全部署大模型提供了参考框架。",
+      "llm_tldr": "针对大模型在电信领域部署带来的安全、隐私与伦理风险缺乏系统梳理的问题，本文开展综述研究。作者构建了面向电信场景的分类体系，将隐私、安全与伦理问题同具体用例相连接。综述还总结了纵向数据隐私、跨境合规与可扩展防护栏等开放挑战。该工作为电信行业安全部署大模型提供了参考框架。",
+      "llm_title_zh": "电信领域大模型的安全、隐私与伦理综述",
+      "llm_motivation_cn": "大模型在电信行业广泛应用，但其处理敏感纵向数据带来突出的安全与隐私风险。",
+      "llm_method_cn": "文章以综述形式构建电信专用分类体系，将隐私、安全与伦理威胁同具体用例对应。",
+      "llm_result_cn": "梳理出纵向数据隐私、跨境合规和可扩展防护栏等关键开放挑战。",
+      "llm_conclusion_cn": "为电信场景下大模型的安全可信部署提供了系统的风险框架与研究路线。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "security threats and vulnerabilities in large language models",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2611.34278v1",
+      "source": "arxiv",
+      "title": "Latent-in-the-Middle: On the Security of Cross-Model Latent Communication in Multi-Agent Systems",
+      "abstract": "As large language models increasingly collaborate in heterogeneous multi-agent systems, latent communication has emerged as an efficient alternative to exchanging natural-language messages. By sharing internal representations, agents can avoid repeatedly processing the same context, reducing communication overhead and prefill computation. One such mechanism is cross-model Key-Value (KV) cache transfer, which uses a learned mapper to translate a source model's KV cache into one a target model can use. However, this handoff means the target model consumes context it did not encode itself, thus calling into question whether its safety alignment still holds.   In this work, we investigate the security implications of latent handoffs by introducing Chasm, a framework characterizing cross-model handoff attacks across three new attack surfaces: the source model, mapper, and handoff mechanism itself. Our experiments reveal that latent handoffs substantially undermine safety alignment and prompt-injection defenses. Notably, a target model that follows only 0.4% of benchmark prompt injections natively, follows up to 44.2% when transferred through a mapper from a source model. On the other hand, for jailbreak attacks, transfer alone raises attack success by up to 24.6 pp within a model family and zero-shot attacks by up to 69.2 pp, whereas white-box optimization through the mapper boosts the attack success rate to 92.5%, against 37.5% for ordinary GCG on the same target. To address these vulnerabilities, we propose a lightweight target-side cache guard that corrects transferred caches to restore the target model's refusal, considerably mitigating these attacks.",
+      "authors": [
+        "Manit Baser",
+        "Vyoman Jain",
+        "Rachel Yeo Hui Min",
+        "Xianglin Yang",
+        "Meenatchi Sundaram Muthu Selva Annamalai",
+        "Dinil Mon Divakaran"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "published": "2026-11-25T12:35:33+00:00",
+      "link": "https://arxiv.org/pdf/2611.34278v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "security of cross-model latent communication undermining safety alignment",
+      "llm_evidence_cn": "跨模型潜在通信的安全性及其对安全对齐的威胁",
+      "llm_evidence": "跨模型潜在通信的安全性及其对安全对齐的威胁",
+      "canonical_evidence": "跨模型潜在通信的安全性及其对安全对齐的威胁",
+      "llm_tldr_en": "The paper investigates whether safety alignment of LLMs holds when a target model consumes cross-model KV cache transfers in multi-agent systems, revealing security implications of latent communication handoff.",
+      "llm_tldr_cn": "多智能体系统中，跨模型KV缓存传输等潜在通信可降低开销，但目标模型消费了并非自身编码的上下文，其安全对齐是否仍有效存疑。本文系统研究这种潜在交接带来的安全影响，考察恶意来源的潜在上下文能否绕过目标模型的安全机制。研究揭示了潜在通信引入的新型安全漏洞。该工作为大模型多智能体协作系统的安全设计提供了重要警示。",
+      "llm_tldr": "多智能体系统中，跨模型KV缓存传输等潜在通信可降低开销，但目标模型消费了并非自身编码的上下文，其安全对齐是否仍有效存疑。本文系统研究这种潜在交接带来的安全影响，考察恶意来源的潜在上下文能否绕过目标模型的安全机制。研究揭示了潜在通信引入的新型安全漏洞。该工作为大模型多智能体协作系统的安全设计提供了重要警示。",
+      "llm_title_zh": "中间潜在人：多智能体系统跨模型潜在通信的安全性",
+      "llm_motivation_cn": "跨模型潜在通信让目标模型消费非自身编码的上下文，其安全对齐是否仍成立存疑。",
+      "llm_method_cn": "系统研究多智能体系统中跨模型KV缓存传输等潜在交接带来的安全影响与漏洞。",
+      "llm_result_cn": "研究揭示了恶意潜在上下文可能绕过目标模型安全机制的新型安全风险。",
+      "llm_conclusion_cn": "为大模型多智能体协作系统的安全设计提供重要警示。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "security threats and vulnerabilities in large language models",
+      "matched_requirement_id": "req-1",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2611.39866v1",
+      "source": "arxiv",
+      "title": "FAIRP: Fidelity-Aware Image-Only Retrieval Poisoning in Multimodal RAG",
+      "abstract": "Existing knowledge base (KB) poisoning attacks on multimodal retrieval-augmented generation (RAG) typically rely on attacker-crafted misleading text or images designed around predefined outputs. We propose FAIRP (Fidelity-Aware Image-only Retrieval Poisoning), an image-only poisoning framework that manipulates retrieval without controlling paired text, specifying target answers, or using gradients from the downstream vision-language model (VLM). Starting from images unrelated to the query, the attacker optimizes pixel perturbations to improve their retrieval rankings; after submission, the KB automatically generates paired text through the normal ingestion process. The resulting image-text records compete with existing records for retrieval, alter evidence selection, and turn correct Clean-RAG answers into incorrect ones, while the original KB records and all model parameters remain unchanged. We evaluate our method on InfoSeek using three retrievers under three retrieval configurations and four VLMs, achieving average ASRs of 77.6% and 51.6% for fixed-query and category-shared attacks, respectively. Experiments with two models, each serving as both the retriever and captioner, demonstrate that our attack can manipulate retrieval while preserving caption fidelity, revealing differences in task-specific visual feature utilization. Further analyses examine attack effectiveness through question reformulation, transferability, and ablation studies.",
+      "authors": [
+        "Shuo Ju",
+        "Huashan Chen",
+        "Haotang Li",
+        "Kebin Peng",
+        "Feng Liu",
+        "Sen He",
+        "Han Xu"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV"
+      ],
+      "published": "2026-11-29T16:54:21+00:00",
+      "link": "https://arxiv.org/pdf/2611.39866v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "image-only knowledge base poisoning attack on multimodal RAG",
+      "llm_evidence_cn": "面向多模态RAG的纯图像知识库投毒攻击",
+      "llm_evidence": "面向多模态RAG的纯图像知识库投毒攻击",
+      "canonical_evidence": "面向多模态RAG的纯图像知识库投毒攻击",
+      "llm_tldr_en": "Knowledge-base poisoning attacks on multimodal RAG usually need crafted text or gradients. FAIRP is an image-only poisoning framework that optimizes pixel perturbations to manipulate retrieval without controlling paired text or target answers.",
+      "llm_tldr_cn": "现有多模态检索增强生成的知识库投毒攻击通常依赖精心构造的文本或下游模型梯度。本文提出FAIRP纯图像投毒框架，从与查询无关的图像出发优化像素扰动以提升检索排名，提交后由正常摄入流程自动生成配对文本。所得图文记录在检索中竞争并改变证据，从而在不控制文本与目标答案的情况下实施投毒，拓展了多模态RAG的数据投毒威胁认知。",
+      "llm_tldr": "现有多模态检索增强生成的知识库投毒攻击通常依赖精心构造的文本或下游模型梯度。本文提出FAIRP纯图像投毒框架，从与查询无关的图像出发优化像素扰动以提升检索排名，提交后由正常摄入流程自动生成配对文本。所得图文记录在检索中竞争并改变证据，从而在不控制文本与目标答案的情况下实施投毒，拓展了多模态RAG的数据投毒威胁认知。",
+      "llm_title_zh": "FAIRP：多模态RAG中保真感知的纯图像检索投毒",
+      "llm_motivation_cn": "多模态RAG知识库投毒通常依赖构造文本或梯度，缺乏更隐蔽的投毒方式。",
+      "llm_method_cn": "提出FAIRP纯图像投毒框架，优化像素扰动提升检索排名，由摄入流程自动生成配对文本。",
+      "llm_result_cn": "生成的图文记录在检索中竞争并改变证据，实现对下游输出的操纵。",
+      "llm_conclusion_cn": "该工作揭示了多模态RAG在纯图像投毒下的数据安全威胁。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "data poisoning threats to large language model training",
+      "matched_requirement_id": "req-4",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.36773v1",
+      "source": "arxiv",
+      "title": "ShieldRAG: A Robust RAG Defense Framework Against Complex Corpus-Poisoning Attacks",
+      "abstract": "Retrieval-augmented generation (RAG) improves the factuality of language models by grounding their responses in external knowledge, but it also exposes them to corpus poisoning attacks. Existing defenses are mainly designed for individual poisoning methods. Because these defenses rely heavily on the initially retrieved documents, they remain vulnerable to complex poisoning that combines multiple attack methods. To systematically evaluate defenses against such complex poisoning, we introduce a mixed-poisoning evaluation framework that incorporates both retrieval-oriented and generation-oriented attack methods. We further propose ShieldRAG, a defense framework against complex corpus poisoning attacks. ShieldRAG first filters pseudo-relevant documents from the initially retrieved documents and generates candidate answers independently using each retained document as context. It then constructs candidate-specific queries from these answers and retrieves additional documents from different perspectives. Finally, ShieldRAG uses the language model to filter conflicting and unsupported information from the retrieved documents and construct verification evidence. The language model analyzes this evidence together with its internal knowledge to generate the final response. Extensive experiments demonstrate that ShieldRAG achieves competitive robustness against both single-method poisoning attacks and complex mixed poisoning involving multiple attack methods.",
+      "authors": [
+        "Luping Wei",
+        "Yamin Hu",
+        "Sihan Shang",
+        "Shiyin Wang",
+        "Wenjian Luo"
+      ],
+      "primary_category": "cs.IR",
+      "categories": [
+        "cs.IR"
+      ],
+      "published": "2026-11-27T01:24:26+00:00",
+      "link": "https://arxiv.org/pdf/2611.36773v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 8.0,
+      "llm_evidence_en": "defense against complex corpus-poisoning attacks on RAG knowledge bases",
+      "llm_evidence_cn": "抵御针对RAG知识库的复杂语料投毒攻击",
+      "llm_evidence": "抵御针对RAG知识库的复杂语料投毒攻击",
+      "canonical_evidence": "抵御针对RAG知识库的复杂语料投毒攻击",
+      "llm_tldr_en": "Introduces a mixed-poisoning evaluation framework and ShieldRAG, a defense that filters pseudo-relevant documents to resist complex corpus-poisoning attacks on RAG.",
+      "llm_tldr_cn": "检索增强生成虽提升事实性，却使模型暴露于语料投毒攻击，而现有防御多针对单一投毒方式且依赖初始检索文档。作者提出混合投毒评估框架，融合面向检索与面向生成的攻击方法，并给出ShieldRAG防御框架。ShieldRAG先过滤伪相关文档再生成回答。实验表明其能更有效抵御复杂组合投毒，为RAG知识库安全提供了系统方案。",
+      "llm_tldr": "检索增强生成虽提升事实性，却使模型暴露于语料投毒攻击，而现有防御多针对单一投毒方式且依赖初始检索文档。作者提出混合投毒评估框架，融合面向检索与面向生成的攻击方法，并给出ShieldRAG防御框架。ShieldRAG先过滤伪相关文档再生成回答。实验表明其能更有效抵御复杂组合投毒，为RAG知识库安全提供了系统方案。",
+      "llm_title_zh": "ShieldRAG：面向复杂语料投毒攻击的鲁棒RAG防御框架",
+      "llm_motivation_cn": "现有RAG投毒防御多针对单一攻击且依赖初始检索文档，难以抵御复杂组合投毒。",
+      "llm_method_cn": "提出混合投毒评估框架，并设计ShieldRAG防御，先过滤伪相关文档再生成。",
+      "llm_result_cn": "该框架融合检索与生成两类攻击进行评测，ShieldRAG在复杂投毒下表现更鲁棒。",
+      "llm_conclusion_cn": "过滤伪相关文档并结合组合攻击评测可提升RAG抵御语料投毒的能力。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "data poisoning threats to large language model training",
+      "matched_requirement_id": "req-4",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "8plus"
+    },
+    {
+      "id": "2611.40001v1",
+      "source": "arxiv",
+      "title": "Poisoning the Evidence: Document and Data Attacks on LLM-driven Retrieval-Assisted Analytical Process-Property Model Generation",
+      "abstract": "Large Language Model (LLM)-driven, retrieval-assisted workflows generate closed-form process-property analytical models by integrating technical literature with small experimental datasets. However, internal agreement between the two sources, literature and dataset, can create a false sense of model validity if both inputs are compromised. We propose a new coordinated dual-channel poisoning approach that constructs a poisoned document and bounded alterations to a numerical dataset from the same model coefficient alteration, such that the altered analytical model achieves the same level of statistical agreement with the poisoned dataset as the baseline model performed with the unpoisoned dataset. We evaluate attack propagation through retrieval, generation, fitting, and selection, accessing prediction accuracy against original clean benchmark data kept outside the attacker's access. Evaluated on a flow assisted laser-induced plasma micro-machining process benchmark, the attack successfully forces poisoned literature claims into retrieved summaries and shifts final process predictions at chosen operating conditions, significantly degrading clean-test accuracy. Furthermore, because coefficient refitting preserves baseline residuals, standard internal diagnostic checks fail to alert users to the compromise. These findings demonstrate that internal consistency between documentation and empirical data cannot substitute for independent model verification against protected ground truth.",
+      "authors": [
+        "Hoang Anh Nguyen",
+        "Ziqin Liu",
+        "Yuan Hong",
+        "Hongyi Xu"
+      ],
+      "primary_category": "cs.CR",
+      "categories": [
+        "cs.CR",
+        "cs.AI"
+      ],
+      "published": "2026-11-29T19:26:56+00:00",
+      "link": "https://arxiv.org/pdf/2611.40001v1",
+      "tags": [
+        "keyword:llm-security",
+        "query:llm-security"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "coordinated dual-channel poisoning of documents and datasets in LLM-driven retrieval workflows",
+      "llm_evidence_cn": "针对LLM检索流程的文档与数据双通道投毒",
+      "llm_evidence": "针对LLM检索流程的文档与数据双通道投毒",
+      "canonical_evidence": "针对LLM检索流程的文档与数据双通道投毒",
+      "llm_tldr_en": "A coordinated dual-channel poisoning attack crafts a poisoned document and bounded dataset alterations from one coefficient change, so the corrupted model still looks statistically consistent with the poisoned data.",
+      "llm_tldr_cn": "LLM驱动的检索辅助工作流同时依赖技术文献与小规模实验数据，二者互相印证可能掩盖被污染输入，造成虚假的模型可信度。本文提出协同双通道投毒方法，由同一模型系数改动同时构造被投毒文档与数值数据集的有限扰动，使篡改后的分析模型与投毒数据保持与基线相当的统计一致性。实验表明该攻击能有效骗过基于内部一致性的验证。研究提示检索辅助建模流程存在系统性投毒风险，需要对文献与数据双源独立校验。",
+      "llm_tldr": "LLM驱动的检索辅助工作流同时依赖技术文献与小规模实验数据，二者互相印证可能掩盖被污染输入，造成虚假的模型可信度。本文提出协同双通道投毒方法，由同一模型系数改动同时构造被投毒文档与数值数据集的有限扰动，使篡改后的分析模型与投毒数据保持与基线相当的统计一致性。实验表明该攻击能有效骗过基于内部一致性的验证。研究提示检索辅助建模流程存在系统性投毒风险，需要对文献与数据双源独立校验。",
+      "llm_title_zh": "毒化证据：面向LLM驱动检索辅助分析模型生成的文档与数据攻击",
+      "llm_motivation_cn": "LLM驱动的检索辅助建模同时依赖文献与实验数据，双源互相印证会掩盖被污染输入，制造虚假的模型有效性。",
+      "llm_method_cn": "提出协同双通道投毒方法，由同一模型系数改动同时生成被投毒文档与对数值数据集的有限扰动。",
+      "llm_result_cn": "被篡改的分析模型与投毒数据集仍能达到与基线相当甚至更好的统计一致性，从而通过一致性校验。",
+      "llm_conclusion_cn": "研究表明检索辅助建模流程存在系统性投毒风险，需对文献与数据双源进行独立验证。",
+      "llm_tags": [
+        "query:llm-security"
+      ],
+      "matched_query_tag": "query:llm-security",
+      "matched_query_text": "data poisoning threats to large language model training",
+      "matched_requirement_id": "req-4",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    }
+  ]
+}

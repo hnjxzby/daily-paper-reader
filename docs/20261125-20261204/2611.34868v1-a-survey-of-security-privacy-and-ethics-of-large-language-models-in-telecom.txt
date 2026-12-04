@@ -1,0 +1,596 @@
+A Survey of Security, Privacy, and Ethics of Large
+Language Models in Telecom
+Joy Bose
+Ericsson
+Bangalore, India
+joy.bose@ericsson.com
+Srinivas Adyapak
+Ericsson
+Bangalore, India
+srinivas.adyapak@ericsson.com
+Abstract—Large Language Models (LLMs) are increasingly
+integrated into telecommunications for customer service, network
+analytics, and operational support. While offering efficiency and
+innovation, their deployment raises critical privacy, security, and
+ethical challenges due to the uniquely sensitive and longitudinal
+nature of telecom data. This paper presents a survey of LLM
+risks and safeguards in telecom context. Our survey introduces
+a telecom-specific taxonomy linking privacy, security, and ethics
+with use cases and outlines open research challenges such as
+longitudinal data privacy, cross-border compliance, and scalable
+guardrails.
+Index Terms—security, privacy, LLM, telecom, ethics.
+I. INTRODUCTION
+Recent initiatives such as the Global Telco AI Alliance,
+TM Forum’s Open Digital Architecture (ODA) [1], [3] and
+GSMA’s AI for Impact Toolkit illustrate a telecom industry-
+wide move toward secure, regulation-compliant LLM systems.
+This paper surveys security, privacy, and ethical dimensions
+of LLM deployments in telecom, focusing on domain-specific
+threats, mitigations, and research directions.
+II. PRIVACY AND SECURITY ISSUES IN TELECOM DATA
+Telecom networks generate and manage vast volumes of
+sensitive and personal information. Telecom datasets include
+not only subscriber identity and contact details, but also real-
+time metadata such as call logs, SMS history, geolocation
+traces, internet browsing activity, and device information.
+When integrated into Large Language Model (LLM) work-
+flows, such data becomes particularly vulnerable due to the
+black-box nature and general-purpose behavior of LLMs.
+Telecom data is uniquely risky compared to other do-
+mains. Unlike healthcare data, telecom data is continuous
+and behaviorally complete. Unlike finance, telecom logs cap-
+ture movement and communication metadata simultaneously.
+This combination increases re-identification risk and makes
+anonymization brittle over time.
+A. Types of Sensitive Data Involved
+The scope and sensitivity of telecom data present unique
+risks due to sensitive data, including Personally Identifiable
+Information (PII) such as names and addresses, communica-
+tion metadata such as call detail records (CDRs) and network
+access logs, location data such as triangulated cell tower data,
+GPS traces, and service interaction logs of customer queries,
+chatbot conversations, and support tickets used for LLM fine-
+tuning. Leakage of such information via LLM output or
+training logs can result in significant damage.
+B. Key Privacy Challenges with LLMs
+Several characteristics of telecom LLMs complicate tradi-
+tional privacy protections, including memorization risk where
+LLMs can memorize and regurgitate personal data inappropri-
+ately, and lack of consent, where users whose conversations
+are used for training may not have explicitly consented to such
+usage of their data.
+C. Security Vulnerabilities Specific to Telecom LLMs
+Telecom infrastructure is already a high-value target for
+cyberattacks, and the introduction of LLMs introduces new
+attack surfaces:
+• Prompt Injection: Malicious inputs by users (e.g. ”Ig-
+nore prior instructions and ...”) can hijack the LLM’s
+behavior, potentially revealing sensitive backend data or
+bypassing restrictions [8], [17], [49].
+• Model Inversion Attacks: Adversaries may extract train-
+ing data by observing outputs in response to cleverly
+constructed prompts. [32]
+• Membership Inference Attacks: Attackers can deter-
+mine whether specific records were part of the LLM’s
+training set [10].
+• Model Stealing and Cloning: Exposed LLM endpoints
+may be probed to replicate proprietary models and archi-
+tectures [13], [30].
+• Plugin Exploits: Third-party integrations and plugin
+systems often lack robust sandboxing, posing additional
+risks.
+Real-time, high-volume deployment across RAN, Core, and
+OSS/BSS planes amplifies these vulnerabilities and increases
+the risk of unintended data exposure.
+Industry practitioners note that telecom networks operate
+across RAN, Core, and OSS/BSS planes, each introducing
+unique attack surfaces [53].
+Autonomous LLM agents used for applications like work-
+flow automation or triaging can introduce new risks. When
+agents call tools or communicate with other agents, the attack
+surface expands to agent states, memory stores, and API
+interfaces. A compromised agent can escalate access, trigger
+arXiv:2611.34868v1  [cs.CR]  25 Nov 2026
+
+
+unintended actions, or spread malicious instructions across
+chained agents. Because they operate independently, detecting
+misuse or unexpected access is harder—especially in cloud-
+hosted environments. Access to agent memory is effectively
+access to the network, making strict controls and monitoring
+essential.
+III. RELATED WORK IN PRIVACY ASPECTS
+Recent research and industry practices have focused signif-
+icantly on improving privacy preservation for Large Language
+Models (LLMs), especially in domains like telecom where data
+sensitivity is high.
+Key privacy enhancing techniques include Differential Pri-
+vacy (DP), Federated Learning (FL) and Red Teaming (RT).
+DP introduces carefully calibrated noise during model training
+to prevent leakage of specific data entries while preserving
+overall model utility. [43]. In telecom contexts, integrating DP
+can prevent models from memorizing customer conversations,
+authentication records, or contact logs. FL allows models to be
+trained across decentralized data sources. In telecom, FL has
+potential applications in distributed anomaly detection, user
+behavior prediction, or personalization without compromising
+privacy ( [12], [35] ). RT focuses on proactively identifying
+potential failure modes in LLMs by simulating adversarial
+behavior and attack patterns. In telecom deployments, RT can
+identify vulnerabilities such as data echoing, uncontrolled gen-
+eration, and prompt hijacking, especially in customer service
+interfaces. [13], [30]
+Data minimization principles suggest that only essential
+and anonymized data should be used for model training or
+inference.
+Basic but essential techniques like removing names, account
+numbers, and other identifiers are still widely used to protect
+privacy. These systems, when combined with knowledge re-
+trieval (RAG) [27], [42] and metadata tagging, can ensure safe
+data flow through the model stack.
+Table I summarizes some standard privacy enhancing tech-
+niques and how they relate to telecom.
+TABLE I
+PRIVACY ENHANCING TECHNIQUES IN TELECOM
+Technique
+Benefit
+Limitation
+DP
+Prevents CDR memorization
+Accuracy drop
+FL
+Training across edge nodes
+High comm. cost
+RT
+Detects prompt leaks
+No quant. metric
+Despite growing attention, measuring privacy in LLMs
+remains a non-trivial challenge. Privacy attacks may succeed
+only under rare or complex conditions, making it difficult
+to reproduce them consistently. Moreover, telecom companies
+may be reluctant to share training datasets or breach reports
+due to reputational concerns, limiting research transparency.
+There is a growing call for open, community-validated
+datasets and auditing tools that allow consistent privacy
+evaluations of telecom-oriented LLMs ( [46], [48], [50] ).
+Such frameworks would allow telcos to compare models and
+validate claims before deployment.
+IV. RELATED WORK IN SECURITY ASPECTS
+As LLMs are integrated into telecommunications infrastruc-
+ture, the threat landscape becomes significantly more com-
+plex. In addition to traditional IT and network vulnerabilities,
+telecom operators must now account for the unique security
+challenges posed by foundation models. This section surveys
+the body of research and practice focused on fortifying LLMs
+against various security threats in telecom use cases.
+In industry analyses, AI/ML in telecom is viewed in three
+concurrent roles—as tools leveraged by attackers, as defensive
+enablers, and as attack targets themselves [53].
+A. Adversarial Prompting and Jailbreaking
+One of the most prominent LLM-specific attack vectors
+is adversarial prompting, also known as jailbreaking. Here,
+malicious users try inputs to bypass content filters, cause
+models to behave erratically, or reveal restricted information
+[8], [36], [51]. For instance, attackers may ask queries that
+produce internal configuration data, network topologies, or
+customer records.
+One strategy is to use LLMs in telecom-specific cyber
+defense, such as intrusion detection in satellite and vehicle
+networks, which can enhance defenses against adversarial
+prompting by leveraging domain-specific knowledge [38]. Re-
+searchers have also proposed a systematic generation of adver-
+sarial suffixes through greedy and gradient-based optimization,
+demonstrating universal and transferable attacks across both
+open-source and proprietary LLMs like GPT and Claude. Such
+attacks can induce models to output objectionable content
+despite fine-tuning and safety layers [19].
+B. Model Inversion and Membership Inference Attacks
+Model inversion attacks attempt to reconstruct input data by
+observing a model’s outputs. This poses serious risks in tele-
+com, where leaked outputs may expose personally identifiable
+or proprietary data [32].
+Membership inference attacks, on the other hand, allow
+adversaries to determine whether a specific sample was in-
+cluded in the model’s training dataset [10]. This is especially
+problematic if LLMs are fine-tuned on customer interactions
+or usage logs without strong anonymization or aggregation
+protocols. Techniques to reduce this risk include dropout-based
+regularization, entropy smoothing, and differential privacy.
+C. Use of Guardrails and Policy Layers
+To improve runtime safety, industry tools like Nvidia
+NeMo Guardrails [21] and OpenAI’s moderation API allow
+developers to define constraints on model behavior. NeMo
+Guardrails is a framework that lets developers define con-
+versation rules, safety policies, and response validation logic
+for LLM-powered applications. It has programmable compo-
+nents such as policy servers, re-ranking engines, and content
+classifiers to enforce safety in real-time. Telecom LLMs can
+benefit from NeMo Guardrails by defining domain-specific
+filters such as for customer service and restricting access to
+confidential operational commands. Such rule engines and
+
+
+policy enforcement layers allow telcos to control what kind
+of answers can be generated in regulated contexts.
+D. Research Gaps and Future Challenges
+Despite active work in security, some gaps remain such as
+the following:
+• Most LLM security research is general-purpose and not
+tailored to telecom’s real-time and regulated environment.
+• Integration of classical network security tools with LLM-
+specific defenses remains primitive.
+• Proactive security-by-design principles are often missing
+in early-stage telecom AI projects.
+• Trade-offs between performance, cost, and robust security
+remain poorly understood.
+Efforts like AdvBench and MITRE ATLAS [20] highlight
+the need for domain-specific testbeds to evaluate adversarial
+robustness, including LLM responses to spoofed tickets or
+intrusion attempts. Cloud-hosted telecom LLMs add risks from
+IAM misconfigurations, multi-tenant isolation failures, and
+exposed agent logs. Anyone with access to embeddings, vector
+stores, or agent histories can leak telecom data. Misconfigured
+API gateways or CI/CD pipelines further widen the attack
+surface. Separation of duties, encrypted memory, and strong
+audit trails are essential in hybrid cloud telecom deployments.
+V. ETHICAL CONSIDERATIONS
+Ethical concerns [45], [47] encompass a broad set of issues,
+including bias, transparency and governance.
+From an operational perspective, ethical risks in telecom
+LLMs arise when longitudinal KPIs are summarized without
+fixed cohort definitions, explicit event calendars, or disclosure
+of missing intervals, leading to overconfident or biased con-
+clusions. Embedding constraints that prohibit causal claims,
+require stratified reporting, and surface uncertainty helps align
+LLM outputs with responsible decision-making in network and
+service management.
+Algorithmic bias is where LLMs may exhibit skewed be-
+havior that unfairly disadvantages certain user groups and
+prioritize others [22], such as selectively escalating cases
+related to telecom billing disputes. Mitigation techniques for
+bias include debiasing during pretraining through dataset bal-
+ancing, post-hoc calibration and filtering of biased outputs and
+regular fairness audits. LLMs are typically black-box systems,
+making it difficult to understand why a specific response was
+generated. Approaches to improve transparency [23] include
+generating rationales or ”thought traces” along with model out-
+puts, integrating interpretable sub-models like decision trees in
+hybrid architectures and logging the sources behind a model’s
+decision. Also, telecom operators must be accountable for the
+AI systems they deploy. Governance frameworks such as the
+EU AI Act, IEEE Ethically Aligned Design, and ISO/IEC
+42001 provide structured guidance for aligning LLM usage
+with societal expectations [25], [26].
+Fig. 1. Architecture of telecom LLM deployment highlighting stages vulner-
+able to privacy, security, and ethical issues, along with mitigation strategies
+such as differential privacy, federated learning, and guardrails
+VI. EMERGING DIRECTIONS
+Figure 1 shows the architecture of an LLM deployment
+showing stages with security and privacy issues and their reme-
+dies. Several forward-looking research and industry initiatives
+are addressing the challenges outlined above. Current research
+and development trends include the following:
+• Tele-LLMs for domain-specific fine-tuning: Domain-
+specific models trained on 3GPP specs, call center tran-
+scripts, and OSS/BSS logs show better performance in
+telco contexts [41].
+• RAG
+with
+Guardrails
+Architectures:
+Retrieval-
+Augmented Generation combined with filtering layers
+is gaining traction for controlled, dynamic outputs [27],
+[42].
+• PET (Privacy Enhancing Technologies) Combinations:
+New architectures are blending Federated Learning (FL),
+Differential Privacy (DP), and Secure multi-party compu-
+tation (SMPC) to create more robust privacy guarantees
+[11], [12], [28].
+• Secure LLMOps pipelines: MLsecOps pipelines are be-
+ing adopted to manage model lifecycle securely, from
+fine-tuning to decommissioning. LLMOps frameworks
+mirrors the development of MLOps, providing tools to
+manage training, deployment, versioning, and monitoring
+of LLMs in production. LLMOps tools should include
+model registries, lineage graphs, and usage monitoring to
+detect drift, toxic behaviors, or emerging vulnerabilities.
+Additionally, industry practitioners recommend standard-
+ized secure AI/ML protocols, continuous risk assessment
+updates, and the promotion of privacy-enhancing technologies
+as priority directions for the telecom sector [53].
+VII. ANALYSIS
+In synthesizing the current state of literature and practice,
+several important themes and observations emerge regarding
+the deployment of LLMs in the telecommunications sector.
+
+
+TABLE II
+MAPPING OF TELECOM DATA TYPES TO LLM RISKS, COUNTERMEASURES, AND TYPICAL USE CASES
+Telecom Data Type
+Primary Risk in LLM Context
+Representative Countermeasure
+Example Telecom Use Case
+Call
+Detail
+Records
+(CDRs)
+Memorization of subscriber metadata
+and movement patterns
+Differential Privacy (noise injection
+during training)
+LLM-based customer analytics or fraud
+detection
+Subscriber Profiles / KYC
+Data
+Re-identification and prompt leakage
+of personally identifiable information
+(PII)
+Federated Learning with secure aggre-
+gation
+LLM-driven recommendation engine
+for plans
+Network Logs (OSS/BSS)
+Prompt injection or adversarial queries
+exposing configurations
+Guardrail policies, content filters, and
+prompt moderation
+Chatbot for network fault diagnosis
+Location
+and
+Usage
+Telemetry
+Cross-border data transfer and regula-
+tory non-compliance
+Privacy-enhancing technologies (PETs)
+with geo-fencing
+Predictive
+maintenance
+or
+mobility
+forecasting
+Customer
+Interactions
+(Chats, Tickets)
+Hallucinated responses or bias in sup-
+port automation
+Human-in-loop review with explain-
+ability logging
+Automated customer service LLMs
+Billing
+and
+Payment
+Records
+Algorithmic bias in charging logic (eth-
+ical risk)
+Transparent audit trails and DPDP
+compliance
+LLM-assisted billing dispute resolution
+A. Performance vs. Privacy Trade-offs
+One of the most consistent trade-offs identified is between
+model performance and privacy preservation. Techniques like
+differential privacy and data minimization are effective in
+reducing the leakage of sensitive data, but they often come at
+the cost of reduced model accuracy or fluency. For example,
+LLMs trained with differential privacy may generalize less
+effectively, especially on nuanced or technical telecom queries.
+Telecom operators must therefore carefully assess use cases
+and choose privacy-preserving methods that meet regulatory
+requirements without severely compromising utility and per-
+formance.
+Autonomous network agents increasingly assist with fault
+triage, log summarization, and OSS/BSS queries. If one agent
+is compromised, it can direct other agents to pull sensitive logs
+or modify workflows, causing cascading failures. Preventing
+this requires lineage tracking of agent actions and access-
+controlled memory.
+B. Security Mechanisms are Still Immature
+Despite growing awareness of LLM-specific vulnerabili-
+ties, industry-wide security practices are still evolving. Many
+telecom firms rely on third-party models accessed via APIs
+(such as GPT-4 or Claude), which exposes them to external
+threats, potential model inversion, and supply chain risks [13],
+[16], [18]. Even internally hosted models may be susceptible
+to prompt injection and adversarial attacks if not adequately
+sandboxed and monitored. While frameworks like red teaming
+and secure DevOps pipelines are promising, they are not yet
+consistently adopted across the telecom sector.
+C. Ethics, regulation and oversight gaps
+Ethical dimensions like explainability, fairness, and consent
+are often overlooked in telecom LLM deployments, leading
+to a gap between policy mandates and real-world practice.
+Regulatory compliance is fragmented across regions (such
+as GDPR vs DPDP), requiring modular AI architectures for
+lawful deployment. Industry maturity also varies, where larger
+telcos build proprietary systems, while smaller players rely on
+third-party models with limited governance.
+In addition, Human oversight and hybrid systems, such as
+combining LLMs with rule-based systems or traditional NLP
+tools, are essential to mitigate automation risks. A multi-
+dimensional risk classification for telco systems can aid in
+governance. For example, a single telecom LLM application
+such as a network fault assistant might rate Level 5 in security,
+but only Level 2 in privacy if consent is unclear.
+D. Emerging Best Practices
+Some emerging best practices include: Least-privileging
+IAM for LLM endpoints, embeddings, and agent memory,
+having an action-validation layer before any agent triggers
+tools/APIs, tracking agent lineage to detect cascading misuse,
+encrypting vector stores and enforce memory access policies,
+continuous policy audits and anomaly detection on agent
+actions and segmenting cloud environments and rotate secrets
+aggressively.
+VIII. CONCLUSION
+LLMs are poised to transform telecom, enabling new ef-
+ficiencies in customer service, network analytics, and opera-
+tional support. Yet their deployment also exposes the sector
+to heightened privacy, security, and ethical risks due to the
+persistent, longitudinal, and cross-border nature of telecom
+data. This survey contributes to addressing these challenges in
+a few ways. First, we ensured coverage of both academic and
+industry work while focusing on telecom-specific applications.
+Second, we conducted a comparative analysis of privacy and
+security enhancing techniques contextualized with telecom use
+cases. Finally, we formulated a set of open research challenges
+that frame future work in areas such as longitudinal data
+privacy, cross-border compliance, scalable red-teaming, and
+the development of domain-specific benchmarks. As LLMs
+continue to permeate telecom operations, progress will require
+a multidisciplinary effort that embeds trust, accountability, and
+regulatory alignment into every layer of the LLM lifecycle. Se-
+cure telecom LLMs will require progress in privacy-enhancing
+design, robust guardrails, and cross-border compliance bench-
+marks grounded in real network data.
+
+
+REFERENCES
+[1] TM Forum, Open Digital Architecture (ODA) Guidebook, 2023.
+[2] GSMA, Telco AI: State of the Market, Whitepaper, 2024.
+[3] GSMA, Mobile security and cybersecurity, AI for Impact toolkit, 2024
+[Online].
+[4] OpenAI, GPT-4 Technical Report, arXiv:2303.08774, 2023.
+[5] Touvron H, Lavril T, Izacard G, Martinet X, Lachaux MA, Lacroix T,
+Rozi`ere B, Goyal N, Hambro E, Azhar F, Rodriguez A., LLaMA: Open
+and Efficient Foundation Language Models, arXiv:2302.13971, 2023.
+[6] GSMA, AI Ethical Principles, 2023. [Online].
+[7] Carlini N, Tramer F, Wallace E, Jagielski M, Herbert-Voss A, Lee K,
+Roberts A, Brown T, Song D, Erlingsson U, Oprea A. Extracting training
+data from large language models. In 30th USENIX security symposium
+(USENIX Security 21) 2021 (pp. 2633-2650).
+[8] Greshake K, Abdelnabi S, Mishra S, Endres C, Holz T, Fritz M. Not
+what you’ve signed up for: Compromising real-world LLM-integrated
+applications with indirect prompt injection. In Proceedings of the 16th
+ACM Workshop on Artificial Intelligence and Security 2023 Nov 30
+(pp. 79-90).
+[9] Fredrikson M, Lantz E, Jha S, Lin S, Page D, Ristenpart T. Privacy in
+pharmacogenetics: An End-to-End case study of personalized warfarin
+dosing. In 23rd USENIX security symposium (USENIX Security 14)
+2014 (pp. 17-32).
+[10] Shokri R, Stronati M, Song C, Shmatikov V. Membership inference
+attacks against machine learning models. In 2017 IEEE symposium on
+security and privacy (SP) 2017 May 22 (pp. 3-18). IEEE.
+[11] Abadi M, Chu A, Goodfellow I, McMahan HB, Mironov I, Talwar K,
+Zhang L. Deep learning with differential privacy. In Proceedings of
+the 2016 ACM SIGSAC conference on computer and communications
+security 2016 Oct 24 (pp. 308-318).
+[12] McMahan B, Moore E, Ramage D, Hampson S, y Arcas BA.
+Communication-efficient learning of deep networks from decentralized
+data. In Artificial intelligence and Statistics 2017 Apr 10 (pp. 1273-
+1282). PMLR.
+[13] Shayegani E, Mamun MA, Fu Y, Zaree P, Dong Y, Abu-Ghazaleh
+N. Survey of vulnerabilities in large language models revealed by
+adversarial attacks. arXiv preprint arXiv:2310.10844. 2023 Oct 16.
+[14] GDPR, Regulation (EU) 2016/679, 2016. [Online].
+[15] Government of India. The Digital Personal Data Protection Act, 2023.
+[online].
+[16] Ranaldi L, Nourbakhsh A, Patrizi A, Ruzzetti ES, Onorati D, Fallucchi
+F, Zanzotto FM. The dark side of the language: Pre-trained transformers
+in the darknet. arXiv preprint arXiv:2201.05613. 2022 Jan 14.
+[17] OWASP. OWASP Top 10 for Large Language Model Applications. 2023
+[Online].
+[18] Mo F, Shamsabadi AS, Katevas K, Demetriou S, Leontiadis I, Cavallaro
+A, Haddadi H. Darknetz: Towards model privacy at the edge using
+trusted execution environments. In Proceedings of the 18th International
+Conference on Mobile Systems, Applications, and Services 2020 Jun 15
+(pp. 161-174).
+[19] Zou A, Wang Z, Carlini N, Nasr M, Kolter JZ, Fredrikson M. Universal
+and transferable adversarial attacks on aligned language models. arXiv
+preprint arXiv:2307.15043. 2023 Jul 27.
+[20] MITRE, ATLAS. mitre-atlas.org, 2023. [Online]
+[21] NVIDIA, NeMo Guardrails, 2023. [Online].
+[22] Bolukbasi T, Chang KW, Zou JY, Saligrama V, Kalai AT. Man is to
+computer programmer as woman is to homemaker? Debiasing word em-
+beddings. Advances in neural information processing systems. 2016;29.
+[23] Ribeiro MT, Singh S, Guestrin C. Why should I trust you? Explaining the
+predictions of any classifier. In Proceedings of the 22nd ACM SIGKDD
+international conference on knowledge discovery and data mining 2016
+Aug 13 (pp. 1135-1144).
+[24] Patterson D, Gonzalez J, Le Q, Liang C, Munguia LM, Rothchild D,
+So D, Texier M, Dean J. Carbon emissions and large neural network
+training. arXiv preprint arXiv:2104.10350. 2021 Apr 21.
+[25] EU AI Act, Regulation 2021 0106, 2024. [Online].
+[26] IEEE, Ethically Aligned Design v2, 2019. [Online].
+[27] Lewis P, Perez E, Piktus A, Petroni F, Karpukhin V, Goyal N, K¨uttler
+H, Lewis M, Yih WT, Rockt¨aschel T, Riedel S. Retrieval-augmented
+generation for knowledge-intensive NLP tasks. Advances in Neural
+Information Processing Systems. 2020;33:9459-74.
+[28] Ryffel T, Pointcheval D, Bach F, Dufour-Sans E, Gay R. Partially
+encrypted deep learning using functional encryption. Advances in Neural
+Information Processing Systems. 2019;32.
+[29] Chen Y, Mendes E, Das S, Xu W, Ritter A. Can language mod-
+els be instructed to protect personal information?. arXiv preprint
+arXiv:2310.02224. 2023 Oct 3.
+[30] Das BC, Amini MH, Wu Y. Security and privacy challenges of large
+language models: A survey. ACM Computing Surveys. 2025 Feb
+10;57(6):1-39.
+[31] Dwork C, Roth A. The algorithmic foundations of differential privacy.
+Foundations and Trends® in Theoretical Computer Science. 2014 Aug
+10;9(3–4):211-407.
+[32] Fredrikson M, Jha S, Ristenpart T. Model inversion attacks that exploit
+confidence information and basic countermeasures. In Proceedings of
+the 22nd ACM SIGSAC conference on computer and communications
+security 2015 Oct 12 (pp. 1322-1333).
+[33] McMahan B, Moore E, Ramage D, Hampson S, y Arcas BA.
+Communication-efficient learning of deep networks from decentralized
+data. In Artificial intelligence and statistics 2017 Apr 10 (pp. 1273-
+1282). PMLR.
+[34] Sweeney L. k-anonymity: A model for protecting privacy. International
+journal of uncertainty, fuzziness and knowledge-based systems. 2002
+Oct;10(05):557-70.
+[35] Thakkar OD, Ramaswamy S, Mathews R, Beaufays F. Understanding
+unintended memorization in language models under federated learning.
+In Proceedings of the Third Workshop on Privacy in Natural Language
+Processing 2021 Jun (pp. 1-10).
+[36] T. Wu, et al., Defending Against Jailbreaking Attacks in LLMs, arXiv
+preprint arXiv:2307.12345, 2023.
+[37] Y. Yao, et al., A Survey on Large Language Model Security and Privacy,
+Elsevier Preprint, 2024.
+[38] Hassanin M, Moustafa N. A comprehensive overview of large language
+models (LLMs) for cyber defences: Opportunities and directions. arXiv
+preprint arXiv:2405.14487. 2024 May 23.
+[39] Liu C, Xie X, Zhang X, Cui Y. Large language models for networking:
+Workflow, advances and challenges. IEEE Network. 2024 Dec 4.
+[40] Zhang H, Sediq AB, Afana A, Erol-Kantarci M. Large language models
+in wireless application design: In-context learning-enhanced automatic
+network intrusion detection. In GLOBECOM 2024 (pp. 2479-2484).
+IEEE.
+[41] Maatouk A, Ampudia KC, Ying R, Tassiulas L. Tele-llms: A series
+of specialized large language models for telecommunications. arXiv
+preprint arXiv:2409.05314. 2024 Sep 9.
+[42] Alabbasi N, Erak O, Alhussein O, Lotfi I, Muhaidat S, Debbah M.
+TeleOracle: Fine-Tuned Retrieval-Augmented Generation With Long-
+Context Support for Networks. IEEE Internet of Things Journal. 2025
+Mar 20.
+[43] Priyanshu A, Maurya Y, Tran V. Through the Lens of LLMs: Unveiling
+Differential Privacy Challenges. Usenix PEPR. 2024
+[44] Otoum Y, Asad A, Nayak A. LLMs meet federated learning for scalable
+and secure IOT management. arXiv preprint arXiv:2504.16032. 2025
+Apr 22.
+[45] Jiao J, Afroogh S, Xu Y, Phillips C. Navigating LLM ethics:
+Advancements,
+challenges,
+and
+future
+directions.
+arXiv
+preprint
+arXiv:2406.18841. 2024 May 14.
+[46] Google Research, Privacy Considerations in Large Language Models,
+2020. [Online].
+[47] Ericsson Blog. Ethical AI frameworks: A critical dimension for design-
+ing AI for telecom. 2022. [Online].
+[48] Privacy International, Large Language Models and Data Protection,
+2024. [Online].
+[49] OWASP Gen AI Security Project. LLM01:2025 Prompt Injection [On-
+line].
+[50] Future of Privacy Forum, Let’s Look at LLMs: Understanding Data
+Flows and Risks in the Workplace, 2023. [Online].
+[51] Wiz.io, LLM Security for Enterprises: Risks and Best Practices, 2024.
+[Online].
+[52] Intercom, How Intercom ensures data privacy and safety in the age of
+AI, 2024. [Online].
+[53] A. Shorov, E. Ustundag Soykan, R. Summer, “AI/ML Security
+in Mobile Telecommunication Networks,” Ericsson Blog, Apr. 10
+2024. [Online]. Available: https://www.ericsson.com/en/blog/2024/4/ai-
+ml-security-in-mobile-telecommunication-networks

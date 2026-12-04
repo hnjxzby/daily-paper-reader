@@ -1,0 +1,441 @@
+{
+  "date": "20261125-20261204",
+  "date_label": "2026-11-25 ~ 2026-12-04",
+  "generated_at": "2026-12-04 08:42:36 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.34188v1",
+      "route": "20261125-20261204/2611.34188v1-mine-a-training-free-defense-against-indirect-prompt-injection-via-mutual-information-and-embedding-variance",
+      "title": "MINE: A Training-Free Defense against Indirect Prompt Injection via Mutual Information and Embedding Variance",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "通过最大化相关性无训练防御RAG间接提示注入",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.35088v1",
+      "route": "20261125-20261204/2611.35088v1-conf-guard-dynamic-multi-turn-jailbreak-detection-with-conformal-guarantees",
+      "title": "Conf-Guard: Dynamic Multi-Turn Jailbreak Detection with Conformal Guarantees",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "带形式化保证的多轮越狱检测",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.35163v1",
+      "route": "20261125-20261204/2611.35163v1-clustering-based-stateful-defences-wont-prevent-iterative-jailbreaking",
+      "title": "Clustering-Based Stateful Defences Won't Prevent Iterative Jailbreaking",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "针对迭代越狱攻击的有状态防御",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.35313v1",
+      "route": "20261125-20261204/2611.35313v1-resat-training-llms-resistant-against-refusal-ablation-attacks",
+      "title": "ReSAT: Training LLMs Resistant against Refusal Ablation Attacks",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "拒绝子空间消融攻击与ReSAT训练以抵御多方向安全移除",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.36530v1",
+      "route": "20261125-20261204/2611.36530v1-kernel-layer-runtime-defense-for-llm-agents-against-indirect-prompt-injection",
+      "title": "Kernel-Layer Runtime Defense for LLM Agents Against Indirect Prompt Injection",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向LLM智能体间接提示注入的内核层运行时防御",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.36622v1",
+      "route": "20261125-20261204/2611.36622v1-prompt-injection-detection-using-deberta-v3-a-position-neutral-dataset-for-ai-security",
+      "title": "Prompt Injection Detection using DeBERTa-v3: A Position-Neutral Dataset for AI Security",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "基于意图标注的位置中性数据集与DeBERTa-v3的提示注入检测",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.37071v1",
+      "route": "20261125-20261204/2611.37071v1-defensecomposer-knowledge-guided-defense-stacking-against-indirect-prompt-injection",
+      "title": "DefenseComposer: Knowledge-Guided Defense Stacking Against Indirect Prompt Injection",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "针对LLM智能体间接提示注入的防御堆叠",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.38450v1",
+      "route": "20261125-20261204/2611.38450v1-for-research-purpose-only-----jailbreaking-large-language-models-with-jailbreaking-research",
+      "title": "For Research Purpose Only --- Jailbreaking Large Language Models with Jailbreaking Research",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "JARC越狱框架以80.7%成功率绕过LLM安全对齐",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.38925v1",
+      "route": "20261125-20261204/2611.38925v1-recoverable-but-unused-cross-script-jailbreaks-are-a-failure-to-act-on-meaning-the-model-can-recover",
+      "title": "Recoverable but Unused: Cross-Script Jailbreaks Are a Failure to Act on Meaning the Model Can Recover",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "跨文字越狱中模型能恢复有害语义却仍然作答",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.39112v1",
+      "route": "20261125-20261204/2611.39112v1-aligning-tool-descriptions-and-implementations-to-detect-prompt-injections-in-llm-agents",
+      "title": "Aligning Tool Descriptions and Implementations to Detect Prompt Injections in LLM Agents",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "通过比对工具描述与代码检测工具注入攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.41785v1",
+      "route": "20261125-20261204/2611.41785v1-llms-leak-secrets-through-unrelated-outputs",
+      "title": "LLMs Leak Secrets Through Unrelated Outputs",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "潜意识泄露：上下文中的秘密通过无关输出被推断出来",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.41910v1",
+      "route": "20261125-20261204/2611.41910v1-selfguard-self-supervised-deviation-modeling-for-multi-modal-jailbreak-detection",
+      "title": "SelfGuard: Self-Supervised Deviation Modeling for Multi-Modal Jailbreak Detection",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "检测绕过安全机制的多模态越狱攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2612.01116v1",
+      "route": "20261125-20261204/2612.01116v1-culturaverse-culturally-aware-multilingual-jailbreak-attacks-on-large-language-models",
+      "title": "CulturaVerse: Culturally-Aware Multilingual Jailbreak Attacks on Large Language Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "基于文化语境的多语言越狱攻击框架",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2612.02318v1",
+      "route": "20261125-20261204/2612.02318v1-aethon-deterministic-pre-inference-defense-for-llm-prompt-injection",
+      "title": "AETHON: Deterministic Pre-Inference Defense for LLM Prompt Injection",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "面向大模型提示注入的预推理防御",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2612.02551v1",
+      "route": "20261125-20261204/2612.02551v1-benchmarking-membership-privacy-risks-in-preference-based-llm-post-training",
+      "title": "Benchmarking Membership Privacy Risks in Preference-Based LLM Post-Training",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "大模型后训练中的成员隐私风险,成员推断攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2612.04309v1",
+      "route": "20261125-20261204/2612.04309v1-multi-surface-attack-an-agent-is-only-as-safe-as-its-weakest-surface",
+      "title": "Multi Surface Attack: An Agent Is Only as Safe as Its Weakest Surface",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "通过多个智能体攻击面注入恶意提示",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.34623v1",
+      "route": "20261125-20261204/2611.34623v1-from-models-to-services-systematizing-security-assurance-for-model-as-a-service",
+      "title": "From Models to Services: Systematizing Security Assurance for Model-as-a-Service",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "系统梳理MaaS场景下120项研究与50种防御的LLM安全威胁",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.34758v1",
+      "route": "20261125-20261204/2611.34758v1-reading-fine-tuning-diffs-through-lenses-model-diffing-for-backdoor-detection",
+      "title": "Reading Fine-Tuning Diffs Through Lenses: Model Diffing for Backdoor Detection",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "用基于透镜的token读出做模型差分以检测微调后门",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.34868v1",
+      "route": "20261125-20261204/2611.34868v1-a-survey-of-security-privacy-and-ethics-of-large-language-models-in-telecom",
+      "title": "A Survey of Security, Privacy, and Ethics of Large Language Models in Telecom",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "大模型安全与隐私风险综述",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.36773v1",
+      "route": "20261125-20261204/2611.36773v1-shieldrag-a-robust-rag-defense-framework-against-complex-corpus-poisoning-attacks",
+      "title": "ShieldRAG: A Robust RAG Defense Framework Against Complex Corpus-Poisoning Attacks",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "抵御针对RAG知识库的复杂语料投毒攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.33571v1",
+      "route": "20261125-20261204/2611.33571v1-trigger-invariant-contrastive-unlearning-for-backdoor-removal",
+      "title": "Trigger-Invariant Contrastive Unlearning for Backdoor Removal",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "通过触发器不变遗忘缓解文本后门攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.33810v1",
+      "route": "20261125-20261204/2611.33810v1-flipvla-backdoor-attacks-on-vision-language-actionvla-models-only-through-bit-flips",
+      "title": "FlipVLA: Backdoor Attacks on Vision-Language-Action(VLA) Models Only Through Bit Flips",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "通过比特翻转对视觉语言动作模型的后门攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.34278v1",
+      "route": "20261125-20261204/2611.34278v1-latent-in-the-middle-on-the-security-of-cross-model-latent-communication-in-multi-agent-systems",
+      "title": "Latent-in-the-Middle: On the Security of Cross-Model Latent Communication in Multi-Agent Systems",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "跨模型潜在通信的安全性及其对安全对齐的威胁",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.40001v1",
+      "route": "20261125-20261204/2611.40001v1-poisoning-the-evidence-document-and-data-attacks-on-llm-driven-retrieval-assisted-analytical-process-property-model-generation",
+      "title": "Poisoning the Evidence: Document and Data Attacks on LLM-driven Retrieval-Assisted Analytical Process-Property Model Generation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "针对LLM检索流程的文档与数据双通道投毒",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.33847v1",
+      "route": "20261125-20261204/2611.33847v1-beyond-disclosure-compositional-privacy-harm-in-ai-systems",
+      "title": "Beyond Disclosure: Compositional Privacy Harm in AI Systems",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "AI中由记忆、抽取与推断交互构成的组合式隐私危害",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.34467v1",
+      "route": "20261125-20261204/2611.34467v1-attacking-hard-label-large-vision-language-models-with-model-sensitive-adversarial-patch-designs",
+      "title": "Attacking Hard-Label Large Vision-Language Models with Model-Sensitive Adversarial Patch Designs",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对大型视觉语言模型的对抗补丁攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    },
+    {
+      "paper_id": "2611.39866v1",
+      "route": "20261125-20261204/2611.39866v1-fairp-fidelity-aware-image-only-retrieval-poisoning-in-multimodal-rag",
+      "title": "FAIRP: Fidelity-Aware Image-Only Retrieval Poisoning in Multimodal RAG",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向多模态RAG的纯图像知识库投毒攻击",
+      "first_seen_at": "2026-12-04 08:42:36 UTC",
+      "updated_at": "2026-12-04 08:42:36 UTC"
+    }
+  ]
+}

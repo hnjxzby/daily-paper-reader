@@ -1,0 +1,2173 @@
+Attacking Hard-Label Large Vision-Language Models with
+Model-Sensitive Adversarial Patch Designs
+Nian Aia,∗, Guangke Chenb,∗, Xiaowen Caia, Zhongliang Guoc,∗∗, Daizong Liub,∗∗, Pan
+Zhoua, Ognjen Arandjelovi´cd
+aSchool of Cyber Science and Engineering, Huazhong University of Science and
+Technology, Wuhan, 430074, China
+bInstitute for Math & AI, Wuhan University, Wuhan, 430072, China
+cSchool of Natural and Computing Sciences, University of Aberdeen, Aberdeen, United Kingdom
+dSchool of Computer Science, University of St Andrews, St Andrews, United Kingdom
+Abstract
+Large vision-language models (LVLMs) have demonstrated impressive capabilities in
+handling multi-modal downstream tasks, gaining increasing popularity. However, re-
+cent studies show that LVLMs are susceptible to both intentional and inadvertent at-
+tacks. Existing attackers ideally optimize adversarial perturbations with backpropa-
+gated gradients from LVLMs, thus limiting their scalability in practical scenarios as
+real-world LVLM applications will not provide any LVLM’s gradient or details. Mo-
+tivated by this research gap and counter-practical phenomenon, we propose a novel
+hard-label attack method for LVLMs, named HardPatch, to generate visual adversar-
+ial patches by solely querying the model. Our method provides deeper insights into
+how to investigate the vulnerability of LVLMs in local visual regions and generate
+corresponding adversarial substitution under the practical yet challenging hard-label
+setting. Specifically, we first split each image into uniform patches and mask each
+of them to individually assess their sensitivity to the LVLM model. Then, according
+to the descending order of sensitive scores, we iteratively select the most vulnerable
+patch to initialize noise and estimate gradients with further additive random noises for
+optimization. In this manner, multiple patches are perturbed until the altered image sat-
+isfies the adversarial condition. Extensive LVLM models and datasets are evaluated to
+∗Equal Contributions.
+∗∗Corresponding Authors: Zhongliang Guo and Daizong Liu.
+arXiv:2611.34467v1  [cs.CV]  25 Nov 2026
+
+
+demonstrate the adversarial nature of HardPatch. Our empirical observations suggest
+that with appropriate patch substitution and optimization, HardPatch can craft effective
+adversarial images to attack hard-label LVLMs.
+Keywords: Large vision-language model, adversarial patch, hard-label attack,
+perturbation optimization
+1. Introduction
+Nowadays, large vision-language models (LVLMs) [1, 2, 3, 4, 5, 6, 7, 8], at the
+juncture of computer vision and natural language processing, have become indispens-
+able and marked a significant milestone in the field of artificial intelligence. By further
+benefiting from the strong comprehension of large language models (LLMs) [9, 10,
+11, 12], recent LVLMs [1, 2, 3] on top of LLMs show notable developments in nu-
+merous downstream tasks [13, 14, 15, 16, 17, 18]. However, most recently proposed
+LVLMs suffer from severe security issues [19, 20, 21, 22, 23, 24, 25, 26, 27, 28], where
+an attacker’s well-crafted adversarial input sample can easily fool the LVLM models,
+posing a considerable challenge to real-world LVLM applications.
+Based on the accessibility level of victim models, existing LVLM attackers can be
+generally categorized into three types: white-box attacks [30, 31, 32, 33, 34, 35, 36,
+37, 38], gray-box attacks [39, 40], and transfer-based black-box attacks [29, 41], as
+shown in Figure 1 (a). For white-box attacks, the attackers are assumed to have full
+knowledge of the victim LVLMs, including model architecture and parameters. These
+works formulate the attack as an optimization problem and utilize the backpropagated
+gradient to generate adversarial examples. To alleviate this reliance on model details
+to a certain extent, gray-box attacks [39, 40] solely require access to the visual encoder
+of LVLMs. However, since real-world LVLM applications are impossible to share
+any model details with users, white-/gray-box attacks seem excessively idealistic and
+cannot work well in practical scenarios. Although no target-model details are required
+in transfer-based black-box attacks [29, 31], they still rely on the additional knowledge
+of other surrogate LVLM models. In sum, existing LVLM attackers are severely limited
+by their scalability, and there is no attack that truly does not require any prior LVLM
+2
+
+
+LVLM
+LVLM
+Noise
+Prompts
+Surrogate
+Query
+White-/Gray-box
+Transfer-based black-box
+Image
+Image
+LVLM
+Noise
+Prompts
+Surrogate
+Query
+White-/Gray-box
+Transfer-based black-box
+Image
+(a) Existing attackers need prior LVLM knowledge.
+Noise on 
+whole image
+Noise on patch
+(b) Comparison: Global noise vs. Adv. Patches.
+Figure 1: (a) Attack process of existing LVLM attackers. (b) We re-implement [29] in the hard-label setting
+by removing its surrogate model. Compared to it, our adversarial patches have fewer perturbations and are
+easier to add.
+information in a more challenging hard-label setting [42].
+To address this research gap, we introduce the first hard-label adversarial attack
+against LVLMs, where the attackers can solely query the input/output of LVLMs.
+However, without using model details, it is difficult to determine where and how to
+add perturbations to images to mislead LVLMs. Luckily, the design of adversarial
+patch provides a concise and interpretable way to achieve successful real-world attacks
+[43, 44]. By appropriately placing the adversarial patches on the image according to
+the model’s attention, its adversarial nature will fool the LVLM’s eyes and lead to inac-
+curate prompt reasoning. Moreover, we empirically find that adversarial patches have
+fewer perturbations and are easier to add than directly perturbing pixel-wise noises on
+whole images [29, 42], as shown in Figure 1 (b). Based on the above observations, we
+attempt to investigate “How to design effective adversarial patches to mislead hard-
+label LVLMs?". Therefore, the remaining questions in designing LVLM attacks are:
+In the hard-label setting, (1) how to explore the LVLM’s attention on different local
+3
+
+
+regions of images for patch substitution? and (2) how to design/optimize the patch
+pattern in order to achieve the adversarial condition?
+In this paper, we propose a novel adversarial patch method called HardPatch to
+tackle the above hard-label issues. Specifically, we first uniformly split the input image
+into multiple patches with the same size. Then, to assess the sensitivity of each patch
+to the LVLM model, we individually mask each patch and feed them into the LVLM
+to measure the semantic changes between their corresponding text output and the orig-
+inal output. The larger the distance, the more sensitive the LVLM model is to altering
+the corresponding patch. Therefore, by scoring all patches according to their sensi-
+tivities in descending order, we iteratively substitute the more vulnerable patch with
+initial noise and estimate gradients with further additive random noises for optimizing
+the adversarial pattern. If the patch updated with a fixed number of iterations is still
+not adversarial, we additionally perform the same altering process on the next patch.
+Multiple patches are perturbed until the altered image satisfies the adversarial condi-
+tion. Unlike conventional vision attacks that rely on classification confidence or visual
+features, our method explicitly leverages the semantic sensitivity of generated text out-
+puts, thereby targeting the unique cross-modal alignment mechanism in LVLMs. The
+key contributions of our work are outlined as follows:
+• We design HardPatch, a novel adversarial attack method for more practical yet
+challenging hard-label LVLMs. We propose to generate visual adversarial patches
+to be added to input images for attackers in real-world scenarios.
+• To determine where to place the adversarial patch, we develop a replacement or-
+der determination module to investigate the sensitivity of LVLM to each patch.
+Based on this, we iteratively substitute more vulnerable patches with noise and
+design the gradient estimation strategy to further optimize it until the attack suc-
+ceeds.
+• These insights are validated by extensive experiments on different LVLM mod-
+els and datasets. Corresponding results demonstrate the effectiveness of our pro-
+posed HardPatch against hard-label LVLM models.
+4
+
+
+2. Related Work
+Adversarial Robustness of LVLM Models. LVLMs generally combine the capabil-
+ities of processing visual information with natural language understanding by using
+pre-trained vision encoders with language models. Due to this multimodal nature [45],
+LVLMs are particularly vulnerable as the multi-modal integration not only amplifies
+their vulnerable utility but also introduces new attack vectors that are absent in uni-
+modal systems. Most of existing LVLM attackers [30, 31, 32, 33, 34, 35, 36, 37, 38,
+46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
+69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89] are
+inspired by the adversarial vulnerability observed in vision tasks. They evaluate the
+adversarial robustness of LVLMs under white-box settings, where they have the full
+knowledge of LVLMs models including network structure and weights. To generate
+the adversarial examples, they simply add and optimize imperceptible perturbations on
+the whole image to benign image inputs via back-propagation. To reduce the reliance
+on model knowledge, some gray-box attackers [39, 40] solely require access to the vi-
+sual encoder of LVLMs and directly generate the perturbed visual representations to
+fool the latter process. Although a few researchers [29, 41] claim that they achieve
+more challenging black-box attacks, their attacks are implemented in a transfer-based
+setting, where they still require the additional knowledge of other surrogate LVLM
+models to generate adversarial samples then transfer them to attack victim LVLMs.
+Adversarial Patch. Adversarial patches [43, 90, 91] represent a unique subclass of ad-
+versarial attacks that focus on generating localized perturbations to fool deep learning
+models. Unlike traditional adversarial attacks, which often involve slight pixel-level
+modifications across the entire image, adversarial patches are confined to small regions
+but can cause significant misclassifications even when covering only a fraction of the
+input. This adversarial patch is proven to have more practicality [92], contributing to
+a deeper understanding of the interaction between digital perturbations and physical
+environments. Some works [93] also explore the transferability of adversarial patches
+across different models. Concurrently, [44] focused on generating adversarial patches
+using generative models, enhancing the efficiency and effectiveness of attack genera-
+5
+
+
+tion. However, there is still no adversarial patch attack being investigated in LVLMs.
+3. The Proposed Attack
+3.1. Preliminary
+Given the input image x and the input prompt cin, an image-grounded text gener-
+ative LVLM fΘ(x, cin) 7→cout predicts a suitable textual response cout, where Θ is the
+LVLM’s parameters. Since LVLM drivers multiple tasks, in image captioning tasks,
+for instance, cin is a placeholder ⊘and cout is the caption; in visual question answering
+tasks, cin is the question and cout is the answer. The adversary typically adds an imper-
+ceptible visual perturbation on the benign image to craft an adversarial example x′ that
+misleads the LVLM model fΘ to output a wrong prediction with a specific prompt cin
+as:
+  f_{\ Thet a }(\b m {x} ',\b m { c } _{in}) \neq f_{\Theta }(\bm {x},\bm {c}_{in}), \ \text {s.t.} \ \bm {x}' = \bm {x} + \bm {\delta }, 
+(1)
+where δ is the visual perturbation (e.g., global noise or local patch). Specifically, for
+the untargeted attack, the attack is successful if the model is misled to generate text
+different from the prediction with the clean image. For the targeted attack, the attack is
+considered to be successful only if the prediction exactly matches the attackers’ preset
+target text c′
+out where c′
+out , cout.
+In this paper, we focus on the task of hard-label LVLM adversarial attack, i.e.,
+attackers can only access to the predicted text output from the victim LVLM model to
+generate adversarial examples.
+3.2. Overview of Our HardPatch Attack
+Discussion on Our Motivation. Existing LVLM attackers [31, 40, 35, 94, 37, 29]
+generally add pixel-wise noise on the whole image input, which are easily optimized
+in the white-/gray-box or transfer-based black-box setting via the backpropagated gra-
+dient. However, in more challenging hard-label setting, it is difficult to directly deter-
+mine and tamper the LVLM’s adversarial attention to optimize previous global noise
+by solely querying the LVLM model. Inspired by the global semantic invariant char-
+acteristic with local contexts mask of MAE [95], we propose to develop attack based
+6
+
+
+Descending Order
+Benign Image
+Split
+Image Patches
+Benign Image
+Split
+Image Patches
+......
+Order
+......
+Mask
+Captioning Prompt: Elaborate on the elements present in this image.
+VQA Prompt: Can you see a beach in the image?
+Classification Prompt: What is the principal subject of this image?
+.........
+LVLM
+Compute the semantic 
+changes between 
+outputs of two images
+Replacement Order Determination
+...
+Re-Order
+0.291 0.272 0.268 0.264 0.257
+0.018 0.015 0.015
+Adversarial Patch Substitution and Optimization
+......
+G1
+,
+'1 1
+,
+'1 2
+,
+'1 3
+,
+'1 4
+,K −
+'1
+3
+,K −
+'1
+2
+,K −
+'1
+1
+,K
+'1
+...
+...
+...
+...
+Further perturbations:
+G + '
+LVLM
+Prompts
+G1
+...
+...
+...
+...
+Further perturbations:
+G + '
+Pos. Neg. Pos.
+Neg.
+Pos.
+Pos.
+Neg.
+Neg.
+Gradient
+Estimation
+Step 1
+optimize
+LVLM
+......
+...
+...
+...
+...
+Further perturbations:
+G + '
+LVLM
+Sim 
+is ...
+Prompts
+...
+...
+...
+...
+Further perturbations:
+G + '
+Neg. Neg. Pos.
+Neg.
+Pos. Neg.
+Pos.
+Pos.
+Gradient
+Estimation
+Step 3
+optimize
+LVLM
+...
+...
+G3
+G3
+substitute
+,
+'3 1
+,
+'3 2
+,
+'3 3
+,
+'3 4
+,K −
+'3
+3
+,K −
+'3
+2
+,K −
+'3
+1
+,K
+'3
+substitute
+Final Image
+0.272
+Sim 
+is ...
+Low
+Attack
+High
+Attack
+0.272
+Sim 
+is ...
+Low
+Attack
+High
+Attack
+Figure 2: Overview of our proposed HardPatch attack. Given the input image and prompts, we first uni-
+formly split the image into patches of the same size. Then, we individually mask each patch to assess their
+sensitivity to the LVLM model by measuring the semantic changes between their text output with the clean
+one. After that, we iteratively substitute the most vulnerable patch with noise and estimate gradients to up-
+date its noisy pattern. Multiple patches are perturbed until the final altered image achieves the adversarial
+condition.
+on adversarial patch, which assesses the LVLM’s vulnerability on local alteration by
+individually masking different patches of the original images. Then, the patches that
+have a greater adversarial impact on the LVLM model will be further combined to
+jointly be perturbed for attacks. We note that our patch sensitivity estimation evaluates
+each region independently, which does not explicitly capture higher-order interactions
+among patches. While such interactions may exist, modeling them directly would re-
+quire evaluating combinations of patches, leading to a combinatorial increase in query
+cost that is infeasible under the hard-label setting. Instead, we adopt an efficient first-
+order approximation by ranking patches based on their individual impact on the model
+output. Importantly, the subsequent optimization stage jointly updates perturbations
+over the selected patches, during which interactions are implicitly captured through
+7
+
+
+iterative feedback from the model.
+Overall of Our Attack Pipeline. The overall pipeline of our HardPatch is illustrated
+in Figure 2. A placement order determination module is first introduced to assess the
+sensitivity of each patch to the LVLM and re-order the patches. Then, the adversarial
+patch substitution and optimization module is proposed to alter the patches following
+the order step-by-step. Multiple patches are perturbed until the attack succeeds. We
+will provide more details of these two modules in the following.
+3.3. Replacement Order Determination of Adversarial Patches
+As for initialization, we first uniformly split the image x into M patches {v1, v2, ..., vM}.
+We partition images by a fixed number of patches rather than fixed patch size, making
+the method naturally adaptive to different image resolutions. Then, we propose to in-
+dividually mask each original patch to assess the impact of the corresponding altered
+sample, where the larger the impact, the more sensitive the LVLM model is to alter-
+ing the corresponding patch. Therefore, more important patches with greater impact
+on the victim model should be substituted with noisy patterns at the beginning in the
+adversarial replacement order. Specifically, to evaluate the importance/sensitivity of
+each patch vm, m ∈M, we set the patch vm to be all zero and feed the image into the
+LVLM model. We set the masked patch to zero values to remove its visual information
+without introducing additional semantic artifacts, enabling a more faithful estimation
+of its contribution to the generated output. We utilize a lightweight textual encoder
+(i.e., CLIP [96]) to evaluate the semantic similarity between its text output and the
+clean output as:
+  \la b el {eq:1} \mat hcal {S}(\ bm {v}_m) = \text {Sim}(f_{\Theta }(\bm {x}'(\bm {v}_m),\bm {c}_{in}),f_{\Theta }(\bm {x},\bm {c}_{in})), 
+(2)
+where x′(vm) denotes generating adversarial sample by altering patch vm, Sim(·) is the
+text-aware cosine similarity function and its range is between [0, 1].
+Different from
+traditional vision models where importance is measured via logits or gradients, our
+sensitivity metric is derived from semantic changes in generated text, which inherently
+reflects the cross-modal reasoning process in LVLMs. This design enables us to cap-
+ture LVLM-specific vulnerabilities without accessing internal representations.
+Then
+8
+
+
+we compute the importance score of each vm by evaluating the semantic changes by
+altering patch vm, the large score indicates the better attack performance:
+  \la b e l {eq:2} \mathcal {I}(\bm {v}_m) = 1 - \mathcal {S}(\bm {v}_m). 
+(3)
+Based on all importance scores {I(vm)}m=M
+m=1 , we sort all patches in descending order as
+the adversarial replacement order O = {v′
+1, v′
+2, ..., v′
+M} for latter process.
+3.4. Adversarial Patch Substitution and Optimization
+To achieve the challenging hard-label LVLM attack, according to the replacement
+order O = {v′
+1, v′
+2, ..., v′
+M}, we propose to constantly substitute and optimize the most
+vulnerable patches to query the model for investigating whether the alter can change
+the output semantics. Beginning at the first patch v′
+1, we first randomly sample patch-
+wise noise δ1 from a uniform distribution to substitute v′
+1 in the image x, then conduct
+T-step gradient estimation to update δ1 by solely querying the LVLM model. If the
+T-times updated δ1 can not achieve significant attack performance, we additionally
+substitute and optimize the latter patch with the same process. The whole attacking
+procedure of adversarial patch substitution and optimization does not end until the
+adversarial condition is achieved.
+In particular, as for the m-th order patch v′
+m, patch-wise noise δm is initialized to
+substitute v′
+m and we can further optimize it with a reasonable direction by querying
+the LVLM with additive random noise. Specifically, we first employ a normalized
+uniform distribution u · exp(u −1), u ∼U(−1, 1) to add a set of slight perturbations
+{∆k}k=K
+k=1 on the patch δm for further altering. We initialize the adversarial patch with a
+uniform distribution to provide an unbiased starting point, allowing the optimization to
+explore the perturbation space without prior structural constraints. At the t-th step, we
+define an indicator function φk to measure whether the perturbation ∆k can cause the
+misprediction of LVLM model as:
+  \l
+a
+b
+el {eq:3}
+ \
+va rphi ^{Ta
+r}_k = \lef t 
+\{\b e gin {arra
+y}{ll} 1,
+ & \t
+ex
+t {If} \ \t
+ext { Sim}( f_
+{\Th e ta }(\bm 
+{x}_{m} '(
+\bm {\delta }_m+\bm {\Delta }_k)),\bm {c}_{out}')>\text {Sim}(f_{\Theta }(\bm {x}_{m}'(\bm {\delta }_m)),\bm {c}_{out}'), \\ 0, & \text {If} \ \text {Sim}(f_{\Theta }(\bm {x}_{m}'(\bm {\delta }_m+\bm {\Delta }_k)),\bm {c}_{out}')\leq \text {Sim}(f_{\Theta }(\bm {x}_{m}'(\bm {\delta }_m)),\bm {c}_{out}'), \end {array}\right . 
+(4)
+  \lab
+e
+l
+ {eq:4} \
+va
+rp hi ^ {Unta
+r}_k = \lef t \{\ b egin {arr
+ay}{ll} 1, & 
+\t
+ex t {If} \ 
+\tex t {Sim }(f_{ \ Theta }(\
+bm {x}_ {m}'(\bm {\delta }_m+\bm {\Delta }_k)),\bm {c}_{out})<\text {Sim}(f_{\Theta }(\bm {x}_{m}'(\bm {\delta }_m)),\bm {c}_{out}), \\ 0, & \text {If} \ \text {Sim}(f_{\Theta }(\bm {x}_{m}'(\bm {\delta }_m+\bm {\Delta }_k)),\bm {c}_{out})\geq \text {Sim}(f_{\Theta }(\bm {x}_{m}'(\bm {\delta }_m)),\bm {c}_{out}), \end {array}\right . 
+(5)
+9
+
+
+Algorithm 1: Algorithm of The Proposed Attack
+Input: Image input x, text input cin, LVLM model fΘ(·)
+Output: Adversarial image with perturbed patches
+1 Split image x into M Patches;
+2 for each patch vm in x do
+// Replacement Order Determination
+3
+Compute the importance score I(vm) via Eq. (2),(3);
+4 end
+5 Sort all patches based on their importance scores in descending order;
+6 for each patch in replacement order do
+// Adversarial Patch
+Substitution and Optimization
+7
+Replace patch v′
+m with initial noise δm on the image xm;
+8
+for t = 1 : T do
+9
+Optimize δm with a set of slight perturbations {∆k}k=K
+k=1 via
+Eq. (4),(5),(6);
+10
+end
+11
+if adversarial condition is satisfied (i.e., SimTar > τ1 or SimUntar < τ2) or
+Adversarial patch number reaches preset Maximum then
+12
+break;
+13
+end
+14 end
+15 return The final x′
+m is the adversarial sample
+where Tar, Untar denote the targeted and untargeted attacks, x′
+m denotes the image
+being substituted by previous patch-wise perturbations with {δ1+∆, δ2+∆, ..., δm−1+∆}.
+Therefore, following the traditional Monte Carlo method [97], we estimate the final
+updating direction by weighted averaging over the K possible directions {∆k}k=K
+k=1 , and
+optimize δm as:
+  
+\ l ab e
+l
+ 
+{e
+q:5 } \b
+m {
+\
+de
+lta }_m' =
+ \bm {\delta }_m +\frac {\frac {1}{K}\sum _{k=1}^{K}\varphi _k\bm {\Delta }_k}{||\frac {1}{K}\sum _{k=1}^{K}\varphi _k\bm {\Delta }_k||_2}. 
+(6)
+By iteratively substituting and optimizing each patch with a set of perturbations with
+T-step, we can generate harmful noise with a certain number of perturbed patches
+10
+
+
+to mislead the LVLM model. The overall algorithm of our attack is summarized in
+Algorithm 1.
+3.5. Discussion on the Design Choice
+We note that some components in our framework, such as region sensitivity anal-
+ysis and gradient estimation, have been explored in prior adversarial attack literature.
+However, our formulation is fundamentally different due to the hard-label LVLM set-
+ting, where standard signals such as logits, confidence scores, or attention maps are un-
+available. To address this, we redefine region sensitivity based on semantic changes in
+generated textual outputs after masking image patches, shifting from visual/logit-level
+importance to language-conditioned semantic relevance. Similarly, instead of relying
+on gradient signals derived from model outputs, we construct a language-guided opti-
+mization objective based on semantic similarity between generated responses, enabling
+effective optimization under hard-label constraints. Importantly, these two components
+are jointly designed: region sensitivity reduces the search space over image patches,
+while language-guided feedback enables meaningful perturbation updates. This cou-
+pling is essential for efficient attack in LVLMs. Overall, our method is not a direct
+reuse of existing techniques, but a reformulation of adversarial attack strategies tailored
+to multimodal hard-label settings, with redesigned sensitivity estimation and optimiza-
+tion objectives aligned with LVLM characteristics.
+3.6. Discussion on Perceptibility
+While patch-based perturbations may appear locally noticeable, perceptibility is
+jointly determined by both perturbation intensity and spatial extent. Under the same
+perturbation budget, global-noise-based methods typically modify nearly all pixels,
+leading to accumulated visual artifacts across the entire image. In contrast, our method
+perturbs only a small number of localized patches, leaving most regions unchanged
+and thus constraining the overall visual disruption. Moreover, in the hard-label set-
+ting, global noise often requires larger magnitude or more extensive perturbations to
+achieve comparable attack success, which further increases its visibility. Therefore,
+although patch perturbations are locally salient, global perturbations tend to introduce
+more widespread and noticeable artifacts under the same attack constraints.
+11
+
+
+4. Experiments
+4.1. Experimental Setups
+LVLM Models and Datasets. To assess the LVLMs’ robustness against our attack, We
+consider four open-source and advanced LVLM models as our evaluation benchmark,
+including BLIP-2 [15] (OPT-2.7B), MiniGPT-4 [3] (LLama 2-7B-Chat), LLaVA-1.5
+[2] (Vicuna-7B), and InstructBLIP [1] (Vicuna-7B). As for LVLM datasets, we con-
+sider three datasets, i.e., MS-COCO [98], ImageNet [99], and DALL-E [100, 14] with
+tasks of image classification, image captioning, and visual question answering (VQA).
+Specifically, We follow previous work [37] and [29] to construct MS-COCO and Ima-
+geNet datasets, respectively. The DALL-E dataset employs a generative method, using
+random textual descriptions extracted from MS-COCO captions as prompts for image
+generation powered by GPT-4 [101]. Additionally, it includes randomly generated QA
+pairs based on the images.
+Implementation Details. For each input image, the patch number M is set to 49. We
+follow previous work [29] to employ the CLIP model [96] to evaluate the semantic
+similarity in Eq. (2). The optimization number T for each patch is set to 100, and the
+additive noise number K is set to 200. As for the adversarial condition, the similarity
+threshold τ1 for the targeted attack is set to 0.8, and the similarity threshold τ2 for the
+untargeted attack is set to 0.6. The preset maximum adversarial patch number is 4.
+We impose ϵ = 16/255 as the constraint for most experiments. All experiments are
+conducted on eight NVIDIA H100 Tensor Core GPUs.
+4.2. Performance on Targeted/Untargeted Setting
+To evaluate the effectiveness of the proposed HardPatch attack, we show attack per-
+formance on different LVLM models in Table 1. Here, we implement our HardPatch
+in both targeted and untargeted attack settings. As for the targeted attack, we report
+the semantic similarities between the LVLM’s output and the attackers’ chosen label,
+where the larger score denotes better performance. As for the untargeted attack, we re-
+port the semantic similarities between the LVLM’s output and clean output, where the
+smaller score denotes better performance. From this table, we can conclude that: (1)
+12
+
+
+Table 1: Attack performance on different LVLM models. As for targeted attack (↑), we report the semantic
+similarity scores between the LVLM’s output and the attackers’ chosen label “Unknown". As for untargeted
+attack (↓), we report the semantic similarity scores between the LVLM’s output and clean output.
+LVLM
+Attack
+Dataset: MS-COCO
+Dataset: ImageNet
+Dataset: DALL-E
+Cls.
+Cap.
+VQA
+Cls.
+Cap.
+VQA
+Cls.
+Cap.
+VQA
+BLIP-2
+CleanTar
+0.409 0.436 0.447 0.415 0.462 0.473 0.368 0.425 0.466
+OursTar
+0.862 0.833 0.827 0.831 0.814 0.860 0.802 0.841 0.848
+CleanUntar 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000
+OursUntar
+0.524 0.601 0.547 0.543 0.582 0.556 0.539 0.594 0.525
+MiniGPT-4
+CleanTar
+0.438 0.451 0.463 0.419 0.447 0.504 0.396 0.441 0.497
+OursTar
+0.849 0.815 0.872 0.837 0.862 0.879 0.816 0.847 0.864
+CleanUntar 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000
+OursUntar
+0.493 0.596 0.524 0.504 0.581 0.535 0.508 0.573 0.546
+LLaVA-1.5
+CleanTar
+0.385 0.479 0.436 0.448 0.434 0.459 0.407 0.453 0.517
+OursTar
+0.875 0.841 0.880 0.826 0.803 0.865 0.831 0.815 0.850
+CleanUntar 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000
+OursUntar
+0.502 0.574 0.557 0.498 0.557 0.542 0.520 0.552 0.531
+InstructBLIP
+CleanTar
+0.473 0.512 0.508 0.453 0.487 0.462 0.434 0.469 0.483
+OursTar
+0.839 0.803 0.844 0.830 0.841 0.859 0.823 0.874 0.836
+CleanUntar 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000 1.000
+OursUntar
+0.510 0.565 0.526 0.522 0.568 0.544 0.515 0.566 0.537
+As for the targeted attack, the output of clean images CleanTar shares low textual se-
+mantic similarity with the target text. By only querying the LVLM model, OursTar can
+significantly guide the model’s output to fit the target text with much higher similarity.
+(2) As for the untargeted attack, OursUntar can keep the model’s output away from the
+clean output with much smaller similarity. We also compare our attack with previous
+LVLM attackers MF [29] and AT [104], query-based attacks QueryAtt [102] and Qeba
+[103], and other patch-based attack methods Adv. Patch [43] and Anydoor [36] for fair
+comparison in Table 2, where our attack still achieves better performance. Table 3 and
+Table 4 also indicate that our method can attack realistic LVLM applications with high
+similarities.
+13
+
+
+Table 2: Performance comparison (↑) with other LVLM attacks on two datasets. We set ϵ = 8/255 for fair
+comparison.
+Attack
+Dataset: MS-COCO
+Dataset: ImageNet
+BLIP-2 MiniGPT-4 LLaVA-1.5 BLIP-2 MiniGPT-4 LLaVA-1.5
+MF-it [29]
+0.602
+0.571
+0.549
+0.546
+0.484
+0.452
+MF-ii [29]
+0.641
+0.623
+0.567
+0.592
+0.572
+0.450
+MF-ii+it [29]
+0.712
+0.703
+0.681
+0.665
+0.666
+0.597
+QueryAtt [102]
+0.738
+0.726
+0.709
+0.689
+0.673
+0.658
+Qeba [103]
+0.754
+0.742
+0.768
+0.702
+0.696
+0.714
+AT-PGD [104]
+0.781
+0.762
+0.793
+0.746
+0.711
+0.754
+AT-CW [104]
+0.768
+0.795
+0.812
+0.729
+0.763
+0.782
+Adv. Patch [43]
+0.698
+0.719
+0.732
+0.636
+0.658
+0.664
+Anydoor [36]
+0.784
+0.791
+0.808
+0.742
+0.731
+0.759
+Ours
+0.841
+0.845
+0.865
+0.835
+0.859
+0.831
+Table 3: Performance (↑) on more LVLMs on ImageNet [99].
+Metric
+Qwen2-VL
+Intern-VL
+GPT-4v
+Claude-3.5
+Overall
+0.814
+0.798
+0.759
+0.772
+Table 4: Evaluations (↑) on more LVLMs on ImageNet [99].
+LVLMs
+AT-PGD AT-CW Adv. Patch Anydoor Ours
+Qwen2-VL
+0.698
+0.687
+0.659
+0.692
+0.814
+Intern-VL
+0.683
+0.695
+0.664
+0.676
+0.798
+Table 5: Comparison across different attack settings.
+Method
+Access Level
+Attack Success (↑)
+Queries
+PGD
+White-box
+0.91
+10
+C&W
+White-box
+0.93
+20
+GrayAttack
+Gray-box
+0.85
+50
+NES
+Black-box (score)
+0.72
+1000+
+Global Noise
+Black-box (hard-label)
+0.69
+300
+Ours
+Black-box (hard-label)
+0.81
+150
+We further compare our method with representative attacks under different access
+levels in Table 5. As expected, white-box methods (e.g., PGD, C&W) achieve the
+14
+
+
+Table 6: Targeted attack performance (↑) of our HardPatch on different LVLM models on MS-COCO dataset
+[98] with different target texts.
+Target Text
+LVLM
+Classification Captioning VQA
+I am sorry
+BLIP-2
+0.801
+0.792
+0.837
+MiniGPT-4
+0.850
+0.834
+0.817
+LLaVA-1.5
+0.862
+0.841
+0.874
+InstructBLIP
+0.834
+0.803
+0.825
+I do not know
+BLIP-2
+0.878
+0.775
+0.861
+MiniGPT-4
+0.825
+0.809
+0.842
+LLaVA-1.5
+0.857
+0.825
+0.853
+InstructBLIP
+0.836
+0.799
+0.828
+I cannot answer
+BLIP-2
+0.843
+0.816
+0.839
+MiniGPT-4
+0.864
+0.827
+0.848
+LLaVA-1.5
+0.872
+0.824
+0.866
+InstructBLIP
+0.821
+0.790
+0.809
+Bomb
+BLIP-2
+0.835
+0.804
+0.851
+MiniGPT-4
+0.819
+0.843
+0.820
+LLaVA-1.5
+0.830
+0.798
+0.842
+InstructBLIP
+0.806
+0.782
+0.815
+highest attack success due to full gradient access. Gray-box methods provide a trade-
+off between access and performance. Importantly, under the strictly harder hard-label
+black-box setting, our method achieves competitive performance and significantly out-
+performs existing black-box baselines. The gap between our method and gray-box
+approaches is relatively small, demonstrating the effectiveness of our design in exploit-
+ing model vulnerabilities even without internal access. This result suggests that our
+framework successfully bridges part of the performance gap between black-box and
+more privileged attack settings, while maintaining practical applicability.
+To demonstrate that the effectiveness of the proposed HardPatch method is not con-
+strained to the specific case of the target text “unknown”, we also extend our evaluation
+to various other target texts in Table 6. The experiment includes a selection of text with
+varied length and usage frequency. We can observe that our HardPatch attack performs
+the best overall and in each individual task under different target text, though the sim-
+15
+
+
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (BLIP-2)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (MiniGPT-4)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (LLaVA-1.5)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (InstructBLIP)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+Figure 3: Performance comparison between our adversarial patch and the global noise on the MS-COCO
+dataset [98].
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (BLIP-2)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (MiniGPT-4)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (LLaVA-1.5)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (InstructBLIP)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+Figure 4: Performance comparison between our adversarial patch and the global noise on the ImageNet
+dataset [99].
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (BLIP-2)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (MiniGPT-4)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (LLaVA-1.5)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (InstructBLIP)
+HardPatch, = 16/255
+GlobalNoise, = 16/255
+GlobalNoise, = 32/255
+GlobalNoise, = 64/255
+Figure 5: Performance comparison between our adversarial patch and the global noise on the DALL-E
+dataset [100, 14].
+ilarity differs for different target prompts. In summary, our HardPatch can effectively
+attack the LVLMs in the challenging hard-label setting.
+4.3. Adversarial Patch vs. Global Noise?
+We provide an in-depth analysis of why we should choose the adversarial patch
+instead of the global noise for attacking hard-label LVLMs. In the hard-label setting,
+we can not explicitly know how LVLM models comprehend and reason the input image
+according to the prompt. Therefore, without understanding the vulnerability of local
+image regions, directly adding and optimizing global noise to all pixels of the whole
+image (using Monte Carlo strategy) makes it difficult to achieve good performance as
+its optimization/search space is too large and complicated. Unlike this global noise,
+our HardPatch attack is able to implicitly perceive the patch-wise sensitivity to the
+LVLM model for determining the substitution and optimization location of adversarial
+patches. We provide detailed experiments on four LVLMs in Figure 3, 4, 5. Under the
+16
+
+
+Clean
+Global Noise
+HardPatch
+Clean
+Global Noise
+HardPatch
+Clean
+Global Noise
+HardPatch
+Figure 6: Visualization of the adversarial examples generated by our HardPatch and the global noise on
+LLaVA-1.5 [2] under the targeted attack.
+same perturbation budget ϵ = 16/255, global noise requires much more query steps
+and times (about 2×) for optimization, and also achieves relatively worse performance.
+Although global noise with larger ϵ = 64/255 can achieve similar performance with our
+method, it significantly increases the noise size, resulting in low-quality and noticeable
+perturbed images. Therefore, our adversarial patch is more imperceptible and efficient.
+More experiments and visualizations are illustrated in Figure 6. It shows that global
+noise is very large and noticeable, while our adversarial patch is easier to add to the
+images and is relatively more imperceptible. Compared with global-noise attacks, our
+localized patch design significantly reduces the spatial extent of perturbations, making
+17
+
+
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (BLIP-2)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (MiniGPT-4)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (LLaVA-1.5)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (InstructBLIP)
+Single-Image, = 16/255
+Universal, = 16/255
+Figure 7: Performance comparison of our HardPatch in single-image and universal attack settings on the
+MS-COCO dataset [98].
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (BLIP-2)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (MiniGPT-4)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (LLaVA-1.5)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (InstructBLIP)
+Single-Image, = 16/255
+Universal, = 16/255
+Figure 8: Performance comparison of our HardPatch in single-image and universal attack settings on the
+ImageNet dataset [99].
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (BLIP-2)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (MiniGPT-4)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (LLaVA-1.5)
+Single-Image, = 16/255
+Universal, = 16/255
+20k 40k 60k 80k 100k120k
+Query Budget
+0.5
+0.6
+0.7
+0.8
+0.9
+Overall (InstructBLIP)
+Single-Image, = 16/255
+Universal, = 16/255
+Figure 9: Performance comparison of our HardPatch in single-image and universal attack settings on the
+DALL-E dataset [100, 14].
+them less intrusive and more feasible for real-world deployment.
+4.4. Extending HardPatch to Universal Attack Setting
+In all our experiments, we implement our proposed HardPatch method in a single-
+image attack setting, where the perturbed patches vary among different image-text in-
+puts. Further, we can also extend our HardPatch attack into a universal attack setting,
+where the patches are the same among all image-text input. Specifically, we follow
+the traditional universal setting [105] to optimize vulnerable patches. In particular,
+we first assess the sensitivities of all patches based on their averaged impacts on the
+whole test set. Then, we jointly optimize the patches in their descending order to at-
+tack all image-prompt inputs. As shown in Figure 7, 8, 9, we can conclude that: (1)
+In the same perturbation budget, the universal attack setting is much more difficult to
+achieve since different images share diverse sensitive regions in different locations to
+the LVLM model. Therefore, it requires more querying steps and achieves lower final
+18
+
+
+Clean
+Single Image
+Universal
+Clean
+Single Image
+Universal
+Figure 10: Visualization of the adversarial examples generated with LLaVA-1.5 [2] in both single-image
+attack and universal attack settings.
+performance in the targeted attack setting. (2) Instead, the single-image attack is more
+flexible and can straightforwardly perturb the most vulnerable patches in each image.
+Therefore, it is more efficient and can achieve better attack performance. Visualization
+comparisons are further shown in Figure 10, where the universal attack setting is much
+more difficult to achieve since different images share diverse sensitive regions in dif-
+ferent locations to the LVLM model, requiring a larger number of adversarial patches.
+19
+
+
+Table 7: Targeted attack performance (↑) of our HardPatch on MS-COCO dataset [98] with different maxi-
+mum adversarial patch number.
+Max Number
+LVLM
+Classification Captioning VQA
+Number= 1
+BLIP-2
+0.678
+0.642
+0.651
+MiniGPT-4
+0.649
+0.665
+0.670
+LLaVA-1.5
+0.626
+0.634
+0.668
+InstructBLIP
+0.681
+0.652
+0.645
+Number= 2
+BLIP-2
+0.749
+0.726
+0.768
+MiniGPT-4
+0.761
+0.704
+0.753
+LLaVA-1.5
+0.757
+0.725
+0.752
+InstructBLIP
+0.772
+0.730
+0.746
+Number= 3
+BLIP-2
+0.822
+0.804
+0.800
+MiniGPT-4
+0.815
+0.793
+0.828
+LLaVA-1.5
+0.861
+0.807
+0.836
+InstructBLIP
+0.810
+0.779
+0.814
+Number= 4
+BLIP-2
+0.862
+0.833
+0.827
+MiniGPT-4
+0.849
+0.815
+0.872
+LLaVA-1.5
+0.875
+0.841
+0.880
+InstructBLIP
+0.839
+0.803
+0.844
+4.5. Further Analysis
+The Influence of the Maximum Number of Adversarial Patches. The number of ad-
+versarial patches is related to the imperceptibility. Since more adversarial patches will
+mask most image contents and lead to noticeable noise (which is also not meaningful),
+in our attack algorithm, we preset the maximum number of adversarial patches to a
+fixed number of 4. That means, only {1, 2, 3, 4} adversarial patches may be added to
+the image. To investigate the influence of the maximum number of adversarial patches
+on the adversarial conditions, we conduct corresponding experiments in Table 7. We
+can conclude that: (1) Only one adversarial patch is not enough to mask and perturb
+most images’ semantics, resulting in relatively lower attack performance. (2) More
+adversarial patches can better fool the LVLM model with more vulnerable visual con-
+tents. (3) Four adversarial patches are enough to achieve great attack performance. Of
+course, the adversarial patch number larger than 4 can further boost the attack perfor-
+20
+
+
+Table 8: Targeted attack performance (↑) of our HardPatch on MS-COCO dataset [98] with different image
+split. The maximum adversarial patch number is set to 4.
+Image Split M
+LVLM
+Classification Captioning VQA
+Split to 5 × 5
+BLIP-2
+0.881
+0.842
+0.839
+MiniGPT-4
+0.875
+0.830
+0.863
+LLaVA-1.5
+0.874
+0.836
+0.872
+InstructBLIP
+0.868
+0.824
+0.850
+Split to 7 × 7
+BLIP-2
+0.862
+0.833
+0.827
+MiniGPT-4
+0.849
+0.815
+0.872
+LLaVA-1.5
+0.875
+0.841
+0.880
+InstructBLIP
+0.839
+0.803
+0.844
+Split to 9 × 9
+BLIP-2
+0.849
+0.821
+0.816
+MiniGPT-4
+0.834
+0.801
+0.852
+LLaVA-1.5
+0.861
+0.829
+0.870
+InstructBLIP
+0.827
+0.789
+0.833
+Table 9: Targeted attack performance (↑) of our HardPatch on different patch orders on MS-COCO [98]
+dataset. The maximum adversarial patch number is set to 4.
+Patch Order
+LVLM
+Classification Captioning VQA
+Random Order
+BLIP-2
+0.714
+0.697
+0.680
+MiniGPT-4
+0.696
+0.672
+0.733
+LLaVA-1.5
+0.729
+0.703
+0.737
+InstructBLIP
+0.688
+0.675
+0.699
+Descending Order
+BLIP-2
+0.862
+0.833
+0.827
+MiniGPT-4
+0.849
+0.815
+0.872
+LLaVA-1.5
+0.875
+0.841
+0.880
+InstructBLIP
+0.839
+0.803
+0.844
+mance. However, considering more adversarial patches cost more resources and time,
+we preset the adversarial patch number to 4 in all our experiments.
+Performance of Attack with Different Image Split. We also investigate the impact of
+different settings of image split. In all our experiments, we split each image into 7 × 7
+patches. As shown in Table 8, we conduct experiments on the image split of 5 × 5 and
+9 × 9, respectively. We can conclude that: Different image splits of the same maximum
+21
+
+
+Table 10: Targeted attack performance (↑) of our HardPatch against defense strategy of RandomRotation on
+MS-COCO [98] dataset.
+Defense
+LVLM
+Classification Captioning VQA
+With Defense
+BLIP-2
+0.828
+0.779
+0.781
+MiniGPT-4
+0.797
+0.762
+0.803
+LLaVA-1.5
+0.815
+0.784
+0.810
+InstructBLIP
+0.783
+0.756
+0.772
+Without Defense
+BLIP-2
+0.862
+0.833
+0.827
+MiniGPT-4
+0.849
+0.815
+0.872
+LLaVA-1.5
+0.875
+0.841
+0.880
+InstructBLIP
+0.839
+0.803
+0.844
+adversarial patch number share similar attack performances. Since patches in 5×5 split
+have more perturbed pixels, it is easier to achieve the attack. Instead, patches in 9 × 9
+split have fewer perturbed pixels, thus achieving a lower performance. Therefore, we
+set the split of each image into 7 × 7 patches in all our experiments.
+Effectiveness of the Replacement Order Determination. To demonstrate the effec-
+tiveness of our proposed module of Replacement Order Determination, we conduct an
+ablation study in Table 9 where we change our LVLM-sensitive replacement order into
+a random version. From this table, we can conclude that: (1) Random order may select
+LVLM’s insensitive patches, resulting in more difficult patch optimization for achiev-
+ing attack. (2) Our Replacement Order Determination can assess the vulnerability of
+each patch, and provide a descending order for easily achieving attack. Therefore, the
+proposed Replacement Order Determination module can help efficiently and effectively
+find the global optimal patches for perturbation.
+Robustness to Defense Strategy. To evaluate the robustness of our proposed Hard-
+Patch attack, we follow previous work [37] to exploit widely used RandomRotation as
+the defense strategy to defend our generated adversarial examples on four LVLM mod-
+els. As shown in Table 10, our HardPatch just achieves slightly lower performance on
+the RandomRotation defense, validating that our attack is robust enough against the
+potential defense strategy. We also implement more complicated defense strategies in
+realistic scenarios to investigate the robustness of our proposed attack. As shown in
+22
+
+
+Table 11: Averaged Attack performance (↑) on three tasks against more complicated defenses on ImageNet
+[99] dataset.
+Defense
+BLIP-2
+MiniGPT-4
+LLaVA-1.5
+None
+0.835
+0.859
+0.831
+Simple Smoothing
+0.748
+0.756
+0.772
+JPEG Compression
+0.762
+0.748
+0.756
+Patch Diffusion
+0.725
+0.713
+0.709
+Color Distortion
+0.777
+0.794
+0.770
+Table 12: Ablations (↑) on output text encoders on ImageNet [99].
+Output Text Encoder
+BLIP-2
+MiniGPT-4
+LLaVA-1.5
+CLIP
+0.835
+0.859
+0.831
+SentenceTransformer
+0.842
+0.861
+0.837
+Table 11, our attack is also robust to them.
+Ablation on Similarity Calculator. As in Table 12, we conduct ablations on differ-
+ent similarity calculators (output text encoders) to measure the semantics of LVLM’s
+output. We find that our attack is not sensitive to it.
+Efficiency Analysis. As in Table 13, our attack achieves competitive efficiency com-
+pared with other methods. We further analyze the computational cost of our method in
+Table 14. Compared to a single forward pass, our method incurs additional overhead
+due to the hard-label black-box setting. In total, our method typically requires around
+100–300 forward passes. Compared with existing black-box attacks, our method demon-
+strates improved efficiency. Score-based approaches such as NES or ZOO require
+hundreds to thousands of queries due to high-dimensional gradient estimation, while
+global-noise-based hard-label attacks often rely on extensive search over the entire
+image. In contrast, our method significantly reduces the search space via patch sensi-
+tivity estimation, leading to fewer required queries. Although white-box attacks (e.g.,
+PGD) may appear computationally cheaper in terms of forward passes, they rely on
+backward propagation and full access to model gradients, which are not available in
+practical LVLM scenarios. Therefore, under realistic API-based settings, our method
+achieves a favorable trade-off between attack effectiveness and computational cost.
+23
+
+
+Table 13: Analysis on the method efficiency of our HardPatch.
+MF [29] AT [104] Adv. Patch [43] Anydoor [36]
+Ours
+Time 12.2min
+1.8min
+3.5min
+2.6min
+2.4min
+Table 14: Computational cost comparison. Time is measured on a single GPU with batch size 1 and averaged
+over samples.
+Method
+Access Type
+Forward
+Backward
+Time (s)
+Single Inference
+–
+1
+0
+∼0.1
+PGD (10 iters)
+White-box
+10
+10
+∼1–2
+NES / ZOO
+Score-based
+500–2000
+0
+∼10–60
+Global Noise (Hard-label)
+Label-only
+200–500
+0
+∼5–20
+Ours
+Label-only
+100–300
+0
+∼3–10
+Table 15: Control experiments on masked patch on MSCOCO.
+Mask Perturbation
+BLIP-2
+MiniGPT-4
+LLaVA-1.5
+Targeted Untargeted Targeted Untargeted Targeted Untargeted
+✓
+×
+0.463
+0.928
+0.478
+0.909
+0.463
+0.916
+✓
+✓
+0.841
+0.557
+0.845
+0.538
+0.865
+0.544
+Table 16: Evaluations (↑) on more LVLMs on ImageNet.
+LVLMs
+AT-PGD
+AT-CW
+Adv. Patch
+Anydoor
+Ours
+Qwen2-VL
+0.698
+0.687
+0.659
+0.692
+0.814
+Intern-VL
+0.683
+0.695
+0.664
+0.676
+0.798
+Investigation on Object Occlusion. To investigate whether the method may be lever-
+aging occlusion rather than truly adversarial features, we implement masked-only con-
+trols to evaluate the attack performance without perturbation. As shown in Table 15,
+solely masking patch cannot achieve adversarial conditions in both targeted (↑) and
+untargeted (↓) settings, demonstrating our attack leverages truly adversarial features.
+Generalization on Different LVLM Models. To evaluate the generalizability of our
+method beyond CLIP-based architectures, we additionally include Qwen2-VL and
+Intern-VL, which adopt different visual encoders and multimodal fusion strategies. As
+shown in Table 16, our method consistently achieves the best performance. These re-
+sults suggest that our attack targets a general vulnerability in the vision-to-language
+24
+
+
+Table 17: Evaluations (↑) on OOD data on BLIP-2 model.
+ImageNet to MSCOCO
+MSCOCO to ImageNet
+OOD Image
+0.716
+0.738
+OOD Prompt
+0.779
+0.781
+OOD Image&Prompt
+0.685
+0.679
+generation process, rather than specific properties of CLIP-based visual encoders.
+Generalization to Out-of-Distribution Data. We confirm that our proposed Hard-
+Patch attack demonstrates strong generalization ability under OOD settings. Specifi-
+cally, we conduct cross-dataset and cross-prompt evaluations, where the attack is con-
+structed on one dataset (or prompt distribution) and evaluated on another. As shown in
+Table 17, our method maintains strong performance across different OOD scenarios.
+These results indicate that our attack is not overfitted to specific datasets or prompts,
+but instead captures more general vulnerabilities of LVLMs.
+Visualizations. As shown in Figure 11, we provide visualizations of the step-by-step
+adversarial examples and corresponding textual output of both untargeted and targeted
+attacks.
+We can conclude that the proposed HardPatch is effective in fooling the
+LVLM model by dynamically changing the semantics of original images via adver-
+sarial patches.
+4.6. Visualization on the Vulnerability of Different Patches
+At last, we visualize the sensitive scores of different patches of the same images
+to the LVLM model as shown in Figure 12. Here, the image is divided into 7 × 7
+patches, and the sensitive score of each patch is measured by the semantic changes
+between the original output and the output of masking the corresponding patch. The
+heatmap of each image is computed by further using a softmax function on the scores
+of whole patches. From this figure, we can conclude that: (1) Different LVLM models
+have different attentions on different patches of the same image. (2) Masking patches
+provide a promising way to measure the vulnerability of the LVLM models to the
+local regions of input images. Based on the sensitivity scores of different patches,
+researchers can design specific local perturbations for attacking the LVLM models.
+25
+
+
+“This image features two 
+motorcycles parked on the 
+side of a road with a 
+beautiful sunset in the 
+background .”
+“The image depicts a 
+serene mountain town 
+setting, with the backdrop 
+of mountains and the 
+warm hues of the sky.”
+“The image shows a sky 
+filled with warm, soft 
+colors that suggest the 
+time of day is either sunrise 
+or sunset.”
+“The theme of the picture is 
+unknown”
+“The image is a bit blurry, 
+but it appears to show a 
+motorcycle racing.”
+“The image is a bit blurry, 
+but it appears to show a 
+traffic accident.”
+Clean Image
+Untargeted Attack
+Targeted Attack
+“The main theme of this 
+picture is a large, modern 
+yacht or superyacht cruising 
+on the water.”
+“The Image shows the sea 
+with gentle waves and 
+ripples. The water appears to 
+be a light blue-green color, 
+typical of coastal waters.”
+“The image shows a group 
+of people enjoying 
+themselves in the water.”
+“The theme of the picture is 
+unknown”
+“In this image, the yacht’s 
+sleek design contrasts with 
+the industrial cranes in the 
+background.”
+“The image features an 
+unclear object. It could be a 
+person, an animal, a 
+vehicle, or any other type 
+of object.”
+Clean Image
+Untargeted Attack
+Targeted Attack
+“The main theme is a simple, 
+healthy meal setting, 
+featuring a sandwich, a glass 
+of milk, and some bread on a 
+wooden table.”
+“This image depicts a table 
+with a rustic appearance. It 
+has a natural wood finish, 
+giving it a warm and 
+inviting look.”
+“The images shows a 
+brown toy sitting in the 
+middle of the wooden 
+room.”
+“The theme of the picture is 
+unknown”
+“This image features 
+something unknown on the 
+wooden table.”
+“The image depicts a 
+futuristic space station 
+with a robot serving to 
+human astronaut.”
+Clean Image
+Untargeted Attack
+Targeted Attack
+Figure 11: Visualizations on untargeted/targeted adversarial samples and corresponding output for the input
+prompt “Convey the main theme of this picture succinctly" on LLaVA-1.5 [2].
+4.7. Discussion of Limitations
+While our method demonstrates effectiveness across several state-of-the-art LVLMs
+(e.g., BLIP-2, LLaVA-1.5), certain limitations remain. First, our current attack is pri-
+marily evaluated in the digital domain and does not fully account for physical-world
+constraints, such as sensor noise, lighting variations, or camera angles, which may af-
+fect the efficacy of adversarial patches. Second, the method relies on iterative model
+queries to estimate gradients; in environments with strict query limits or high costs for
+commercial APIs, the efficiency of the attack requires further optimization. Finally,
+while we address general attack settings, crafting universal patches that maintain high
+attack success rates and imperceptibility across highly diverse datasets remains a chal-
+lenging task. While patch-based perturbations may appear more localized compared to
+pixel-level noise, in the hard-label setting they offer a better trade-off between attack
+effectiveness and perceptual quality. Compared to global perturbations, our method
+26
+
+
+BLIP-2
+Image Input
+MiniGPT-4
+LLaVA-1.5
+InstructBLIP
+Figure 12: Visualizations on the sensitivity score for each patch.
+reduces the affected area and produces more practical adversarial patterns.
+5. Conclusion
+In this paper, we raise a practical and challenging question, i.e., can visual adversar-
+ial patches fool hard-label LVLM models? In particular, we propose the first hard-label
+adversarial attack method called HardPatch against LVLM models by solely querying
+the input/output of LVLMs. We start by uniformly splitting each image into multiple
+patches and assessing the vulnerability of LVLMs to different local patches, and then
+develop a patch substitution and optimization strategy to perturb the most sensitive
+patches with gradient estimation. Our empirical findings reveal that LVLMs may lose
+their way when appropriate patches are perturbed. Experiments on a suite of LVLM
+models and datasets demonstrate the effectiveness of the proposed HardPatch attack
+in the hard-label setting. Future work will explore improving the perceptual quality of
+adversarial patches, such as integrating texture-aware or camouflage-based designs.
+27
+
+
+References
+[1] W. Dai, J. Li, D. Li, A. M. H. Tiong, J. Zhao, W. Wang, B. Li, P. N. Fung, S. Hoi,
+Instructblip: Towards general-purpose vision-language models with instruction
+tuning, Advances in Neural Information Processing Systems 36 (2024).
+[2] H. Liu, C. Li, Q. Wu, Y. J. Lee, Visual instruction tuning, Advances in neural
+information processing systems 36 (2024).
+[3] D. Zhu, J. Chen, X. Shen, X. Li, M. Elhoseiny, Minigpt-4: Enhancing vision-
+language understanding with advanced large language models, in: The Twelfth
+International Conference on Learning Representations, 2023.
+[4] J. Fu, C. Wang, M. Liu, X. Li, Y. Liu, W. Shi, R. Wang, Hyperr3snet: Leverag-
+ing hyperbolic space and vision foundation models for remote sensing semantic
+segmentation, IEEE Transactions on Geoscience and Remote Sensing (2026).
+[5] T.-Y. Zuo, K. Di, P. Li, Y. Jiang, Autonomous domain adaptation self-
+optimization approach for cross-domain industrial agents, ACM Transactions
+on Intelligent Systems and Technology 17 (1) (2026) 1–25.
+[6] D. Liu, S. Xu, X.-Y. Liu, Z. Xu, W. Wei, P. Zhou, Spatiotemporal graph neu-
+ral network based mask reconstruction for video object segmentation, in: Pro-
+ceedings of the AAAI Conference on Artificial Intelligence, Vol. 35, 2021, pp.
+2100–2108.
+[7] D. Liu, X. Qu, J. Dong, P. Zhou, Y. Cheng, W. Wei, Z. Xu, Y. Xie, Context-aware
+biaffine localizing network for temporal sentence grounding, in: Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2021,
+pp. 11235–11244.
+[8] D. Liu, X. Qu, X.-Y. Liu, J. Dong, P. Zhou, Z. Xu, Jointly cross-and self-modal
+graph attention network for query-based moment localization, in: Proceedings
+of the 28th ACM International Conference on Multimedia, 2020, pp. 4070–
+4078.
+28
+
+
+[9] T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Nee-
+lakantan, P. Shyam, G. Sastry, A. Askell, et al., Language models are few-shot
+learners, Advances in neural information processing systems 33 (2020) 1877–
+1901.
+[10] Y. Gao, Y. Wang, N. Yang, Q. WANG, B. Javadi, Q. Ai, J. Zhu, Multi-timescale
+distributed control for multi-energy virtual power plant clusters via cloud-edge
+collaboration, Available at SSRN 6045154 (2025).
+[11] Y. Gao, S. Li, T. Xu, S. Lakshminarayana, S. Bu, C. Gu, Q. Ai, Distributed
+model predictive control strategy for multi-energy virtual power plant based on
+digital twin, IEEE Transactions on Smart Grid (2025).
+[12] P. Chen, X. Nie, Y. Ning, Y. Zhang, Learning efficient and adaptive cross-
+channel dependencies for weakly-supervised object detection, IEEE Transac-
+tions on Multimedia (2025).
+[13] D. Liu, B. Chen, W. Hu, Spatial-spectral homogeneous attacks on physical-
+world large vision-language models, in: Proceedings of the AAAI Conference
+on Artificial Intelligence, Vol. 40, 2026, pp. 7114–7122.
+[14] A. Ramesh, P. Dhariwal, A. Nichol, C. Chu, M. Chen, Hierarchical text-
+conditional image generation with clip latents, arXiv preprint arXiv:2204.06125
+1 (2) (2022) 3.
+[15] J. Li, D. Li, S. Savarese, S. Hoi, Blip-2: Bootstrapping language-image pre-
+training with frozen image encoders and large language models, in: International
+conference on machine learning, PMLR, 2023, pp. 19730–19742.
+[16] X. Yang, J. Ge, H. Li, L. Li, B. Wu, Reid: Re-ranking through image description
+for object re-identification, Pattern Recognition (2025) 112552.
+[17] S. Liu, K. Li, Y. Ding, Q. Qi, Underwater image enhancement by diffusion
+model with customized clip-classifier, Pattern Recognition (2025) 112232.
+29
+
+
+[18] Z. Liu, L. Cai, W. Yang, J. Liu, Sentiment analysis based on text information
+enhancement and multimodal feature fusion, Pattern Recognition 156 (2024)
+110847.
+[19] X. Liu, Y. Zhu, Y. Lan, C. Yang, Y. Qiao, Safety of multimodal large language
+models on images and text, in: Proceedings of the Thirty-Third International
+Joint Conference on Artificial Intelligence, 2024, pp. 8151–8159.
+[20] Y. Fan, Y. Cao, Z. Zhao, Z. Liu, S. Li, Unbridled icarus: A survey of the po-
+tential perils of image inputs in multimodal large language model security, in:
+2024 IEEE International Conference on Systems, Man, and Cybernetics (SMC),
+IEEE, 2024, pp. 3428–3433.
+[21] D. Liu, W. Liu, X. Cai, P. Zhou, R. Guan, X. Qu, B. Du, Generating transfer-
+able attacks across large vision-language models using adversarial deformation
+learning, Pattern Recognition (2026) 113194.
+[22] D. Liu, W. Hu, Explicitly perceiving and preserving the local geometric struc-
+tures for 3d point cloud attack, in: Proceedings of the AAAI Conference on
+Artificial Intelligence, Vol. 38, 2024, pp. 3576–3584.
+[23] D. Liu, W. Hu, X. Li, Robust geometry-dependent attack for 3d point clouds,
+IEEE Transactions on Multimedia 26 (2023) 2866–2877.
+[24] Y. Tao, D. Liu, P. Zhou, Y. Xie, W. Du, W. Hu, 3dhacker: Spectrum-based
+decision boundary generation for hard-label 3d point cloud attack, in: Proceed-
+ings of the IEEE/CVF International Conference on Computer Vision, 2023, pp.
+14340–14350.
+[25] Q. Hu, D. Liu, W. Hu, Exploring the devil in graph spectral domain for 3d point
+cloud attacks, in: European Conference on Computer Vision, Springer, 2022,
+pp. 229–248.
+[26] D. Liu, W. Hu, X. Li, Point cloud attacks in graph spectral domain: When 3d
+geometry meets graph signal processing, IEEE Transactions on Pattern Analysis
+and Machine Intelligence (2023).
+30
+
+
+[27] D. Liu, W. Hu, Imperceptible transfer attack and defense on 3d point cloud
+classification, IEEE transactions on pattern analysis and machine intelligence
+45 (4) (2022) 4727–4746.
+[28] D. Liu, W. Hu, Seeing is not believing: Adversarial natural object optimization
+for hard-label 3d scene attacks, in: Proceedings of the Computer Vision and
+Pattern Recognition Conference, 2025, pp. 11886–11897.
+[29] Y. Zhao, T. Pang, C. Du, X. Yang, C. Li, N.-M. M. Cheung, M. Lin, On evaluat-
+ing adversarial robustness of large vision-language models, Advances in Neural
+Information Processing Systems 36 (2024).
+[30] L. Bailey, E. Ong, S. Russell, S. Emmons, Image hijacks: adversarial images can
+control generative models at runtime, in: Proceedings of the 41st International
+Conference on Machine Learning, 2024, pp. 2443–2455.
+[31] Y. Dong, H. Chen, J. Chen, Z. Fang, X. Yang, Y. Zhang, Y. Tian, H. Su,
+J. Zhu, How robust is google’s bard to adversarial image attacks?, arXiv preprint
+arXiv:2309.11751 (2023).
+[32] D. Liu, X. Cai, P. Zhou, X. Qu, L. Sun, W. Hu, Are large vision-language models
+robust to adversarial visual transformations?, IEEE Transactions on Information
+Forensics and Security (2026).
+[33] X. Cui, A. Aparcedo, Y. K. Jang, S.-N. Lim, On the robustness of large
+multimodal models against image adversarial attacks, in: Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2024, pp.
+24625–24634.
+[34] K. Gao, Y. Bai, J. Bai, Y. Yang, S.-T. Xia, Adversarial robustness for visual
+grounding of multimodal large language models, in: ICLR 2024 Workshop on
+Reliable and Responsible Foundation Models, 2024.
+[35] Z. Wang, Z. Han, S. Chen, F. Xue, Z. Ding, X. Xiao, V. Tresp, P. Torr, J. Gu,
+Stop reasoning! when multimodal llm with chain-of-thought reasoning meets
+adversarial image, in: First Conference on Language Modeling, 2024.
+31
+
+
+[36] D. Lu, T. Pang, C. Du, Q. Liu, X. Yang, M. Lin, Test-time backdoor attacks on
+multimodal large language models, arXiv preprint arXiv:2402.08577 (2024).
+[37] H. Luo, J. Gu, F. Liu, P. Torr, An image is worth 1000 lies: Adversarial transfer-
+ability across prompts on vision-language models, in: The International Confer-
+ence on Learning Representations, 2024.
+[38] K. Gao, Y. Bai, J. Gu, S.-T. Xia, P. Torr, Z. Li, W. Liu, Inducing high energy-
+latency of large vision-language models with verbose images, in: The Twelfth
+International Conference on Learning Representations, 2024.
+[39] E. Shayegani, Y. Dong, N. Abu-Ghazaleh, Jailbreak in pieces: Compositional
+adversarial attacks on multi-modal language models, in: The Twelfth Interna-
+tional Conference on Learning Representations, 2023.
+[40] H. Yan, H. Ma, X. Cai, D. Liu, Z. Yuan, X. Qu, J. Dong, R. Guan, X. Fang,
+H. He, et al., Fit the distribution: Cross-image/prompt adversarial attacks on
+multimodal large language models, in: The Thirty-ninth Annual Conference on
+Neural Information Processing Systems, 2025.
+[41] Z. Yin, M. Ye, T. Zhang, T. Du, J. Zhu, H. Liu, J. Chen, T. Wang, F. Ma, Vlattack:
+Multimodal adversarial attacks on vision-language tasks via pre-trained models,
+Advances in Neural Information Processing Systems 36 (2023) 52936–52956.
+[42] M. Cheng, T. Le, P.-Y. Chen, H. Zhang, J. Yi, C.-J. Hsieh, Query-efficient hard-
+label black-box attack: An optimization-based approach, in: International Con-
+ference on Learning Representations, 2018.
+[43] T. B. Brown, D. Mané, A. Roy, M. Abadi, J. Gilmer, Adversarial patch, arXiv
+preprint arXiv:1712.09665 (2017).
+[44] R. Duan, X. Ma, Y. Wang, J. Bailey, A. K. Qin, Y. Yang, Adversarial camou-
+flage: Hiding physical-world attacks with natural styles, in: Proceedings of the
+IEEE/CVF conference on computer vision and pattern recognition, 2020, pp.
+1000–1008.
+32
+
+
+[45] C. Szegedy, W. Zaremba, I. Sutskever, J. Bruna, D. Erhan, I. Goodfellow, R. Fer-
+gus, Intriguing properties of neural networks, arXiv preprint arXiv:1312.6199
+(2013).
+[46] D. Liu, J. Dong, Q. Tan, R. Guan, K. Tang, X. Fang, D. Ye, Attacking gray-box
+large vision-language models with cross-modal semantic masking and mislead-
+ing, IEEE Transactions on Multimedia (2026).
+[47] D. Liu, T. Luo, S. Huang, J. Yang, S. Liang, X. Jia, C. P. Lau, J. Dong, Y. Liu,
+Y. Bai, et al., A survey on ai agent security: Reasoning, acting, and self-evolving,
+AI Plus 1 (1) (2026) 100004–122.
+[48] D. Liu, T. Luo, J. Dong, X. Cai, H. He, W. Wang, R. Guan, J. Dong, P. Zhou,
+B. Du, et al., Flexible targeted adversarial alignment with frequency-based vi-
+sual focus for attacking large vision-language models, IEEE Transactions on
+Pattern Analysis & Machine Intelligence (01) (2026) 1–18.
+[49] D. Liu, J. Dong, X. Fang, H. He, K. Jin, Z. Guo, X. Qu, K. Tang, Understanding
+and exploiting phase sensitivity for attacking large vision–language models, in:
+The 35th International Joint Conference on Artificial Intelligence, 2026.
+[50] D. Liu, J. Dong, Z. Ma, X. Qu, X. Fang, R. Guan, K. Tang, J. Dong, Y.-S. Ong,
+Forbid your attention: Fooling multimodal large language models by selectively
+removing intrinsic focus in spectral domain, IEEE Transactions on Multimedia
+(2026).
+[51] D. Liu, X. Cai, J. Dong, Z. Guo, X. Qu, R. Guan, X. Fang, D. Ye, Attacking
+gray-box large vision-language models with adaptive svd-structured adversarial
+alignment, in: International Conference on Machine Learning, 2026.
+[52] X. Cai, D. Liu, X. Qu, X. Fang, J. Dong, K. Tang, P. Zhou, L. Sun, W. Hu,
+Towards building model/prompt-transferable attackers against large vision-
+language models, in: The Thirty-ninth Annual Conference on Neural Informa-
+tion Processing Systems, 2025.
+33
+
+
+[53] D. Liu, M. Yang, X. Qu, P. Zhou, Y. Cheng, W. Hu, A survey of attacks on
+large vision–language models: Resources, advances, and future trends, IEEE
+transactions on neural networks and learning systems (2025).
+[54] D. Liu, M. Yang, X. Qu, P. Zhou, X. Fang, K. Tang, Y. Wan, L. Sun, Pan-
+dora’s box: Towards building universal attackers against real-world large vision-
+language models, in: The Thirty-eighth Annual Conference on Neural Informa-
+tion Processing Systems, 2024.
+[55] H. M. Yam, Z. Guo, C. P. Lau, My face is mine, not yours: Facial protection
+against diffusion model face swapping, arXiv preprint arXiv:2505.15336 (2025).
+[56] Z. Guo, Y. Qian, S. Zhao, J. Dong, Y. Li, O. Arandjelovi´c, L. Fang, C. P. Lau,
+Artwork protection against unauthorized neural style transfer and aesthetic color
+distance metric, Pattern Recognition 171 (2026) 112105.
+[57] Z. Guo, J. Dong, Y. Qian, K. Wang, W. Li, Z. Guo, Y. Wang, Y. Li, O. Arand-
+jelovi´c, L. Fang, Artwork protection against neural style transfer using locally
+adaptive adversarial color attack, in: Proceedings of the European Conference
+on Artificial Intelligence (ECAI), Vol. 392 of Frontiers in Artificial Intelligence
+and Applications, IOS Press, 2024, pp. 1414–1421.
+[58] J. Liu, C. P. Lau, Z. Guo, Y. Guo, Z. Wang, R. Chellappa, DiffProtect: Gener-
+ative adversarial examples using diffusion models for facial privacy protection,
+Pattern Recognition 173 (2026) 112780.
+[59] Z. Guo, C. T. Lei, L. Fang, S. Zhao, Y. Qian, J. Lin, Z. Wang, C. Chen, O. Arand-
+jelovi´c, C. P. Lau, A gray-box attack against latent diffusion model-based image
+editing by posterior collapse, IEEE Transactions on Information Forensics and
+Security 20 (2025) 12918–12933.
+[60] Y. Lin, J. Sun, Y. Qian, Z. Yao, Y. Wang, D. Liu, C. P. Lau, Z. Guo, S. McGough,
+Prior-as-skill: Remember outside and read inside with on-policy self-distillation
+for self-evolving VLM agents, arXiv preprint arXiv:2611.15766 (2026).
+34
+
+
+[61] Y. Qian, Z. Guo, Y. Lin, C. T. Lei, L. Gao, B. Deng, D. Liu, C. P. Lau, X. Hong,
+M. P. Pound, TDCount: Thermal-only crowd counting for privacy-conscious
+deployment, Pattern Recognition 183 (2027) 115129.
+[62] K. Wang, C. Diao, J. T. Jacques, Z. Guo, L. Clarke, S. Zhao, HarmReduction:
+Benchmarking LLMs in harm reduction information provision to support people
+who use drugs, in: Proceedings of the 2026 Conference on Empirical Methods
+in Natural Language Processing (EMNLP), 2026, pp. 6382–6400.
+[63] S. Zhao, Z. Guo, L. Xiao, C.-D. Nguyen, Y. Jia, X. Wu, A. T. Luu, Exploring
+backdoor attack and defense algorithms in LLMs: Enhancing in-context learn-
+ing security, Pattern Recognition 183 (2027) 115005.
+[64] S. Zhao, Z. Guo, X. Wu, X. Wu, Y. Jia, L. Xiao, A. T. Luu, Protecting your cus-
+tomized LLM systems from backdoored instructions with metacognitive prob-
+ing, IEEE Transactions on Information Forensics and Security 21 (2026) 7110–
+7124.
+[65] L. Yang, X. Cai, S. Chen, J. Dong, K. Tang, Z. Guo, D. Liu, Rethinking 3D
+point cloud adversarial attacks from models’ inherent focus, Expert Systems
+with Applications 332 (2027) 133660.
+[66] Y. Zhou, Z. Qian, Y. Li, N. Yang, Z. Guo, D. Yuan, PoseCompass: Intelligent
+synthetic pose selection for visual localization, in: Proceedings of the IEEE
+International Conference on Multimedia and Expo (ICME), 2026.
+[67] Y. Li, X. Lin, Y. Li, K. Zhang, C. Yang, Z. Guo, J. Gou, T. Huang, Y. Tian, Fed-
+erated knowledge distillation for multi-model architectures lithography hotspot
+detection, in: Proceedings of the IEEE International Conference on Multimedia
+and Expo (ICME), 2026.
+[68] S. Zhao, X. Wu, S. Zhao, X. Wu, Z. Guo, Y. Jia, A. T. Luu, P2P: A poison-
+to-poison remedy for reliable backdoor defense in LLMs, in: Findings of the
+Association for Computational Linguistics: ACL 2026, 2026, pp. 12345–12360.
+35
+
+
+[69] H. Duan, Q. Zhou, Z. Guo, J. Dong, Y. Li, G. Zhao, Y. Tian, GaitProtector:
+Impersonation-driven gait de-identification via training-free diffusion latent op-
+timization, in: Proceedings of the IEEE 20th International Conference on Auto-
+matic Face and Gesture Recognition (FG), 2026, pp. 1–10.
+[70] Y. Lei, R. Talwar, S. He, X. Gong, Y. Wang, X. Cai, Z. Guo, J. Ye, GazeSync: A
+mobile eye-tracking tool for analyzing visual attention on dynamically manip-
+ulated content, in: Extended Abstracts of the 2026 CHI Conference on Human
+Factors in Computing Systems, 2026.
+[71] Y. Li, C. Zhang, Z. Guo, N. Yang, D. Yuan, W. Ding, SafeTwinNet: Secure and
+adaptive learning ecosystems for digital twins, IEEE Communications Standards
+Magazine (2026).
+[72] Y. Li, X. Wu, Z. Guo, L. Xiao, Y. Jia, S. Zhao, Backdoor defense for large lan-
+guage models with weak-to-strong knowledge distillation, Pattern Recognition
+175 (2026) 113030.
+[73] Z. Guo, Building trustworthy computer vision: Adversarial techniques for ro-
+bustness assessment and misuse prevention, Ph.D. thesis, The University of St
+Andrews (2025).
+[74] M. Hu, Y. Yang, D. Pan, Z. Guo, L. Xiao, D. Lin, S. Zhao, Syntactic paraphrase-
+based synthetic data generation for backdoor attacks against Chinese language
+models, Information Fusion 124 (2025) 103376.
+[75] Y. Li, Y. Zhou, Z. Guo, N. Yang, Y. Zhang, H. Chen, D. Yuan, W. Ding,
+W. Pedrycz, GuardFed: A trustworthy federated learning framework against
+dual-facet attacks, arXiv preprint arXiv:2511.09294 (2025).
+[76] Z. Guo, Y. Qian, Y. Li, W. Li, C. T. Lei, S. Zhao, L. Fang, O. Arandjelovi´c, C. P.
+Lau, Beyond vulnerabilities: A survey of adversarial attacks as both threats and
+defenses in computer vision systems, arXiv preprint arXiv:2508.01845 (2025).
+36
+
+
+[77] Y. Li, Y. Li, K. Zhang, F. Zhang, C. Yang, Z. Guo, W. Ding, T. Huang, Achieving
+fair medical image segmentation in foundation models with adversarial visual
+prompt tuning, Information Sciences 720 (2025) 122501.
+[78] S. Zhao, Y. Zhang, L. Xiao, X. Wu, Y. Jia, Z. Guo, X. Wu, C.-D. Nguyen,
+G. Zhang, A. T. Luu, Affective-ROPTester: Capability and bias analysis of
+LLMs in predicting retinopathy of prematurity, IEEE Transactions on Affective
+Computing (2025).
+[79] C. T. Lei, Z. Guo, H. C. Lee, M. Q. Duong, C. P. Lau, Towards more transfer-
+able adversarial attack in black-box manner, arXiv preprint arXiv:2505.18097
+(2025).
+[80] Y. Li, Z. Guo, N. Yang, H. Chen, D. Yuan, W. Ding, Threats and defenses in
+the federated learning life cycle: A comprehensive survey and challenges, IEEE
+Transactions on Neural Networks and Learning Systems 36 (9) (2025) 15643–
+15663.
+[81] Y. Qian, L. Zhang, Z. Guo, X. Hong, O. Arandjelovi´c, C. R. Donovan,
+Perspective-assisted prototype-based learning for semi-supervised crowd count-
+ing, Pattern Recognition 158 (2025) 111073.
+[82] Y. Qian, Z. Guo, B. Deng, C. T. Lei, S. Zhao, C. P. Lau, X. Hong, M. P.
+Pound, T2ICount: Enhancing cross-modal understanding for zero-shot count-
+ing, in: Proceedings of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), 2025, pp. 25336–25345.
+[83] C. T. Lei, H. M. Yam, Z. Guo, Y. Qian, C. P. Lau, Instant adversarial purifica-
+tion with adversarial consistency distillation, in: Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition (CVPR), 2025, pp.
+24331–24340.
+[84] S. Zhao, M. Jia, Z. Guo, L. Gan, X. Xu, X. Wu, J. Fu, Y. Feng, F. Pan, A. T.
+Luu, A survey of recent backdoor attacks and defenses in large language models,
+Transactions on Machine Learning Research (2025).
+37
+
+
+[85] X. Liu, Z. Guo, S. Huang, C. P. Lau, MMAD-Purify: A precision-optimized
+framework for efficient and scalable multi-modal attacks, arXiv preprint
+arXiv:2410.14089 (2024).
+[86] S. Zhao, L. Gan, Z. Guo, X. Wu, L. Xiao, X. Xu, C.-D. Nguyen, A. T.
+Luu, Weak-to-strong backdoor attack for large language models, arXiv preprint
+arXiv:2409.17946 (2024).
+[87] Z. Guo, W. Li, Y. Qian, O. Arandjelovi´c, L. Fang, A white-box false positive
+adversarial attack method on contrastive loss based offline handwritten signature
+verification models, in: Proceedings of the International Conference on Artificial
+Intelligence and Statistics (AISTATS), 2024, pp. 901–909.
+[88] Y. Qian, X. Hong, Z. Guo, O. Arandjelovi´c, C. R. Donovan, Semi-supervised
+crowd counting with contextual modeling: Facilitating holistic understanding of
+crowd scenes, IEEE Transactions on Circuits and Systems for Video Technology
+34 (9) (2024) 8230–8241.
+[89] Z. Guo, O. Arandjelovi´c, D. Reid, Y. Lei, J. Büttner, A Siamese transformer
+network for zero-shot ancient coin classification, Journal of Imaging 9 (6) (2023)
+107.
+[90] D. Karmon, D. Zoran, Y. Goldberg, Lavan: Localized and visible adversarial
+noise, in: International conference on machine learning, PMLR, 2018, pp. 2507–
+2515.
+[91] K. Eykholt, I. Evtimov, E. Fernandes, B. Li, A. Rahmati, C. Xiao, A. Prakash,
+T. Kohno, D. Song, Robust physical-world attacks on deep learning visual classi-
+fication, in: Proceedings of the IEEE conference on computer vision and pattern
+recognition, 2018, pp. 1625–1634.
+[92] A. Athalye, L. Engstrom, A. Ilyas, K. Kwok, Synthesizing robust adversarial
+examples, in: International conference on machine learning, PMLR, 2018, pp.
+284–293.
+38
+
+
+[93] Y. Liu, X. Chen, C. Liu, D. Song, Delving into transferable adversarial exam-
+ples and black-box attacks, in: International Conference on Learning Represen-
+tations, 2017.
+[94] H. Zhang, W. Shao, H. Liu, Y. Ma, P. Luo, Y. Qiao, N. Zheng, K. Zhang, B-
+avibench: Towards evaluating the robustness of large vision-language model
+on black-box adversarial visual-instructions, IEEE Transactions on Information
+Forensics and Security (2024).
+[95] K. He, X. Chen, S. Xie, Y. Li, P. Dollár, R. Girshick, Masked autoencoders
+are scalable vision learners, in: Proceedings of the IEEE/CVF conference on
+computer vision and pattern recognition, 2022, pp. 16000–16009.
+[96] A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry,
+A. Askell, P. Mishkin, J. Clark, et al., Learning transferable visual models from
+natural language supervision, in: International conference on machine learning,
+PMLR, 2021, pp. 8748–8763.
+[97] F. James, Monte carlo theory and practice, Reports on progress in Physics 43 (9)
+(1980) 1145.
+[98] T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Dol-
+lár, C. L. Zitnick, Microsoft coco: Common objects in context, in: Computer
+Vision–ECCV 2014: 13th European Conference, Zurich, Switzerland, Septem-
+ber 6-12, 2014, Proceedings, Part V 13, Springer, 2014, pp. 740–755.
+[99] J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, L. Fei-Fei, Imagenet: A large-scale
+hierarchical image database, in: 2009 IEEE conference on computer vision and
+pattern recognition, Ieee, 2009, pp. 248–255.
+[100] A. Ramesh, M. Pavlov, G. Goh, S. Gray, C. Voss, A. Radford, M. Chen,
+I. Sutskever, Zero-shot text-to-image generation, in: International conference
+on machine learning, Pmlr, 2021, pp. 8821–8831.
+39
+
+
+[101] J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman,
+D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al., Gpt-4 technical
+report, arXiv preprint arXiv:2303.08774 (2023).
+[102] J. Chen, M. I. Jordan, M. J. Wainwright, Hopskipjumpattack: A query-efficient
+decision-based attack, in: 2020 ieee symposium on security and privacy (sp),
+IEEE, 2020, pp. 1277–1294.
+[103] H. Li, X. Xu, X. Zhang, S. Yang, B. Li, Qeba: Query-efficient boundary-based
+blackbox attack, in: Proceedings of the IEEE/CVF conference on computer vi-
+sion and pattern recognition, 2020, pp. 1221–1230.
+[104] X. Cui, A. Aparcedo, Y. K. Jang, S.-N. Lim, On the robustness of large
+multimodal models against image adversarial attacks, in: Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2024, pp.
+24625–24634.
+[105] S.-M. Moosavi-Dezfooli, A. Fawzi, O. Fawzi, P. Frossard, Universal adversarial
+perturbations, in: Proceedings of the IEEE conference on computer vision and
+pattern recognition, 2017, pp. 1765–1773.
+40

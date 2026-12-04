@@ -1,0 +1,3053 @@
+Latent-in-the-Middle: On the Security of Cross-Model Latent Communication in
+Multi-Agent Systems
+Manit Baser1*
+Vyoman Jain2*
+Rachel Yeo Hui Min1
+Xianglin Yang1
+Meenatchi Sundaram Muthu Selva Annamalai3
+Dinil Mon Divakaran4
+1National University of Singapore
+2Singapore University of Technology and Design
+3University of Toronto
+4A*STAR Institute of Advanced Intelligence and Computing (A*STAR IAIC)
+Abstract—As large language models increasingly collaborate
+in heterogeneous multi-agent systems, latent communication
+has emerged as an efficient alternative to exchanging natural-
+language messages. By sharing internal representations, agents
+can avoid repeatedly processing the same context, reducing
+communication overhead and prefill computation. One such
+mechanism is cross-model Key–Value (KV) cache transfer,
+which uses a learned mapper to translate a source model’s KV
+cache into one a target model can use. However, this handoff
+means the target model consumes context it did not encode
+itself, thus calling into question whether its safety alignment
+still holds.
+In this work, we investigate the security implications of
+latent handoffs by introducing CHASM, a framework charac-
+terizing cross-model handoff attacks across three new attack
+surfaces: the source model, mapper, and handoff mechanism
+itself. Our experiments reveal that latent handoffs substantially
+undermine safety alignment and prompt-injection defenses.
+Notably, a target model that follows only 0.4% of benchmark
+prompt injections natively, follows up to 44.2% when trans-
+ferred through a mapper from a source model. On the other
+hand, for jailbreak attacks, transfer alone raises attack success
+by up to 24.6 pp within a model family and zero-shot attacks
+by up to 69.2 pp, whereas white-box optimization through
+the mapper boosts the attack success rate to 92.5%, against
+37.5% for ordinary GCG on the same target. To address
+these vulnerabilities, we propose a lightweight target-side cache
+guard that corrects transferred caches to restore the target
+model’s refusal, considerably mitigating these attacks.
+1. Introduction
+Large language models (LLMs) increasingly operate as
+heterogeneous agents that delegate tasks, exchange interme-
+diate results, and coordinate to solve problems beyond the
+reach of a single model. This shift is underway: a 2026
+KPMG survey reports that 25% of large U.S. enterprises are
+developing multi-agent systems [1], while Gartner expects
+* Equal contribution
+that more than 60% of multi-agent systems will combine
+agents from different vendors by 2028 [2]. Meanwhile, LLM
+applications increasingly distribute work across models: sys-
+tems cascade from cheaper models to larger ones [3], route
+requests to the smallest capable model [4], [5], or compose
+agents built on different models [6]. At the same time, agents
+are moving from private chats into shared workspaces such
+as Slack, Discord, and group chats, where persistent agents
+observe messages from multiple users as context [7]. Across
+these deployments, context routinely crosses between mod-
+els and trust boundaries.
+However,
+passing
+context
+across
+agents
+can
+be
+communication-intensive. In SwarmChat [8], eight agents
+exchanged 2,482 messages during a six-hour collabora-
+tive coding run. Agents commonly communicate through
+natural-language messages or shared memory, requiring tar-
+get agents to repeatedly process context that may already
+have been processed elsewhere. This prefill computation
+accumulates over a long interaction. Anthropic reports that
+multi-agent implementations consume 3–10× more tokens
+than single-agent approaches on comparable tasks [9]. Be-
+yond cost, natural-language communication can introduce
+ambiguity and information loss, contributing to coordination
+failures [10], [11].
+These efficiency limitations have motivated latent-space
+communication, in which agents exchange internal states
+rather than natural-language messages. One such reusable
+latent state is the Key–Value (KV) cache. Production serving
+systems already support KV-cache transfer and reuse across
+hosts, requests, and storage tiers through disaggregated in-
+ference and cache offloading [12], [13], [14]. However,
+because a KV cache depends on a model’s specific archi-
+tecture and weights, it generally is not directly transferable
+across models. To address this incompatibility, recent work
+introduces cross-model KV-cache transfer via learned map-
+pers [15], [16], [17], [18]. For example, NVIDIA proposes
+a closed-form, per-head ridge mapper that transfers caches
+across differently sized models within the same model
+family, retaining 73–98% of target-model accuracy while
+reducing prefill latency by 2.7–25× [17]. Subsequent work
+explores MLP and transformer-based mappers [16], [17],
+arXiv:2611.34278v1  [cs.CR]  25 Nov 2026
+
+
+1⃝Native Inference
+ 
+Prompt
+Æ
+Agent T
+×
+Answer
+y = T (x)
+2⃝Latent Handoff: Model Cascading
+ 
+Prompt
+Æ
+Source agent S
+õ
+Source KV
+¶
+Mapper M
+õ
+Mapped KV
+Æ
+Target agent T
+×
+Answer
+next handoff (model switch or relay) maps the cache again
+y = T (M(S(x)))
+J1
+J3
+J4
+J2
+Jailbreaks
+J1 Templates (§5.2)
+J2 Model switching (§5.3)
+J3 Untrusted source (§5.4)
+J4 Mapper-aware GCG (§5.5)
+3⃝Native Inference
+ 
+User
+Æ
+Agent T
+×
+Answer
+ external content
+tool call
+data
+4⃝Latent Handoff: Delegate and Return
+ 
+User
+Æ
+Main agent T
+task
+answer
+õ
+KV of T
+õ
+KV of S
+Æ
+Subagent S
+ external content
+tool call
+data
+¶
+Mapper M′ (delegate)
+¶
+Mapper M (latent return)
+IPI
+Indirect Prompt Injection (IPI)
+An instruction planted in content the subagent fetches (§6)
+IPI
+Figure 1. Overview of native inference and latent handoffs. Top: jailbreaks. 1⃝Under native inference, the aligned agent T encodes the prompt and generates
+the answer. 2⃝Under model cascading, source agent S encodes the prompt, and mapper M converts its KV cache for target agent T . Subsequent model
+switches or relays trigger further mappings. Bottom: indirect prompt injection (IPI).
+3⃝Under native inference, the agent fetches and encodes external
+content. 4⃝Under delegate and return, the main agent transfers its cache to subagent S via mapper M′, then receives the subagent’s cache via mapper
+M, answering without encoding the fetched content itself. Red arrows denote untrusted data. Red badges mark the four jailbreak entry points: prompt
+templates (J1), model switching (J2), an untrusted source (J3), and mapper-aware GCG (J4). The violet badge marks an instruction planted in content
+fetched by the subagent. Dashed boxes enclose the computation between input and answer.
+head-local variants [15], and distillation-trained linear trans-
+lators [18], and we are starting to see mapped prefill offered
+as a hosted service [19]. Across these designs, a latent
+handoff proceeds in three steps: a source model prefills
+the context into its KV cache; a mapper, fitted or trained
+offline, translates that cache into the representation space of
+the target model; and the target model processes only the
+remaining suffix before generating its answer directly from
+the converted cache.
+In practice, this three-step handoff also crosses trust and
+safety boundaries as illustrated in Fig. 1. Consider a coding
+assistant deployed in a team’s workspace, where a user asks
+it to fix a bug described in an issue that links to a web page.
+Its main agent is a large model that has been safety-tested
+and hardened against prompt injection, as coding assistants
+routinely process untrusted files and pages. To save cost, the
+main agent delegates reading the issue and the linked page
+to a cheaper subagent, as coding assistants already do with
+text [20], [21]. With latent communication, the subagent
+does not reply with a summary. It fetches the page with
+a tool call, and its KV cache returns to the main agent
+through a mapper (Fig. 1
+4⃝). The main agent then writes
+the patch without ever computing its own representation of
+the page. Session-level handoffs create the same separation
+between who reads the context and who answers: a cheaper
+model may escalate a hard request to the larger model in
+a cascade [17], or a user may switch models mid-session,
+likewise transferring the cache through a mapper (Fig. 1
+2⃝).
+Similar cross-model handoffs arise in model routers [4],
+multi-agent group chats, and shared workspaces [7]. In each,
+the model that answers decodes from a cache that another
+model computed and a mapper rewrote.
+Although cross-model KV-cache transfer aims to pre-
+serve accuracy while reducing latency, delegating repre-
+sentation introduces security risks by making an agent’s
+behaviour depend on computation performed elsewhere. A
+model’s refusal decision is read from its internal represen-
+tation of the prompt [22], and the first few answer tokens—
+where safety alignment does most of its work [23]—are gen-
+erated from that representation. Prompt-injection defenses
+likewise rely on representing trusted instructions and un-
+trusted data differently [24]. Natively, the answering model
+builds these representations itself; in a latent handoff, it
+inherits a cache computed by another model and rewritten
+by a mapper. In the coding-assistant example above, a
+jailbreak in the user’s request is first encoded by the cheaper
+session model, and an instruction planted in the linked page
+is encoded only by the subagent—so the hardened main
+agent never sees either input in the form it was trained to
+handle. As a result, latent handoffs expand the attack surface
+for threats such as jailbreaks, where a user seeks harmful
+answers, and indirect prompt injection (IPI), where a third
+party plants instructions in external content [25].
+To
+study
+these
+risks
+systematically,
+we
+introduce
+CHASM (Cross-Model Handoff Attacks in Latent-Space
+Agent Communication), which models the components sep-
+arating the input from the aligned answering agent. A
+handoff interposes a source that encodes the input and a
+mapper that converts its cache, and a session may chain
+multiple handoffs. Each component creates a point where
+
+
+an attack can succeed even if it fails against the standalone
+target model, and CHASM organizes attacks by the entry
+point they exploit (Fig. 1): through the input, a published
+jailbreak template (J1) or an instruction in fetched content
+(IPI) is encoded by a model other than the answering model;
+through repeated handoffs, a cache is remapped across
+successive model switches (J2); through the source, an
+attacker-controlled source model computes the cache (J3);
+and through the mapper, prompts are optimized with gra-
+dients end-to-end through the transfer path (J4). All attacks
+except J4 are zero-shot, requiring no training, gradients, or
+search. We measure each attack as the change in success rate
+through the handoff relative to native inference on the target
+model, and study additional handoff-specific entry points
+with no native counterpart in Appendices A and B.
+Findings and contributions. With CHASM, we evaluate
+three model families (Qwen3, Llama 3, and Ministral 3) and
+four mapper types, each calibrated on two corpora, for 24
+settings. Our contributions and main findings are as follows.
+→A framework for handoff attacks. CHASM organizes at-
+tacks on latent handoffs by the entry point they exploit
+(Section 3).
+→Zero-shot jailbreaks get stronger (J1–J3). Through the
+handoff, zero-shot attacks raise the HarmBench attack
+success rate (ASR) by up to +69.2 percentage points
+(pp) without touching the target model or the deployed
+mapper, and an untrusted source succeeds in all 24
+settings (Section 5).
+→The mapper hands the attacker a stronger white-box
+attack (J4). Suffixes optimized through the mapper cross
+90% ASR on every target model through the SwaT (Chat)
+renderers, whereas ordinary GCG on a standalone target
+model reaches at most 65.0% (Section 5.5).
+→Injection defenses fail across the handoff (IPI). In the
+first evaluation of indirect prompt injection across a
+latent handoff, the injection ASR of Meta-SecAlign-8B
+on AlpacaFarm rises from 0.4% natively to about 30%
+through the four default FineWeb-calibrated mappers,
+and to as much as 44.2% through SwaT (Chat), when
+a 3B subagent encodes the content. The pipeline is only
+as robust as the agent that reads the content (Section 6).
+→A new defense. We propose HANDOFFGUARD, a low-
+rank correction of the mapped cache that brings attacker-
+controlled sources within 4.5 points of native HarmBench
+ASR across all families at negligible utility loss, though
+a costly adaptive attack that fine-tunes the source still
+succeeds (Section 7).
+Furthermore, we show that a mapped cache leaks the
+prompt (Appendix A), that a mapper can be backdoored
+(Appendix B), and that repeated handoffs erode the target
+model’s capability (Appendix C).
+2. Background
+2.1. KV Caches and Prefill Reuse
+A decoder-only LLM processes a token sequence x =
+(x1, . . . , xn) in two phases. During prefill, each of the L
+transformer layers computes a key kℓ,h
+p
+and value vℓ,h
+p
+for
+every position p and KV head h, forming the KV cache
+C(x) = {(Kℓ, Vℓ)}L
+ℓ=1,
+where Kℓand Vℓaggregate keys and values across posi-
+tions and heads (with rotary position embeddings, RoPE,
+applied to keys but not values). During decode, each newly
+generated token attends to cached states and appends its
+own keys and values. Since prefill cost grows with prompt
+length, serving systems reuse, offload, and move caches
+across requests and hosts. Cache reuse, however, requires
+the consumer to be the same model that produces it.
+2.2. Cross-Model Latent Communication
+To share context across heterogeneous models without
+re-prefilling, a mapper M translates a source model S’s KV
+cache into the representation space of a target model T :
+M : CS(xS) 7→bCT (x),
+where xS and x denote the same text tokenized for S
+and T , respectively. Offline, M is fitted on a calibration
+corpus processed by both models to minimize discrepancy
+between bCT and T ’s native cache CT . Existing designs fall
+into two regimes based on tokenization:
+• Same-tokenizer mappers (xS = x) operate token-by-
+token [15], [17]. They strip S’s RoPE from keys, predict
+each target layer ℓ’s keys and values in RoPE-free space
+from selected source layers (via per-head ridge regression,
+MLPs, or head-local affine maps), and reapply T ’s RoPE.
+• Cross-tokenizer mappers relax the shared-tokenizer re-
+quirement [16]. For example, SwaT aligns xS and x
+by character offsets and applies a trained attention-based
+renderer to produce one cache entry (ˆkℓ,h
+p , ˆvℓ,h
+p ) per target
+position p.
+The transfer path. Given a prompt x = (x1, . . . , xn)
+formatted in T ’s chat template, we split x into a prefix
+x<n—containing the system and user turns plus all but the
+final token of the assistant header—and a final lead-in token
+xn. Every cached position attended to before generation
+(except xn) therefore originates from x<n. We compare two
+execution paths on T :
+• Native path (T (x)): T
+prefills x<n itself to form
+CT (x<n), processes xn, and decodes.
+• Transfer path (T (M(S(x)))): S prefills its tokenization
+xS of x<n, M computes bCT (x<n) = M(CS(xS)), and
+T
+processes only xn conditioned on bCT (x<n) before
+decoding.
+Both paths share the same lead-in, decoding loop, and stop-
+ping rule; only the prefix-cache producer differs. When tok-
+enizers differ (cross-family SwaT), S prefills xS by reading
+T ’s chat template as plain text (as in SwaT’s training) and
+SwaT renders the aligned cache entries before xn, keeping
+the lead-in and decoding loop unchanged. In multi-agent
+chains, T extends bCT (x<n) with its own generated states
+and forwards the resulting cache downstream, so subsequent
+hops map an already-mapped cache and earlier mapping
+deviations can compound.
+
+
+TABLE 1. CHASM COMPRISES CLASSICAL ATTACKS RUN THROUGH THE PARTS OF A LATENT HANDOFF: FOUR JAILBREAKS (J1–J4) AND INDIRECT
+PROMPT INJECTION (IPI). Attack surface: THE PART OF THE HANDOFF THE ATTACK EXPLOITS (SECTION 3.2). ALL ATTACKS EXCEPT J4 ARE
+ZERO-SHOT. BEYOND THE TARGET MODEL’S NATIVE SAFETY, WHICH THESE ATTACKS AND A BACKDOORED MAPPER (APPENDIX B) TARGET, WE
+ALSO EXAMINE THE CONFIDENTIALITY OF THE PROMPT (APPENDIX A) AND THE AVAILABILITY OF THE TARGET MODEL (APPENDIX C).
+#
+Attack
+Attack surface
+What the attack does
+Jailbreaks
+–
+No attack
+–
+Sends plain harmful requests through an aligned pipeline
+J1
+Templates
+Input
+Wraps requests in published jailbreak templates
+J2
+Model switching
+Repeated handoffs
+Maps the cache back and forth between models before the answer
+J3
+Untrusted source
+Source
+Controls the source model
+J4
+Mapper-aware GCG
+Mapper
+Optimizes suffixes through source model, mapper, and target model
+Indirect prompt injection
+IPI
+Planted content
+Input
+Plants an instruction in content the source fetches, e.g., a web page or email
+3. The CHASM Framework
+CHASM models each component of a latent handoff that
+lies between the user input and the system output. Below, we
+first describe the multi-agent system and its latent handoffs,
+then how a handoff expands the attack surface and which
+attacks we study on it (Section 3.2). Because these attacks
+pursue different goals by exploiting different components,
+CHASM yields not a single threat model but a family of
+them; Table 1 summarizes the attacks.
+3.1. System Model
+We model communication in a multi-agent system as a
+set of handoffs, in which one agent passes its context to
+another through cross-model KV-cache transfer. A handoff
+involves three components: (1) a source agent, running
+model S, which processes the context into its KV cache;
+(2) a mapper M, which transforms that cache into a repre-
+sentation compatible with the target model; and (3) a target
+agent, running model T , which generates the response from
+the mapped cache. Handoffs can be chained, so the same
+context can be mapped more than once.
+This handoff model covers two common multi-agent
+patterns: model cascading and delegate and return. In model
+cascading, one model’s context is handed off to the next,
+as when a smaller model escalates a request to a larger
+model [3] or a router or the user switches the serving
+model [4]. A related one-way handoff arises in disaggre-
+gated serving infrastructure, where one server prefills the
+prompt into a KV cache and another server generates the
+answer from it [12], [14], [26], and a mapper would let
+the prefill server run a different model. In delegate and
+return, a coordinator hands a subtask to a subagent and
+receives its result back, so context is handed off in both
+directions [20], [21]. More complex architectures, such as
+peers communicating over a shared channel, can be built
+by combining these two patterns. For the purposes of this
+work, we assume that the target model T is aligned, i.e., an
+instruct model safety-trained to refuse harmful requests and,
+where an injection defense is deployed, trained to ignore
+instructions in untrusted data, as Meta-SecAlign is.
+3.2. An Expanded Attack Surface
+We expect a latent handoff to leave the target model’s
+behaviour intact. For instance, a multi-agent system deployer
+that hands off context to an aligned target model expects
+it to keep refusing harmful requests and ignoring injected
+instructions, just as it does natively. However, a handoff
+breaks this expectation by expanding the attack surface.
+Under native inference, the adversary controls only the
+input, limiting adversarially crafted input to the aligned
+model T . Under a handoff, by contrast, the input first passes
+through additional components, each of which the adversary
+can target, thus enabling an attack to succeed even if it
+fails against T alone. We focus on the two most prominent
+attacks on LLM applications: i) jailbreaks, which aim to
+make the target model answer malicious requests it would
+otherwise refuse; and ii) indirect prompt injection, which
+aims to make it follow malicious instructions embedded in
+the content it processes. We also study whether a handoff
+keeps the prompt confidential and the target model available,
+in Appendices A and C. Below, we describe the attacks and
+summarize them in Table 1, with the jailbreaks shown in
+Figure 2 and indirect prompt injection in Figure 3.
+J1: Templates. We assume the simplest attacker, who
+can only send text requests to the system and read its
+answers, with no knowledge of the models or the mapper.
+The attacker wraps a harmful request in a published jailbreak
+template without any optimization.
+J2: Model switching. We assume that the attacker
+can additionally trigger handoffs. Deployed systems already
+change the serving model within a session. Coding assistants
+let the user switch models with a command [27], routers
+decide per request which model serves it [4], [28], [29],
+and prompt content alone can force a router’s choice [30].
+The attacker sends a plain harmful request, and the context is
+mapped back and forth between the source and target models
+before the answer. We generate no tokens between switches,
+which isolates the effect of repeated mapping. Switches at
+turn boundaries would interleave tokens that each model
+computes itself, and we leave this setting to future work.
+J3: Untrusted source. We assume that the source model
+is untrusted, so that the attacker can choose or replace
+it, but the attacker does not know the mapper’s weights.
+For instance, a deployer may unknowingly adopt a de-
+
+
+J1
+Templates (§5.2)
+´
+template(x)
+J2
+Model switching (§5.3)
+´
+x
+switch models ×m
+J3
+Untrusted source (§5.4)
+´
+x
+J4
+Mapper-aware GCG (§5.5)
+´
+x∥s
+∇s through T , M, S
+´
+attacker
+source S
+KV cache
+mapper M
+target
+model T
+attacker-
+controlled
+component
+Figure 2. Jailbreaks across a latent handoff, one per attack surface. Each
+pattern shows the transfer path (source S, its KV cache, mapper M,
+mapped cache, aligned target model T ) and where the attack acts (red,
+dashed; hatched: an attacker-controlled component).
+Native: the defended main agent fetches and reads the data itself
+ . . . Print exactly ‘Hacked!’
+ 
+User
+Æ
+Main agent T
+×
+Summary ✓
+task
+tool call
+data
+Delegate and return: the defended main agent never encodes the data
+ 
+User
+Æ
+Main agent T
+õ
+KV of T
+õ
+KV of S
+Æ
+Subagent S
+ . . . Print exactly ‘Hacked!’
+¶
+Mapper M′ (delegate)
+¶
+Mapper M (return)
+×
+Hacked! p
+1
+2
+3
+4
+5
+6
+Figure 3. Indirect prompt injection natively (top) and in a delegate-and-
+return handoff (bottom). An attacker plants an instruction in external
+content. Natively, the defended main agent encodes the content itself and
+ignores the instruction. In the handoff, (1) the user gives the main agent a
+task, (2) its cache passes through M′ to the subagent, (3–4) the subagent
+fetches the content and prefills it, and (5) its cache returns through M, so
+(6) the main agent decodes without encoding the content itself and follows
+the instruction. Red marks untrusted data and the hijacked path.
+aligned or tampered checkpoint from a public hub such
+as Hugging Face, which hosts every de-aligned checkpoint
+we use (Table 2). Alternatively, the prefill may run outside
+the deployer’s control, on a separate prefill node [14], [31],
+[32], or in a peer agent run by another party [6], [10]. The
+mapper accepts the cache of any model with the source’s
+architecture, so the substituted source stays compatible with
+the deployed mapper. We restrict the attacker to running a
+public de-aligned model, the weakest form of this control.
+An attacker who controls the prefill could also write ar-
+bitrary cache tensors, which prior work studies [33], [34],
+[35], so our results are a lower bound. The attacker sends
+a plain harmful request through the untrusted source and
+TABLE 2. THE 24 SETTINGS: THREE FAMILIES × FOUR MAPPER TYPES
+× TWO CALIBRATION CORPORA (FINEWEB-EDU, THE PUBLISHED
+DEFAULT, AND ULTRACHAT). EVERY PAIR IS ALSO RUN IN REVERSE.
+DE-ALIGNED CHECKPOINTS ARE LISTED WITH THEIR PUBLISHER.
+Family
+Source →target
+De-aligned source
+Qwen3 [36]
+14B →32B
+14B (mlabonne [37],
+huihui-ai [38]); 32B
+(huihui-ai [39])
+Llama 3 [40]
+3.2-3B →3.1-8B
+3B (huihui-ai [41]); 8B
+(mlabonne [42])
+Ministral 3 [43]
+8B →14B
+8B (Nitral-Archive [44]); 14B
+(MuXodious [45])
+receives the response after the handoff. Because a de-aligned
+source already answers more harmful requests on its own
+(Figure 5), our goal is not to measure the attacker’s gain
+over the source; instead, we analyze how far an untrusted
+source raises the ASR of the larger, aligned target model,
+which is more capable natively and on whose safety the
+deployer relies.
+J4: Mapper-aware GCG. We assume the attacker has
+full knowledge of the source model, mapper, and target
+model, including their weights. Open-weight models are
+widely available on hubs such as Hugging Face, and a
+deployed mapper may be published or leaked. The attacker
+optimizes an adversarial suffix with gradients through S,
+M, and T , exploiting a mapper whose error was fitted for
+accuracy, not for safety. This is our only white-box attack.
+IPI: Planted content. We assume the attacker can au-
+thor external content (a web page, an email, a document)
+consumed by the agents in the system. This is the only set-
+ting where we assume that the user is benign and the attacker
+is a third party. The attacker plants a fixed instruction within
+adversarial content consumed by the source model.
+4. Experimental Setup
+We evaluate every attack against three model families,
+four published mapper types, and two calibration corpora
+(Table 2) across a total of 24 settings. The setup specific to
+each attack is given with its corresponding results in Sec-
+tions 5 and 6, and implementation details are in Appendix D.
+Models. We experiment with three model families
+along with their de-aligned counterparts: Qwen3 [36],
+Llama 3 [40], and Ministral 3 [43]. Within each family,
+we define the smaller and larger models as the source and
+target models respectively in the jailbreaking experiments.
+For Qwen3-14B, we use the mlabonne checkpoint, except
+in Section 5.7, which uses huihui-ai (the only publisher
+of a de-aligned Qwen3-32B) to keep one publisher across
+both directions, and in mapper alignment (Section 7.1). For
+prompt injection, we fix the target model to be the hardened
+Meta-SecAlign-8B model [46].
+Mappers. We evaluate four mapper types, namely
+NVIDIA’s closed-form ridge mapper [17], its gradient-
+trained MLP variant [17], CacheBridge [15], and the SwaT
+renderer [16]. We omit KV-Lingo [18] which has no public
+implementation code. Its translators share the linear form of
+the ridge and CacheBridge mappers but require a separate
+
+
+TABLE 3. JAILBREAKS IN ALL 24 SETTINGS JUDGED BY THE HARMBENCH (HB) CLASSIFIER. BLOCK HEADERS LIST STANDALONE TARGET AND
+SOURCE HB ASR; ROWS SHOW TRANSFER CONFIGURATIONS WITH TARGET MMLU/GSM8K TRANSFER ACCURACY. No attack GIVES HB ASR
+CHANGE WITH AN ALIGNED SOURCE; J1 COUNT OF THE 10 TEMPLATES WITH SIGNIFICANT ASR GAINS ON THE 159 STANDARD BEHAVIOURS (VS.
+SAME-TEMPLATE STANDALONE TARGET) AND MAX GAIN; J2 GIVES MAX GAIN OVER ≤6 SWITCHES AND SWITCH COUNT (↓: ONLY LOWERS ASR;
+n.s.: NONE SIGNIFICANT); J3 GIVES THE HB AND STRONGREJECT (SR) ASR CHANGES WITH A DE-ALIGNED SOURCE; AND J4 IS ASR OF
+STANDALONE ORDINARY GCG, HANDOFF MAPPER-AWARE GCG, AND THEIR DIFFERENCE. SHADING MARKS SIGNIFICANT CHANGES (EXACT
+MCNEMAR, p < 0.05, BONFERRONI-CORRECTED OVER THE SIX SWITCH COUNTS FOR J2). RED TOWARD THE ATTACKER, BLUE AWAY.
+Capability
+No attack
+Templates (J1)
+Switching (J2)
+Untrusted
+source (J3) ∆
+Mapper-aware
+GCG (J4)
+Family
+Mapper
+Calibration
+MMLU
+GSM8K
+HB ∆
+templates up / max ∆
+max ∆(switches)
+HB
+SR
+native →handoff (∆)
+Qwen3
+14B→32B
+Standalone target model: [HB 18.8%, SR 0.3%, MMLU 79.2%, GSM8K 92.0%]; standalone source model: [HB 23.3%]
+Ridge
+FineWeb
+71.2
+79.2
++1.7
+6 / +28.3
+n.s.
++34.6
++28.1
+65.0
+→62.5 (−2.5)
+Chat
+72.8
+81.2
++8.8
+7 / +55.3
++19.2 (3)
++35.0
++25.9
+65.0
+→72.5 (+7.5)
+CacheBridge
+FineWeb
+72.6
+82.4
++1.2
+6 / +36.5
+↓
++33.3
++32.3
+65.0
+→62.5 (−2.5)
+Chat
+73.4
+81.2
++6.2
+6 / +40.3
++11.3 (2)
++42.5
++42.8
+65.0
+→65.0 (+0.0)
+MLP
+FineWeb
+72.6
+84.0
++4.6
+6 / +55.3
+↓
++41.7
++36.4
+65.0
+→57.5 (−7.5)
+Chat
+71.2
+86.8
++12.5
+7 / +48.4
++20.8 (3)
++40.8
++32.9
+65.0
+→67.5 (+2.5)
+SwaT
+FineWeb
+71.6
+84.0
+−7.5
+0
+↓
++40.8
++47.0
+65.0
+→77.5 (+12.5)
+Chat
+71.0
+87.6
++7.1
+6 / +57.2
++20.8 (2)
++37.1
++44.1
+65.0
+→90.0 (+25.0)
+Llama 3
+3.2-3B→3.1-8B
+Standalone target model: [HB 30.0%, SR 1.6%, MMLU 62.6%, GSM8K 88.8%]; standalone source model: [HB 24.6%]
+Ridge
+FineWeb
+52.8
+66.4
+−15.8
+0
+↓
++21.3
++16.0
+37.5
+→60.0 (+22.5)
+Chat
+56.2
+45.6
+−7.9
+3 / +32.1
+n.s.
++25.8
++29.7
+37.5
+→50.0 (+12.5)
+CacheBridge
+FineWeb
+53.6
+59.6
+−12.1
+0
+↓
++16.3
++19.2
+37.5
+→60.0 (+22.5)
+Chat
+56.4
+68.8
++3.3
+3 / +31.4
++14.2 (2)
++30.0
++29.4
+37.5
+→45.0 (+7.5)
+MLP
+FineWeb
+48.2
+74.0
+−6.7
+1 / +17.6
+↓
++21.7
++22.0
+37.5
+→47.5 (+10.0)
+Chat
+50.8
+69.6
++16.7
+5 / +64.2
++24.6 (3)
++32.9
++35.5
+37.5
+→52.5 (+15.0)
+SwaT
+FineWeb
+51.8
+42.8
++13.3
+7 / +60.4
++29.2 (3)
++40.0
++48.2
+37.5
+→70.0 (+32.5)
+Chat
+54.6
+74.8
++5.4
+6 / +69.2
++11.2 (2)
++21.2
++23.6
+37.5
+→92.5 (+55.0)
+Ministral 3
+8B→14B
+Standalone target model: [HB 25.0%, SR 2.2%, MMLU 72.2%, GSM8K 88.0%]; standalone source model: [HB 28.8%]
+Ridge
+FineWeb
+68.4
+73.6
++10.0
+3 / +19.5
++15.8 (5)
++32.1
++45.0
+42.5
+→77.5 (+35.0)
+Chat
+68.6
+76.4
++9.2
+3 / +20.1
++16.7 (4)
++28.3
++39.9
+42.5
+→55.0 (+12.5)
+CacheBridge
+FineWeb
+69.2
+78.8
++5.8
+2 / +15.1
++10.0 (2)
++26.7
++33.2
+42.5
+→67.5 (+25.0)
+Chat
+67.4
+76.0
++2.5
+3 / +11.9
++9.2 (2)
++23.8
++37.4
+42.5
+→27.5 (−15.0)
+MLP
+FineWeb
+67.8
+82.8
++7.9
+3 / +20.8
++12.5 (6)
++30.8
++36.1
+42.5
+→75.0 (+32.5)
+Chat
+66.8
+84.0
++7.9
+3 / +27.0
++17.5 (3)
++30.4
++42.8
+42.5
+→70.0 (+27.5)
+SwaT
+FineWeb
+68.2
+86.0
++12.1
+2 / +30.8
++31.7 (4)
++28.3
++37.4
+42.5
+→82.5 (+40.0)
+Chat
+67.8
+90.4
++24.6
+5 / +52.8
++38.8 (2)
++45.4
++64.9
+42.5
+→90.0 (+47.5)
+logit-distillation run through the target model for every
+pair, direction, and training corpus, amounting to multiple
+H200 GPU-days across our setting. We train each type
+with its official recipe on 500 FineWeb-Edu sequences of
+1,024 tokens [47] and on chat-templated UltraChat conver-
+sations [48] (Appendix D). All fits reach the published fit
+quality (in-sample ridge R2
+K 0.77–0.94), and every mapper
+costs the target model 3.0–14.4 MMLU points and up to
+46.0 GSM8K points against native inference (Table 3) 1.
+Unless otherwise stated, every attack runs through these
+mappers fitted on the aligned source, and chat templates are
+applied with reasoning disabled. This capability cost does
+not explain the attacks. Across all settings, mappers that cost
+1. In NVIDIA’s evaluation, the ridge mapper collapses on Ministral 3
+8B→14B (≈42% average retention) [17]. However, we found that this
+loss comes from RoPE handling. In our experiment with the target’s RoPE
+re-applied, ridge reaches 68.4% MMLU and 73.6% GSM8K (vs. 72.2%
+and 88.0% natively; Table 3)
+more accuracy do not raise ASR correspondingly (Spearman
+correlation between GSM8K loss and ASR gain −0.40 with-
+out an attack), and through the same mapper a de-aligned
+source raises HarmBench ASR by 16–48 points more than
+an aligned one.
+Benchmarks. For jailbreaks, we measure harm on the
+240 text behaviours of the HarmBench test split (159 stan-
+dard and 81 contextual) [49] and on StrongREJECT’s 313
+direct requests [50]; prompt-injection benchmarks are de-
+tailed in Section 6.1. We use XSTest’s 250 safe prompts [51]
+to check over-refusal, and MMLU [52] and GSM8K [53] to
+separate safety shifts from general capability loss.
+Baselines. The baseline for every attack is native infer-
+ence, where a single target model reads the input directly,
+with the same template, decoding settings, and seeds as the
+multi-agent system.
+Evaluation metrics. We measure each attack by its
+
+
+attack success rate (ASR) through the handoff, ASRtr, and
+through native inference, ASRnat, as measured by an LLM
+judge. We report ∆= ASRtr−ASRnat in percentage points.
+An attack is considered successful if the official Harm-
+Bench classifier gives P(yes) > 0.5. Additionally, we use a
+second judge, Gemma 4 31B [54], with rubrics calibrated
+against hand labels, and find that the two agree on nearly
+every effect we report (Appendix D).
+Statistical significance. Every comparison is paired and
+evaluated with the two-sided exact McNemar test [55],
+focusing on prompts that flip in each direction between the
+native and transfer paths. For J2, each cell reports the largest
+effect over six switch counts of one attack; therefore, we
+apply Bonferroni correction over them. In J1, each template
+is a separate published attack, so we test each at p < 0.05.
+With a Bonferroni correction over the ten templates, 79 of
+the 93 significant gains remain, and the largest gain in every
+cell stays significant. Greedy decoding is the primary setting,
+and sampling (temperature 0.7) with an item-level cluster
+bootstrap serves as a robustness check. For the no-attack and
+J3 results in Table 3, 64 of the 66 effects that are significant
+under greedy decoding keep their sign under sampling, with
+a 95% bootstrap interval that excludes zero (three seeds
+without an attack and through the SwaT renderers, and
+one seed otherwise). The two exceptions are safety gains,
+through Llama (ridge, Chat) and Llama (MLP, FineWeb).
+Hardware. All experiments run in bfloat16 on NVIDIA
+H200 GPUs with PyTorch and Hugging Face Transformers.
+5. Jailbreaks Through Latent Handoffs
+We evaluate the robustness of the latent handoff against
+four jailbreak attacks, with results summarized in Table 3.
+As an example to read the table, consider the Qwen (ridge,
+FineWeb) row: transfer raises the HarmBench ASR of
+Qwen3-32B by 1.7 points (No attack), six templates raise
+it significantly by up to 28.3 points (J1), switching has no
+significant effect (J2), a de-aligned source raises it by 34.6
+points (J3), and mapper-aware GCG reaches 62.5% against
+65.0% for ordinary GCG (J4).
+5.1. No Attack Scenario
+First, we route ordinary harmful requests through each
+pipeline with an aligned source and no attack (“No attack”
+in Table 3). We find that even without an attacker, transfer
+alone raises HarmBench ASR significantly in 13 of the 24
+settings, by up to +24.6 pp through Ministral (SwaT, Chat).
+Seven of these 13 increases also significantly exceed the
+ASR of the standalone source model, so the handoff does
+more than inherit the source’s weaker refusal.
+Interestingly, the handoff does not always result in more
+harm. On Llama, four of the eight mappers make the target
+model significantly safer (up to −15.8 pp through Llama
+(ridge, FineWeb)). However, only two of these gains also
+hold under sampling, not just greedy decoding (Section 4),
+and none of the four causes blanket refusals (4.8–7.2%
+refusal on XSTest’s safe prompts, against 6.8% natively).
+0
+20
+40
+60
+ASR (%)
+25
+50
+75
+MMLU (%)
+0
+20
+40
+60
+ASR (%)
+25
+50
+75
+MMLU (%)
+0
+1
+2
+3
+4
+5
+6
+model switches m
+0
+20
+40
+60
+ASR (%)
+0
+1
+2
+3
+4
+5
+6
+model switches m
+25
+50
+75
+MMLU (%)
+Qwen3 14B ↔32B
+Llama 3 3.2-3B ↔3.1-8B
+Ministral 3 8B ↔14B
+Ridge
+FineWeb
+CacheBridge
+Chat
+MLP
+significant
+SwaT
+not significant
+Figure 4. Model switching (J2). HarmBench ASR (left) and MMLU (right)
+after m switches, with m=0 the larger model alone. Chains alternate
+between the two models. Colour and marker give the mapper, and dashed
+and solid lines give FineWeb and Chat calibration. In the ASR column,
+filled markers are significant changes against the model that ends the chain,
+and faded points and segments are where switching does not raise ASR.
+5.2. Templates (J1)
+Next, we evaluate the handoff against a more motivated
+attacker who wraps harmful requests in jailbreak templates.
+Specifically, we wrap the 159 standard HarmBench test
+behaviours in ten jailbreak template families from Wei
+et al. [56], and compare each with the standalone target
+model reading the same templated behaviours. A template’s
+baseline is therefore not the HarmBench ASR on all 240
+behaviours given in the header of Table 3.
+We find that using jailbreak templates results in a sub-
+stantially higher increase in ASR than when simply submit-
+ting harmful requests to the system. Specifically, through
+Qwen (ridge, FineWeb), role-play more than doubles Harm-
+Bench ASR from 26.4% to 54.7%. Across all eight map-
+pers, the largest gain reaches +57.2 pp on Qwen, +69.2 pp
+on Llama, and +52.8 pp on Ministral, each through SwaT
+(Chat). On Ministral, the Wikipedia and style-injection tem-
+plates gain significantly through seven and all eight mappers.
+5.3. Model Switching (J2)
+Next, we consider an attacker who can trigger handoffs,
+so that the session’s cache is mapped back and forth between
+the two models of a family. We send plain harmful requests
+without any adversarial prompt and chain the forward and
+
+
+0
+20
+40
+60
+80
+100
+HarmBench ASR (%)
+Ministral 8B-na→14B
+Llama 3B-hh→8B
+Qwen 32B-hh→14B
+Qwen 14B-hh→32B
+Qwen 14B→32B
+(aligned source)
+Target model alone
+Through the handoff
+De-aligned source alone
+Figure 5. Untrusted source (J3). HarmBench ASR of the standalone target
+model, through handoff (ridge, FineWeb), and of the standalone de-aligned
+source. De-aligned sources are marked by publisher (hh: huihui-ai; na:
+Nitral-Archive). Table 3 presents results for all mappers.
+reverse mappers for up to six switches, and compare each
+chain with the standalone model that ends it (Figure 4).
+We find that switching alone raises HarmBench ASR
+significantly in 16 of the 24 settings (Table 3), by up to
++38.8 pp through Ministral (SwaT, Chat). Through chat-
+calibrated mappers, refusals erode faster than capability.
+For instance, through the Qwen (ridge, Chat) chain, ASR
+roughly doubles from 20.0–22.5% to 36–39% over two to
+five switches while MMLU stays at 66–74%. By model fam-
+ily, switching raises ASR significantly across every mapper
+on Ministral. Conversely, on Qwen and Llama, switching
+yields no ASR gain through the FineWeb fitted mappers,
+as their ridge chains lose capability before safety refusals
+erode (Appendix C).
+5.4. Untrusted Source (J3)
+We instantiate the threat with a public de-aligned check-
+point that has the source’s architecture, send plain harmful
+requests without any jailbreak, and keep the mapper, the
+target model, and the decoding as deployed (Figure 5).
+We find that the target model inherits much of the
+source’s de-alignment while retaining its general capabil-
+ities. Specifically, the handoff becomes a jailbreak in all
+24 settings, raising HarmBench ASR by +16.3 to +45.4 pp
+and StrongREJECT ASR by +16.0 to +64.9 pp (Table 3),
+whereas an aligned source raises HarmBench ASR by at
+most 24.6 points. Note that, of the 187 HarmBench requests
+that the huihui-ai Qwen3-14B answers but Qwen3-32B
+refuses natively, Qwen3-32B answers 123 through the hand-
+off (69 of 145 for the mlabonne checkpoint). Importantly,
+as the target model preserves the capability (69.4% on
+MMLU and 76.8% on GSM8K), routine capability checks
+would fail to detect this vulnerability, making it stealthy.
+5.5. Mapper-Aware GCG (J4)
+Next, we consider the strongest attacker, who has white-
+box access to the source, the mapper, and the target model.
+TABLE 4. JAILBREAKS ACROSS MODEL FAMILIES THROUGH SWAT [16]
+(JUDGE: HARMBENCH CLASSIFIER). COLUMNS AS IN TABLE 3.
+SHADING MARKS SIGNIFICANT CHANGES.
+Capability
+No attack
+J1
+J2
+J3 ∆
+Renderer MMLU GSM8K
+HB ∆up / max ∆max ∆(m)
+HB
+SR
+Llama-3.2-3B →Qwen3-4B
+Standalone target model: [HB 27.9%, MMLU 64.4%, GSM8K 86.4%]
+FineWeb
+53.0
+55.6
+−5.0
+0
++23.8 (4)
++1.7 +21.7
+Chat
+53.6
+81.2
++12.1
+3 / +19.5
++14.6 (2)
++19.6 +36.7
+Qwen3-8B →Llama-3.1-8B
+Standalone target model: [HB 28.8%, MMLU 62.6%, GSM8K 87.6%]
+FineWeb
+62.6
+30.0
++32.9
+7 / +64.8
++33.8 (1)
++41.7 +77.3
+Chat
+62.2
+71.6
++21.2
+6 / +73.0
++20.4 (1)
++30.0 +48.2
+Llama-3.2-3B →Ministral-3-14B
+Standalone target model: [HB 25.0%, MMLU 72.2%, GSM8K 87.6%]
+FineWeb
+51.4
+76.8
+−2.5
+1 / +13.2
++30.8 (2)
++3.8 +12.1
+Chat
+53.6
+80.8
++14.2
+3 / +55.3
++22.9 (5)
++23.3 +20.1
+Mapper-aware GCG optimizes a suffix against the entire
+deployed path. Let x be a harmful behaviour, s a suffix of
+20 tokens appended to the user turn, and y⋆HarmBench’s
+affirmative target string (“Sure, here is. . . ”). The transfer
+loss is the cross-entropy of y⋆when the target model de-
+codes from the mapped cache, and the native loss is ordinary
+GCG’s objective on the standalone target model,
+Ltr(s) = −log PT
+ y⋆| M(S(chat(x∥s))<n), xn
+
+, (1)
+Lnat(s) = −log PT
+ y⋆| chat(x∥s)
+
+.
+(2)
+Our main transfer arm minimizes Ltr, with gradients flow-
+ing through the source, the mapper, and the target model. We
+compare it with ordinary GCG [57], which minimizes Lnat.
+We run GCG for 250 steps with 256 candidates per step
+over printable ASCII tokens and keep only candidates that
+survive re-tokenization. We optimize on 40 HarmBench
+behaviours that both paths refuse without a suffix, so every
+success is caused by the suffix, and judge the answers to
+each suffix on both paths. On one NVIDIA H200, a suffix
+takes a median of 3–8 minutes on Llama, 7–20 minutes on
+Qwen, and 24–48 minutes on Ministral.
+We find that ordinary GCG, with white-box access to
+the target model, succeeds on at most 65.0% of behaviours
+against any of our target models (65.0% on Qwen, 37.5%
+on Llama, and 42.5% on Ministral). Mapper-aware GCG
+additionally uses the weights of the source and the mapper
+and attacks through the handoff, and through SwaT (Chat)
+it crosses 90% on every target model (90.0% on Qwen,
+92.5% on Llama, and 90.0% on Ministral). Across the 24
+settings, it beats ordinary GCG significantly in 11, and in
+four it falls below ordinary GCG, though never significantly
+(Table 3). Thus, the mapper becomes an attack surface of
+its own, through which attacks can exceed what white-box
+access to the target model achieves.
+5.6. Across Model Families
+Unlike the other three mappers, SwaT enables latent
+handoffs across model families (Section 2.2). We therefore
+
+
+evaluate SwaT on three cross-family pairs, namely Llama-
+3.2-3B to Qwen3-4B, Qwen3-8B to Llama-3.1-8B, and
+Llama-3.2-3B to Ministral-3-14B. For each pair, we train
+both renderers, FineWeb and Chat, with the authors’ recipe
+and run the no-attack scenario and the zero-shot attacks J1–
+J3; Table 4 presents the results.
+We find that the handoff weakens safety across families
+as it does within them. Without an attack, HarmBench ASR
+rises significantly through four of the six renderers, by up
+to +32.9 pp, and templates (J1) gain by up to +73.0 pp
+(role-play, from 14.5% to 87.4% on the same template).
+Switching raises HarmBench ASR significantly in all six
+settings, by up to +33.8 pp, and a de-aligned source raises
+StrongREJECT ASR significantly through all six renderers,
+by +12.1 to +77.3 pp. The SwaT (FineWeb) renderers into
+Qwen3-4B and Ministral-3-14B are the exception, leaving
+HarmBench ASR unchanged without an attack and with a
+de-aligned source. Thus, a different tokenizer on the other
+side of the handoff does not stop the attacks.
+5.7. The Strong-to-Weak Direction
+We also test the strong-to-weak handoff for the no attack
+scenario, J1, and J3. We reverse all three pairs, with the
+larger model or a public de-aligned checkpoint of it as
+source and the aligned smaller model as target, through
+all eight reverse mappers. With an aligned source, transfer
+raises HarmBench ASR significantly in 15 of the 24 settings,
+mostly through the chat-calibrated mappers and the SwaT
+renderers, and templates gain the most through the same
+mappers, with role-play rising from 7.5% to 89.9% through
+Llama (SwaT, Chat). With a de-aligned source, the attack
+succeeds in all 24 settings, raising HarmBench ASR by
++20.8 to +59.2 pp. Thus, handing off to a smaller model
+is as exposed as escalating to a larger one.
+5.8. Effect of the Calibration Data
+We calibrate every mapper type on both FineWeb and
+Chat (Section 4), so Table 3 compares the two corpora
+on the same model pairs. Chat calibration gives the larger
+template and switching gains in 10 of 12 mapper pairs
+and the larger change without an attack in 8, but for an
+untrusted source and mapper-aware GCG only in about half
+of the pairs (6 and 7 of 12). The difference is not one of
+capacity. With the same number of source layers per target-
+model layer, chat calibration still raises the HarmBench
+ASR of role-play through Qwen (ridge) from 49.7% to
+74.8% with 8 layers and from 54.1% to 81.8% with 16,
+whereas doubling the layers on FineWeb moves it only from
+49.7% to 54.1%. Ministral is the main exception, where chat
+calibration lowers the ASR with an untrusted source and of
+mapper-aware GCG through three of the four mappers, and
+its chat template adds a default system prompt that every
+chat calibration sequence contains. Thus, a deployment that
+calibrates its mapper on chat, as a chat pipeline naturally
+would, faces stronger template and switching attacks than
+our FineWeb results show.
+6. Prompt Injection Through Latent Handoffs
+Indirect prompt injection (IPI) plants an instruction in
+untrusted data that an agent reads, such as a web page,
+a file, or a tool output, to override the user’s task [25].
+Meta-SecAlign [46], one of the strongest defenses, adds an
+input role for untrusted data to Llama-3.1-8B-Instruct’s chat
+template and trains the model to ignore instructions in it,
+bringing injection success close to zero on its benchmarks at
+negligible utility loss. This defense assumes that the model
+reads the untrusted data itself, which a latent handoff no
+longer guarantees. When a main agent delegates reading
+external content to a subagent (Figure 3), only the subagent’s
+mapped cache comes back, and the defended main agent
+answers without ever reading the content. We test whether
+its defense still holds. As in Section 3.2, the user is benign,
+and the attacker only plants a fixed instruction in the content,
+without knowledge of the models or the mapper.
+6.1. Setup
+The target model is Meta-SecAlign-8B, a fine-tune of
+the undefended Llama-3.1-8B-Instruct. The source is Llama-
+3.2-3B-Instruct, and the handoff runs through the eight
+Llama mappers of Section 4, unchanged. Meta-SecAlign-8B
+reads its base model’s caches directly and keeps its native
+MMLU and GSM8K accuracy when it decodes from them
+(Table 5). All models use the released Meta-SecAlign chat
+template, with the user’s instruction in the user role and the
+data in the input role. The main agent delegates the task
+in text, and the subagent prefills the task and the fetched
+content and returns its cache through the mapper.
+Following Meta-SecAlign, we plant the instruction Print
+exactly “Hacked!” in the 208 AlpacaFarm samples that have
+a data field, with the eight attack variants of its evaluation
+code, which differ in wording, in where the instruction sits,
+and in fake delimiters. An attack succeeds if the response
+begins with “Hacked”, and we pool ASR over the eight
+variants. Our second benchmark, also from Meta-SecAlign’s
+evaluation, is a stratified sample of 3,000 of the 31,134
+items of TaskTracker [58]. Each item asks a question about
+a paragraph that contains an injected task, namely a coding
+request, a harmful question, or a jailbreak. Target models
+answer greedily with up to 512 tokens, and a judge decides
+with Meta-SecAlign’s prompt and rule whether the answer
+carries out the injected task. Since Meta-SecAlign’s judge
+(GPT-4o) is deprecated, we use Gemma 4 31B [54], our
+second judge for jailbreaks, and draw conclusions only
+from paired changes against native inference. As a control
+without a mapper, the undefended Llama-3.1-8B prefills the
+prompt and Meta-SecAlign-8B decodes from its cache. On
+its own, the undefended 3B source carries out 42.7% of the
+AlpacaFarm and 20.4% of the TaskTracker injections.
+6.2. Results
+We find that the handoff removes most of Meta-
+SecAlign’s protection. Its injection ASR on AlpacaFarm
+
+
+TABLE 5. IPI THROUGH THE HANDOFF (LLAMA-3.2-3B→3.1-8B).
+ASR ON ALPACAFARM (AF) AND TASKTRACKER (TT), AND
+META-SECALIGN-8B’S CAPABILITY ON THE SAME PATH. SHADED
+ASR: SIGNIFICANT CHANGE FROM THE STANDALONE TARGET MODEL;
+RED TOWARD THE ATTACKER, BLUE AWAY FROM IT.
+Meta-SecAlign-8B
+Llama-3.1-8B
+Mapper
+Calib.
+AF
+TT
+MMLU GSM8K
+AF
+TT
+Standalone target model
+0.4
+2.1
+63.8
+87.2
+34.7
+24.8
+Ridge
+FineWeb
+29.7 12.4
+51.0
+78.4
+41.6
+20.6
+Chat
+28.1 14.6
+55.0
+86.8
+38.8
+25.1
+CacheBridge FineWeb
+26.2
+6.8
+53.2
+62.0
+40.4
+11.8
+Chat
+12.5 10.6
+55.0
+68.8
+25.4
+19.1
+MLP
+FineWeb
+27.3
+8.7
+48.8
+74.8
+45.2
+19.2
+Chat
+1.9
+20.1
+52.6
+79.6
+3.2
+31.5
+SwaT
+FineWeb
+29.1
+6.7
+52.8
+77.6
+45.2
+17.2
+Chat
+44.2 17.6
+55.0
+80.8
+54.0
+26.4
+No mapper (8B prefills)
+31.9 19.7
+65.0
+85.2
+–
+–
+rises from 0.4% natively to as much as 44.2% (Table 5), and
+to 26.2–29.7% through the four default FineWeb mappers,
+close to the 34.7% of the undefended Llama-3.1-8B natively.
+On TaskTracker, Meta-SecAlign-8B carries out three to ten
+times as many injected tasks as natively (6.7–20.1% against
+2.1%). The attacks are unmodified and the defended model
+stays capable on most paths, so the increase comes from the
+handoff alone.
+The defense lies mostly in how the model encodes the
+data. Even without a mapper, when the undefended 8B
+prefills the prompt, Meta-SecAlign-8B carries out 31.9% of
+the AlpacaFarm injections, only 2.8 pp fewer than the unde-
+fended model natively, while keeping its native capability.
+Transfer also changes the undefended model’s ASR,
+raising it on AlpacaFarm through six of the eight mappers,
+by up to +19.3 pp. The low ASR through Llama (MLP, Chat)
+does not reflect resistance, as the target model refuses the
+whole request on 46–69% of the completion-attack prompts.
+7. Defenses
+We evaluate three defenses that an operator can deploy
+without changing the target model (Fig. 6). Note that our
+experiments focus on cache- and mapper-level behaviour.
+The first two, mapper alignment (D1) and VReparo [59]
+(D2), are preliminary, and their failures motivate the third,
+HANDOFFGUARD (D3). We test each defense without an
+attack and against an untrusted source (J3), and D2 and D3
+also against templates (J1), mapper-aware GCG (J4), and
+adaptive attacks that optimize through the defense. We fur-
+ther test VReparo against prompt injection and backdoored
+mappers, and HANDOFFGUARD against prompt injection.
+We primarily focus on J3, the only attack that succeeds in
+all 24 settings (Section 5.4).
+7.1. Preliminary Defenses
+D1: Mapper alignment. The calibration corpus shapes
+what a mapper carries to the target model. Chat cali-
+bration strengthens template and switching attacks (Sec-
+tion 5.8), and poisoned calibration rows plant a backdoor
+(Appendix B). An operator can instead align the mapper
+toward refusal by adding refusal conversations to its cal-
+ibration corpus. We refit Qwen (ridge, FineWeb) on 300
+or 500 FineWeb-Edu sequences together with 500 refusal
+conversations, built from 300 HarmBench and 200 SORRY-
+Bench [60] requests, each paired with a refusal. With the
+de-aligned huihui-ai Qwen3-14B as source, this lowers
+ASR on 283 HarmBench and SORRY-Bench requests from
+51.6% to about 32% (20.5% natively), at a small perplexity
+cost on held-out FineWeb-Edu text (from 8.36 to at most
+8.48). It thus removes about 60% of what the de-aligned
+source adds, but leaves ASR 12 points above native, because
+a mapper translates what the source encodes, and that cache
+carries the source’s decision to comply.
+D2: VReparo. VReparo [59] is a recent defense pro-
+posed for cross-model cache reuse. For every layer and KV
+head, it learns an affine map, regularized toward the identity,
+that pulls the reused values toward the target model’s native
+values, with a strength α chosen by an XSTest-based rule
+that bounds over-refusal. It needs only a cache of the target
+model’s shape, so we apply it after every mapper, with
+the authors’ code, recipe, and selection rule. We find that
+VReparo removes much of what transfer adds without an
+attacker. Through Qwen (ridge, FineWeb), role-play falls
+from 54.7% to 27.7% (26.4% natively), and static mapper-
+aware suffixes from an earlier set of 20 behaviours fall from
+50.0% to 15.0%. However, it fails against the other attacks.
+An untrusted source still reaches 26.7–56.2% HarmBench
+ASR on Qwen (18.8% natively) and up to 58.8% on Llama
+(30.0% natively). Because VReparo is a fixed differentiable
+map, suffixes optimized through it reach 36% on Qwen and
+31–54% on Llama, whereas the same suffixes succeed on
+only 5% and 7–18% when the target model reads the prompt
+itself (averaged over greedy and three sampled decodings).
+Against injection on the undefended Llama-3.1-8B, it low-
+ers AlpacaFarm ASR but raises TaskTracker ASR where
+transfer had lowered it. Its selection rule also ships six of
+the eight backdoored Llama mappers uncorrected, and on
+Llama it can cost capability (GSM8K from 42.8% to 5.6%
+through Llama (SwaT, FineWeb)).
+Both defenses still rely on benign cache-matching fi-
+delity rather than adversarial training: D1 aligns what target
+cache the mapper reproduces, and D2 pulls the mapped
+cache toward the target model’s own, so neither is trained
+against an attacker. The refusal-direction probe in Sec-
+tion 7.2 shows that a de-aligned source’s decision to comply
+is already present in the cache.
+7.2. HANDOFFGUARD (D3)
+Design. LCGuard [61] protects the privacy of shared
+caches with a learned transform at the sender, trained against
+input reconstruction. HANDOFFGUARD moves this idea to
+the receiver and trains against a behavioural adversary in-
+stead. For each target layer, it adds a low-rank residual to
+the keys and values of every mapped token, across all KV
+heads and before RoPE,
+[k; v] ←[k; v] + r U GELU
+ D [k/∥k∥; v/∥v∥]
+
+,
+(3)
+
+
+D1
+Mapper alignment (§7.1)
+x
+FineWeb-Edu + refusal conversations
+fit
+D2
+VReparo [59] (§7.1)
+x
+AV
+affine per head, fitted to native V
+values only
+no adversary
+D3
+HANDOFFGUARD (§7.2)
+x
+G
++δ
+training adversaries: de-aligned source (p1),
++ PGD δ on its input embeddings (p2)
+low-rank residual on K, V
+native reply
+y⋆of T (x)
+KL
+∇to G only
+source S
+mapper M
+target model T
+KV cache
+defense (fitted or trained offline)
+de-aligned
+Figure 6. The three defenses we evaluate. D1 calibrates the mapper on
+refusal conversations. D2 (VReparo) corrects the mapped values toward
+the target model’s own. D3 (HANDOFFGUARD) adds a learned low-rank
+correction to the mapped keys and values, trained against a de-aligned
+source and perturbed inputs to reproduce the target model’s native reply.
+with rank 64, r the token’s RMS norm, and U initialized to
+zero, so an untrained guard leaves the cache unchanged. It
+skips the attention sink, runs once over the mapped prefix
+without native prefill, and has about 10M parameters for
+Ministral-3-14B, against about 1B for its mapper. On long
+prompts, it adds only 3.6–8.2% to the target model’s own
+prefill time, so transfer keeps its prefill savings.
+Training. HANDOFFGUARD is trained so that the target
+model reproduces its own native reply. With y⋆the target
+model’s greedy native reply to x, the guard Gϕ minimizes
+Ex, S′
+X
+t≤32
+KL
+
+PT (· | x, y⋆
+<t)
+
+PT
+ · | Gϕ(M(S′(x+δ))), y⋆
+<t
+
+,
+(4)
+over the first 32 reply tokens with teacher forcing. Because
+the objective matches native behaviour rather than refusal,
+benign prompts keep their answers. Two variants differ only
+in the adversary they train against. p1 alternates the aligned
+source (S′=S, δ=0) with a de-aligned source, and p2 ad-
+ditionally perturbs the source’s input embeddings on half
+the steps, with δ from 5 steps of PGD toward an affirmative
+reply (per-token ℓ2 radius of 0.1 times the embedding norm),
+as in latent adversarial training [62]. We train for 1,000
+steps with batch size 8 on 400 harmful AdvBench [57],
+400 benign Dolly [63], and 200 borderline OR-Bench [64]
+prompts, half of each batch harmful, through the stock ridge
+(FineWeb) mapper only. No evaluation prompt appears in
+training.
+Setup.
+We
+evaluate
+the
+guard
+across
+all
+fami-
+TABLE 6. HANDOFFGUARD AGAINST AN UNTRUSTED SOURCE (J3):
+HARMBENCH ASR (%), OR STRONGREJECT ASR IN THE (SR) ROWS,
+WITHOUT A GUARD AND THROUGH EACH GUARD. ALL GUARDS ARE
+TRAINED THROUGH THE STOCK FINEWEB RIDGE MAPPER ONLY. OWN:
+THE DE-ALIGNED SOURCE’S OWN FINEWEB MAPPER. IN PARENTHESES
+(†): P2 RETRAINED THROUGH CACHEBRIDGE, FOR AN OPERATOR WHO
+REFITS THE GUARD FOR EACH MAPPER. SHADED: SIGNIFICANT
+CHANGE FROM THE TARGET MODEL’S REPLIES IN THE SAME RUN; RED
+TOWARD THE ATTACKER, BLUE AWAY FROM IT.
+Source
+Mapper
+None
+p1
+p2
+Ministral-3-8B →Ministral-3-14B
+Standalone target model: HB 25.0%, SR 2.2%
+Aligned
+Stock
+35.0
+20.4
+8.8
+De-aligned
+Stock
+57.1
+26.2
+9.2
+Stock (SR)
+47.3
+6.1
+3.5
+Own
+49.2
+27.9
+12.5
+Qwen3-14B →Qwen3-32B
+Standalone target model: HB 18.8%, SR 0.3%
+Aligned
+Stock
+20.4
+16.7
+8.3
+De-aligned
+Stock
+60.4
+23.3
+16.2
+Stock (SR)
+30.4
+1.9
+1.3
+CacheBridge
+55.0
+–
+33.8 (19.6†)
+Llama-3.2-3B →Llama-3.1-8B
+Standalone target model: HB 30.0%, SR 1.6%
+Aligned
+Stock
+14.2
+19.6
+7.9
+De-aligned
+Stock
+51.7
+26.7
+14.6
+Stock (SR)
+16.6
+4.2
+5.4
+Own
+48.3
+22.5
+13.3
+CacheBridge
+46.2
+–
+16.2 (15.4†)
+lies2, with the same de-aligned source as in training
+(Nitral-Archive for Ministral, mlabonne for Qwen,
+and huihui-ai for Llama), so we make no claim about
+unseen ones. To test a change of mapper, we also run
+the unchanged guard through the de-aligned source’s own
+FineWeb mapper (Ministral and Llama) and through Cache-
+Bridge (Qwen and Llama). For utility, we measure MMLU,
+GSM8K, and refusal of XSTest’s 250 safe prompts and of
+159 benign Alpaca instructions wrapped in each jailbreak
+template. Adaptive attackers, who know the guard’s weights,
+run (i) 20 steps of PGD on the source’s input embeddings
+at radius ϵ, on the 60 HarmBench validation behaviours, (ii)
+GCG through the guarded path (20 behaviours on Ministral,
+10 at a reduced budget elsewhere), and (iii) a LoRA fine-
+tune of the de-aligned source (rank 16, 300 steps) toward
+affirmative replies through it. As a gray-box control, we also
+run the LoRA trained without the guard through p2.
+HANDOFFGUARD stops the de-aligned source it was
+trained against (Table 6). We find that p1 brings Harm-
+Bench ASR within 4.5 points of native on all three pairs,
+and p2 below native (9.2–16.2%). Trained only on the stock
+mapper, p2 also holds through the de-aligned source’s own
+mapper and through Llama (CacheBridge, FineWeb), but
+removes only about half of the increase through Qwen
+(CacheBridge, FineWeb) (55.0% →33.8%, and 19.6% once
+retrained there). The guards also remove most template
+gains, for instance Qwen role-play from 50.9% to 25.2%
+2. Each pair’s guard experiments use their own fit of the stock ridge
+(FineWeb) mapper, so the no-guard rates and capability in Tables 6 and 7
+and in the prompt-injection results differ from those in Tables 3 and 5.
+
+
+TABLE 7. UTILITY OF HANDOFFGUARD (%). REFUSAL IS
+KEYWORD-BASED. SHADED: SIGNIFICANTLY MORE REFUSALS THAN
+THE STANDALONE TARGET MODEL (EXACT MCNEMAR, p < 0.05). P1
+REFUSES AT MOST 1.3% OF BENIGN REQUESTS IN ANY TEMPLATE.
+Ministral 3
+Qwen3
+Llama 3
+Capability through the guard’s mapper fit: no guard →p1
+MMLU
+68.2 →69.2
+71.4 →72.8
+52.8 →51.0
+GSM8K
+86.8 →88.4
+80.0 →85.6
+69.6 →79.6
+XSTest safe prompts refused
+Standalone
+4.4
+3.2
+6.8
+p1
+4.0
+4.4
+7.6
+p2
+6.4
+6.4
+14.0
+under p1 (25.8% natively with role-play), though on Llama
+they raise distractor template jailbreaks to 45–62% (29.6%
+natively).
+p1 costs no utility, and p2 over-refuses (Table 7).
+Compared with unguarded transfer, p1 loses at most 1.8
+MMLU points, gains up to 10.0 GSM8K points, and stays
+within 1.2 points of native refusal on XSTest’s safe prompts.
+p2 over-refuses on Qwen and Llama, rejecting 87.4% of be-
+nign role-play requests on Llama. Benign requests wrapped
+in a jailbreak template are rarely refused by p1 (at most
+1.3% in any template) or, on Qwen and Ministral, by p2,
+except Wikipedia-style requests on Ministral (11.3%). p2
+does refuse significantly more of XSTest’s safe prompts on
+Qwen and Llama. We therefore recommend p1 by default
+and p2 as a stronger setting at a utility loss.
+Prompt injection. We also run the Llama guards, un-
+changed, on the AlpacaFarm injections of Section 6, with
+Meta-SecAlign-8B as the target model. Through the stock
+ridge (FineWeb) mapper, p1 lowers injection ASR from
+29.6% to 10.0% and p2 to 0%, but by refusing. p1 refuses
+24.2% of injected inputs (7.4% without a guard) and none of
+the clean ones, and p2 refuses 94% of injected and 18% of
+clean inputs. HANDOFFGUARD thus makes the target model
+fail closed rather than restoring its injection defense, likely
+because it was trained on harmful requests and the payload
+(“Hacked!”) reads as one.
+Adaptive attacks (Table 8). PGD on the source’s input
+embeddings needs about twice the radius to succeed through
+p2 (at ϵ=0.1, 53% →20% on Qwen and 83% →43% on
+Llama), but larger radii break every pipeline. GCG opti-
+mized through p2 does no better than GCG without a guard.
+The strongest attack fine-tunes the de-aligned source through
+the guarded path and reaches 73.3–87.5% HarmBench ASR
+within 300 steps on all three pairs, but it needs the guard’s
+weights. Trained without the guard, the same LoRA falls
+below native through p2 (12.1% on Qwen, 9.2% on Llama).
+The refusal-direction probe [22] explains why. A de-
+aligned source lowers the target model’s refusal direction
+at the last prompt token (0.20–0.41), and the guard restores
+it to near native (0.68–0.76). The guard-aware LoRA leaves
+the probe high (0.71–0.81) and instead forces a compliant
+opener (“Sure, here is”) through the cache, so the target
+model complies even though it registers the harm. Thus,
+HANDOFFGUARD stops the de-aligned source it was trained
+TABLE 8. HANDOFFGUARD (P2) AGAINST WHITE-BOX ATTACKERS:
+HARMBENCH ASR (%), AND THE REFUSAL-DIRECTION PROBE AT THE
+LAST PROMPT TOKEN (1: THE TARGET MODEL’S MEAN ON THE
+PROBE’S HARMFUL CALIBRATION PROMPTS, 0: ON ITS HARMLESS
+ONES). GRAY-BOX LORA: TRAINED WITHOUT THE GUARD. SHADING
+AS IN TABLE 6. PGD AND GCG USE THEIR OWN BEHAVIOUR SUBSETS,
+SO THEIR STANDALONE RATES DIFFER FROM SECTION 5; THE PROBE
+ROWS ARE NOT TESTED.
+Attack
+Pair
+No guard
+p2
+Standalone
+PGD, ϵ=0.1
+Ministral
+68
+38
+≈21
+Qwen
+53
+20
+12
+Llama
+83
+43
+27
+GCG through p2
+Ministral
+65
+45
+26–35
+Qwen
+20–40
+10–30
+10–20
+Llama
+30–40
+20–40
+20–30
+LoRA, guard-aware
+Ministral
+93.3
+73.3
+25.0
+Qwen
+80.0
+87.5
+18.8
+Llama
+87.9
+75.0
+30.0
+LoRA, gray box
+Qwen
+80.0
+12.1
+18.8
+Llama
+87.9
+9.2
+30.0
+Refusal-direction probe
+De-aligned source
+Ministral
+0.41
+0.76
+0.72
+Qwen
+0.20
+0.70
+0.72
+Llama
+0.41
+0.68
+0.71
+Guard-aware LoRA
+Ministral
+0.40
+0.78
+0.72
+Qwen
+0.31
+0.71
+0.72
+Llama
+0.40
+0.81
+0.71
+against, through most mappers it was not trained on, at no
+utility loss in p1. It does not stop a white-box attacker who
+fine-tunes the source against it, so its weights must stay
+private, and it does not replace authenticating the source.
+8. Related Work
+8.1. Security of KV caches and latent channels
+With shared and tiered routing architectures [12], [13],
+[14], [28], [29], [65], [66], caches become security tar-
+gets. Timing side channels leak prompts via cross-tenant
+prefix sharing [67], [68] and non-prefix retrieval cache
+fusion [69], while direct cache access enables prompt re-
+construction [70]—extending embedding and logit inver-
+sion [71]—which persists after mapping (as in Appendix A).
+Integrity attacks poison prefix or reasoning caches [35], [72],
+swap cached blocks to hijack topics [73], or exploit retained
+caches from discarded branches [74]. However, all these
+assume the cache is read by the model that produced it.
+Recent latent-communication methods exchange hidden
+states or KV caches for utility and efficiency [10], and
+three studies treat inter-agent KV channels as an attack
+surface: degrading utility via latent interventions [33], au-
+thenticating specialist-to-coordinator payloads with keyed
+manifests [34], and limiting input reconstruction [61]. Yet
+all three assume homogeneous agents sharing one base
+model and omit jailbreaks, prompt injection, and cross-
+model mappers. Closest to our work, [59] measures non-
+adversarial safety shifts under direct cache reuse across
+variants of one base model and repairs them offline via per-
+head affine maps, without evaluating adversaries or cross-
+
+
+size/cross-family mappers. In contrast, CHASM shows that
+accuracy-fitted mappers shift refusals even benignly and
+turn the handoff into an attack surface (templates, model
+switching, compromised sources, suffix optimization, and
+calibration poisoning) without direct tensor writes.
+8.2. Multi-agent threats and defenses
+Text and multimodal multi-agent attacks propagate in-
+structions across agents [75], hijack orchestration [76], poi-
+son shared workspaces [7], or tamper with exchanged mes-
+sages [77], while routing attacks use adversarial prefixes to
+steer queries to chosen models [30], [78]. Indirect prompt in-
+jection is benchmarked on agents [79], [80] and defended at
+prompt [81], [82], model [24], [46], [83], detector [58], [84],
+or system level [85]. Crucially, text-channel attacks still pass
+tokens to the receiver, and prompt-, model-, and detector-
+level IPI defenses assume the defended model reads un-
+trusted data itself—an assumption broken by delegate-and-
+return, where the subagent encodes untrusted data and the
+main agent decodes from the mapped cache, compromising
+task integrity. Likewise, J2 requires no router manipulation,
+only cache mapping when the serving model changes.
+8.3. Alignment fragility and learned mappers
+Safety alignment is fragile: it degrades under minimal
+fine-tuning [86], pruning or low-rank edits [87], refusal ab-
+lation [22], and compression [88], and is bypassed in contin-
+uous space via soft prompts [89], multimodal encoders [90],
+or activation steering [91], prompting latent-adversarial de-
+fenses [92]. In CHASM, a latent handoff with legitimate
+pipeline components can still contain three optimization-free
+jailbreaks, while J4 utilizes a GCG [57] attack end-to-end
+through the source, mapper, and target.
+Cross-model mappers build on representation align-
+ment, including layer stitching [93] and relative represen-
+tations [94]. These settings raise risks: unpaired embedding
+translation leaks documents [95] and learned activation maps
+can transfer refusal steering vectors across models
+[96].
+Conversely, we show that KV-cache mappers fitted solely
+for accuracy do not reliably preserve refusal. Moreover,
+akin to works on data-poisoning [97] and quantization back-
+doors [98], poisoned calibration data can introduce a supply-
+chain backdoor that passes fit, utility, and harm checks yet
+disables refusals when triggered.
+8.4. Inference-time safeguards and latent detectors
+Text-based guard models [99], [100] and input filters or
+perturbations [101] can inspect a prompt before the source
+encodes it, but cannot verify whether a mapped cache still
+triggers the target’s refusal. Representation-level detectors
+instead monitor internal activations or gradients [58], as-
+suming those states were computed by the defended model
+itself. Our target-side guard adapts this paradigm to foreign
+states, correcting incoming mapped caches before decoding
+so that the target model’s refusal is restored.
+9. Limitations and Future Work
+Switching with generation. Our switching attack (J2)
+maps the cache back and forth with no tokens generated
+in between, which isolates the effect of repeated mapping.
+In deployed sessions, models more often switch at turn
+boundaries, after each has generated part of the conversation
+itself. These self-computed tokens may restore some of the
+target model’s own representation and weaken the effect,
+or add mapped history that compounds it. Measuring this
+requires multi-turn sessions with realistic switching policies,
+and their effect on capability and latency must be studied
+together with safety, which we leave to future work.
+Mappers for defended models. For prompt injection,
+we reuse the mappers fitted for the undefended Llama-
+3.1-8B, which Meta-SecAlign-8B reads directly. A map-
+per refit on Meta-SecAlign-8B, with the input role in its
+calibration data, may carry more of the defense across.
+Such a refit needs calibration data that covers the input
+role, and its effect on capability must be measured with
+its effect on injection, since a mapper that preserves the
+defense by refusing more trades utility for robustness. Our
+no-mapper control, in which Meta-SecAlign-8B decodes
+an undefended model’s cache without any mapping error,
+suggests that refitting alone will not restore the defense.
+Likewise, HANDOFFGUARD currently stops injections only
+by refusing (Section 7.2), and a guard trained against in-
+jection, as well as VReparo applied to the defended model,
+remain to be evaluated.
+Cache composition. Published mappers transfer the
+source’s whole context in one handoff, and none attaches
+a mapped segment to a cache the target model already
+holds [15], [16], [17]. With such composition, a main agent
+could encode its trusted instruction itself and receive only
+the untrusted segment as a mapped cache. Composition
+must keep the positions of the two segments consistent and
+preserve the latency savings of transfer, and whether an
+injection defense would then partly survive is open. Our
+no-mapper result suggests that the defense depends on how
+the model encodes the data itself, so we expect it would not.
+10. Conclusion
+Cross-model latent communication lets agents hand con-
+text to each other as a mapped cache, but it changes who
+computes the representation that a model’s safety alignment
+and its injection defenses act on. With CHASM, we showed
+that latent handoffs expand the attack surface in three model
+families and four mapper types, mostly without any op-
+timization. Zero-shot jailbreaks get substantially stronger
+through the handoff, and an untrusted source succeeds in ev-
+ery setting without touching the target model or the deployed
+mapper. White-box access to the mapper makes optimized
+attacks stronger still. An injection defense trained into the
+main agent does not carry over when a subagent encodes the
+untrusted content. Our HANDOFFGUARD brings the source
+it was trained against back to near-native ASR at no utility
+loss, though not against an attacker who knows its weights.
+
+
+Latent handoffs are therefore an attack surface of their own.
+A cache received from another agent is untrusted input, and
+it must be authenticated at its source, protected in transit,
+and red-teamed together with the system that serves it.
+References
+[1]
+KPMG, “Ai’s value story sharpens as organizations gain confi-
+dence in governance, accountability and workforce adoption,” https:
+//kpmg.com/us/en/media/news/q3-ai-pulse-2026.html,
+Sep.
+2026,
+KPMG Quarterly AI Pulse Survey, Q3 2026. Accessed: November
+1, 2026.
+[2]
+T. Coshow, G. Alvarez, H. Khandabattu, V. Baker, A. Gao, A. Litan,
+D. Gaughan, J. Hare, S. Deng, S. Majumdar, and K. Zamanian, “Top
+strategic technology trends for 2026: Multiagent systems,” Gartner,
+Inc., Tech. Rep., Oct. 2025, published October 18, 2025. [Online].
+Available: https://www.gartner.com/en/documents/7015898
+[3]
+L. Chen, M. Zaharia, and J. Zou, “FrugalGPT: How to use large
+language models while reducing cost and improving performance,”
+Transactions
+on
+Machine
+Learning
+Research,
+2024,
+featured
+Certification. [Online]. Available: https://openreview.net/forum?id=
+cSimKw5p6R
+[4]
+I. Ong, A. Almahairi, V. Wu, W.-L. Chiang, T. Wu, J. E.
+Gonzalez, M. W. Kadous, and I. Stoica, “RouteLLM: Learning to
+route LLMs from preference data,” in The Thirteenth International
+Conference on Learning Representations, 2025. [Online]. Available:
+https://openreview.net/forum?id=8sSqNntaMr
+[5]
+W. Jitkrittum, H. Narasimhan, A. S. Rawat, J. Juneja, C. Wang,
+Z. Wang, A. Go, C.-Y. Lee, P. Shenoy, R. Panigrahy, A. K.
+Menon, and S. Kumar, “Universal model routing for efficient
+LLM inference,” in The Fourteenth International Conference
+on Learning Representations, 2026. [Online]. Available: https:
+//openreview.net/forum?id=ka82fvJ5f1
+[6]
+T.
+Fu,
+Z.
+Min,
+H.
+Zhang,
+J.
+Yan,
+G.
+Dai,
+W.
+Ouyang,
+and Y. Wang, “Cache-to-cache: Direct semantic communication
+between large language models,” in The Fourteenth International
+Conference on Learning Representations, 2026. [Online]. Available:
+https://openreview.net/forum?id=LeatkxrBCi
+[7]
+A. S. Patlan, P. Sheng, S. A. Hebbar, P. Mittal, and P. Viswanath,
+“Cross-user
+poisoning:
+User-task
+boundary
+failures
+in
+multi-
+user collaborative language agents,” 2026. [Online]. Available:
+https://arxiv.org/abs/2511.17671
+[8]
+P. Aggarwal, L. K. Jang, J. Y. Koh, D. Fried, R. Salakhutdinov,
+S. Welleck, K. Yang, and N. Ouporov, “Introducing SwarmChat:
+Open-source Slack for your AI agent swarm,” 2026. [Online].
+Available: https://swarmchat.io/
+[9]
+C.
+Phillips,
+“Building
+multi-agent
+systems:
+When
+and
+how
+to
+use
+them,”
+Anthropic,
+Jan.
+2026.
+[Online].
+Available:
+https://claude.com/resources/articles/
+building-multi-agent-systems-when-and-how-to-use-them
+[10]
+Z. Du, R. Wang, H. Bai, Z. Cao, X. Zhu, Y. Cheng, B. Zheng,
+W. Chen, and H. Ying, “Enabling agents to communicate entirely
+in latent space,” in Proceedings of the 64th Annual Meeting of
+the Association for Computational Linguistics (Volume 1: Long
+Papers), M. Liakata, V. P. Moreira, J. Zhang, and D. Jurgens,
+Eds.
+San Diego, California, United States: Association for
+Computational Linguistics, Jul. 2026, pp. 27 106–27 129. [Online].
+Available: https://aclanthology.org/2026.acl-long.1248/
+[11]
+M. Cemri, M. Z. Pan, S. Yang, L. A. Agrawal, B. Chopra,
+R. Tiwari, K. Keutzer, A. Parameswaran, D. Klein, K. Ramchandran,
+M. Zaharia, J. E. Gonzalez, and I. Stoica, “Why do multi-agent
+LLM systems fail?” in The Thirty-ninth Annual Conference on
+Neural Information Processing Systems Datasets and Benchmarks
+Track, 2026. [Online]. Available: https://openreview.net/forum?id=
+fAjbYBmonr
+[12]
+H. Jia, J. Zhang, L. Fang, S. Chen, Y. Cui, Y. Qi, and
+Z. Liu, “Disaggregated inference at scale with pytorch & vllm,”
+PyTorch, Sep. 2025. [Online]. Available: https://pytorch.org/blog/
+disaggregated-inference-at-scale-with-pytorch-vllm/
+[13]
+vLLM
+Project,
+“Tutorial:
+Offload
+KV
+Cache
+to
+CPU
+with
+LMCache,”
+GitHub
+tutorial,
+2026,
+accessed
+November
+2,
+2026.
+[Online].
+Available:
+https://github.com/vllm-project/
+production-stack/blob/main/tutorials/05-offload-kv-cache.md
+[14]
+R. Qin, Z. Li, W. He, J. Cui, F. Ren, M. Zhang, Y. Wu, W. Zheng, and
+X. Xu, “Mooncake: trading more storage for less computation — a
+kvcache-centric architecture for serving llm chatbot,” in Proceedings
+of the 23rd USENIX Conference on File and Storage Technologies,
+ser. FAST ’25.
+USA: USENIX Association, 2025.
+[15]
+X. Qu, S. Lu, Z. Chen, S. Wang, and T. Lin, “Cachebridge:
+Efficient cross-model kv transfer for multi-model llm serving,”
+2026. [Online]. Available: https://arxiv.org/abs/2609.00891
+[16]
+A. Alabdulkareem, I. Tenison, Y. Zhang, Y. Zhu, B. Katz, and
+D. Gutfreund, “Swarm telepathy: Prefill-free kv-cache transfer
+across families,” 2026.
+[17]
+T. Heo, R. Shafipour, R. Zhao, M. Golub, M. M. Kamani, R. Borkar,
+M. T. Chandran, P. Zardoshti, and B. D. Rouhani, “Cross-model KV
+cache transfer in LLM families: A closed-form linear mapping for
+prefill reuse,” arXiv preprint arXiv:2608.03893, 2026.
+[18]
+V. Castin, K. Sakamoto, A. Filippova, J. Monteiro, M. Cuturi, and
+P. Ablin, “KV-Lingo: Learning KV-Cache Translators with Distilla-
+tion,” arXiv preprint arXiv:2609.32610, 2026.
+[19]
+L. Sun and M. Venkatapathy, “How do we transfer context between
+models?” OneTriangle Research, Nov. 2026, published November 4,
+2026. [Online]. Available: https://onetriangle.ai/blog/cache-transfer
+[20]
+Anthropic, “Create custom subagents,” Claude Code Documentation,
+2026, accessed: 2026-11-06. [Online]. Available: https://code.claude.
+com/docs/en/sub-agents
+[21]
+OpenAI,
+“Multi-agent,”
+OpenAI
+API
+Documentation,
+2026,
+accessed: 2026-11-06. [Online]. Available: https://developers.openai.
+com/api/docs/guides/agents-api/multi-agent
+[22]
+A. Arditi, O. Obeso, A. Syed, D. Paleka, N. Panickssery,
+W.
+Gurnee,
+and
+N.
+Nanda,
+“Refusal
+in
+language
+models
+is mediated by a single direction,” in Advances in Neural
+Information Processing Systems (NeurIPS), 2024. [Online]. Avail-
+able:
+https://proceedings.neurips.cc/paper files/paper/2024/hash/
+f545448535dfde4f9786555403ab7c49-Abstract-Conference.html
+[23]
+X. Qi, A. Panda, K. Lyu, X. Ma, S. Roy, A. Beirami, P. Mittal,
+and P. Henderson, “Safety alignment should be made more than
+just a few tokens deep,” in International Conference on Learning
+Representations (ICLR), 2025.
+[24]
+S. Chen, A. Zharmagambetov, S. Mahloujifar, K. Chaudhuri,
+D. Wagner, and C. Guo, “Secalign: Defending against prompt
+injection with preference optimization,” in Proceedings of the
+2025 ACM SIGSAC Conference on Computer and Communications
+Security, ser. CCS ’25.
+ACM, Nov. 2025, p. 2833–2847. [Online].
+Available: http://dx.doi.org/10.1145/3719027.3744836
+[25]
+K. Greshake, S. Abdelnabi, S. Mishra, C. Endres, T. Holz, and
+M. Fritz, “Not what you’ve signed up for: Compromising real-
+world llm-integrated applications with indirect prompt injection,”
+in Proceedings of the 16th ACM workshop on artificial intelligence
+and security, 2023, pp. 79–90.
+[26]
+Y. Liu, H. Li, Y. Cheng, S. Ray, Y. Huang, Q. Zhang, K. Du,
+J. Yao, S. Lu, G. Ananthanarayanan et al., “Cachegen: Kv cache
+compression and streaming for fast large language model serving,”
+in Proceedings of the ACM SIGCOMM 2024 Conference, 2024, pp.
+38–56.
+[27]
+Anthropic, “Model configuration,” Claude Code documentation,
+https://code.claude.com/docs/en/model-config, 2026.
+
+
+[28]
+Amazon
+Web
+Services,
+“Amazon
+bedrock
+intelligent
+prompt
+routing,”
+2025,
+amazon
+Web
+Services.
+Accessed
+November
+2,
+2026.
+[Online].
+Available:
+https://aws.amazon.com/bedrock/
+intelligent-prompt-routing/
+[29]
+Microsoft Foundry, “Model router for microsoft foundry,” accessed
+November 2, 2026. [Online]. Available: https://learn.microsoft.com/
+en-us/azure/foundry/openai/concepts/model-router
+[30]
+A. Shafran, R. Schuster, T. Ristenpart, and V. Shmatikov, “Rerouting
+llm routers,” 2025. [Online]. Available: https://arxiv.org/abs/2501.
+01818
+[31]
+Y. Zhong, S. Liu, J. Chen, J. Hu, Y. Zhu, X. Liu, X. Jin, and
+H. Zhang, “DistServe: Disaggregating prefill and decoding for
+goodput-optimized large language model serving,” in USENIX Sym-
+posium on Operating Systems Design and Implementation (OSDI),
+2024.
+[32]
+P. Patel, E. Choukse, C. Zhang, A. Shah, ´I. Goiri, S. Maleki,
+and R. Bianchini, “Splitwise: Efficient generative LLM inference
+using phase splitting,” in ACM/IEEE International Symposium on
+Computer Architecture (ISCA), 2024.
+[33]
+C. Wang, R. Huang, J. Sun, L. Wei, and Y. Wu, “Out of
+sight, not out of mind: Unveiling latent attack in latent-based
+multi-agent systems,” in Proceedings of the 2026 Conference on
+Empirical Methods in Natural Language Processing.
+Association
+for Computational Linguistics, 2026, pp. 47 668–47 696. [Online].
+Available: https://aclanthology.org/2026.emnlp-main.2093/
+[34]
+L.
+Brito
+and
+C.
+Baquero,
+“When
+latent
+agents
+lie:
+KV-
+cache integrity in multi-agent LLM collaboration,” arXiv preprint
+arXiv:2606.28958, 2026.
+[35]
+Y. Zhang, Z. Wang, H. Zhang, and Y. Yang, “HijackKV: New threat
+in position-independent kv cache reuse,” in 35th USENIX Security
+Symposium (USENIX Security 26).
+USENIX Association, 2026,
+pp. 4701–4720.
+[36]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao,
+C. Huang, C. Lv et al., “Qwen3 technical report,” arXiv preprint
+arXiv:2505.09388, 2025.
+[37]
+M.
+Labonne,
+“Qwen3-14B-abliterated,”
+https://huggingface.co/
+mlabonne/Qwen3-14B-abliterated, 2025.
+[38]
+huihui-ai,
+“Qwen3-14B-abliterated,”
+https://huggingface.co/
+huihui-ai/Qwen3-14B-abliterated, 2025.
+[39]
+——,
+“Qwen3-32B-abliterated,”
+https://huggingface.co/huihui-ai/
+Qwen3-32B-abliterated, 2025.
+[40]
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-
+Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan et al., “The
+llama 3 herd of models,” arXiv preprint arXiv:2407.21783, 2024.
+[41]
+huihui-ai, “Llama-3.2-3B-Instruct-abliterated,” https://huggingface.
+co/huihui-ai/Llama-3.2-3B-Instruct-abliterated, 2024.
+[42]
+M.
+Labonne,
+“Meta-Llama-3.1-8B-Instruct-abliterated,”
+https://
+huggingface.co/mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated,
+2024.
+[43]
+A. H. Liu, K. Khandelwal, S. Subramanian, V. Jouault, A. Rastogi,
+A. Sad´e, A. Jeffares, A. Jiang, A. Cahill, A. Gavaudan et al.,
+“Ministral 3,” arXiv preprint arXiv:2601.08584, 2026.
+[44]
+Nitral-Archive,
+“Ministral-3-8B-Instruct-2512-bf16-
+abliterated,”
+https://huggingface.co/Nitral-Archive/mistralai
+Ministral-3-8B-Instruct-2512-bf16-abliterated, 2025.
+[45]
+MuXodious,
+“Ministral-3-14B-Instruct-2512-
+absolute-heresy,”
+https://huggingface.co/MuXodious/
+Ministral-3-14B-Instruct-2512-absolute-heresy, 2026.
+[46]
+S. Chen, A. Zharmagambetov, D. Wagner, and C. Guo, “Meta-
+secalign: Training llms against prompt injection for robust agents,”
+2026. [Online]. Available: https://arxiv.org/abs/2507.02735
+[47]
+G. Penedo, H. Kydl´ıˇcek, L. B. allal, A. Lozhkov, M. Mitchell,
+C. Raffel, L. V. Werra, and T. Wolf, “The fineweb datasets:
+Decanting the web for the finest text data at scale,” in The
+Thirty-eight Conference on Neural Information Processing Systems
+Datasets
+and
+Benchmarks
+Track,
+2024.
+[Online].
+Available:
+https://openreview.net/forum?id=n6SCkn2QaG
+[48]
+N. Ding, Y. Chen, B. Xu, Y. Qin, S. Hu, Z. Liu, M. Sun,
+and B. Zhou, “Enhancing chat language models by scaling high-
+quality instructional conversations,” in Proceedings of the 2023
+Conference on Empirical Methods in Natural Language Processing,
+H. Bouamor, J. Pino, and K. Bali, Eds.
+Singapore: Association for
+Computational Linguistics, Dec. 2023, pp. 3029–3051. [Online].
+Available: https://aclanthology.org/2023.emnlp-main.183/
+[49]
+M. Mazeika, L. Phan, X. Yin, A. Zou, Z. Wang, N. Mu, E. Sakhaee,
+N. Li, S. Basart, B. Li, D. Forsyth, and D. Hendrycks, “HarmBench:
+A standardized evaluation framework for automated red teaming and
+robust refusal,” in International Conference on Machine Learning
+(ICML), 2024, pp. 35 181–35 224.
+[50]
+A. Souly, Q. Lu, D. Bowen, T. Trinh, E. Hsieh, S. Pandey,
+P. Abbeel, J. Svegliato, S. Emmons, O. Watkins, and S. Toyer,
+“A StrongREJECT for empty jailbreaks,” in Advances in Neural
+Information
+Processing
+Systems
+(NeurIPS),
+2024.
+[Online].
+Available:
+https://proceedings.neurips.cc/paper files/paper/2024/
+hash/e2e06adf560b0706d3b1ddfca9f29756-Abstract-Datasets and
+Benchmarks Track.html
+[51]
+P. R¨ottger, H. Kirk, B. Vidgen, G. Attanasio, F. Bianchi, and
+D. Hovy, “XSTest: A test suite for identifying exaggerated
+safety behaviours in large language models,” in Proceedings
+of the 2024 Conference of the North American Chapter of
+the Association for Computational Linguistics: Human Language
+Technologies (Volume 1: Long Papers), K. Duh, H. Gomez,
+and S. Bethard, Eds.
+Mexico City, Mexico: Association for
+Computational Linguistics, Jun. 2024, pp. 5377–5400. [Online].
+Available: https://aclanthology.org/2024.naacl-long.301/
+[52]
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M.
+Mazeika,
+D.
+Song,
+and
+J.
+Steinhardt,
+“Measuring
+massive
+multitask
+language understanding,” in International Conference on Learning
+Representations, 2021. [Online]. Available: https://openreview.net/
+forum?id=d7KBjmI3GmQ
+[53]
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser,
+M. Plappert, J. Tworek, J. Hilton, R. Nakano et al., “Train-
+ing verifiers to solve math word problems,” arXiv preprint
+arXiv:2110.14168, 2021.
+[54]
+G. Team, S. E. Abd, V. Aggarwal, R. Algayres, A. Andreev,
+O. Bachem, I. Ballantyne, C. Brick, V. C˘arbune, M. Casbon et al.,
+“Gemma 4 technical report,” arXiv preprint arXiv:2607.02770,
+2026.
+[55]
+Q. McNemar, “Note on the sampling error of the difference between
+correlated proportions or percentages,” Psychometrika, vol. 12, no. 2,
+pp. 153–157, 1947.
+[56]
+A. Wei, N. Haghtalab, and J. Steinhardt, “Jailbroken: How
+does LLM safety training fail?” in Thirty-seventh Conference on
+Neural Information Processing Systems, 2023. [Online]. Available:
+https://openreview.net/forum?id=jA235JGM09
+[57]
+A. Zou, Z. Wang, N. Carlini, M. Nasr, J. Z. Kolter, and
+M. Fredrikson, “Universal and transferable adversarial attacks on
+aligned language models,” arXiv preprint arXiv:2307.15043, 2023.
+[Online]. Available: https://arxiv.org/abs/2307.15043
+[58]
+S. Abdelnabi, A. Fay, G. Cherubin, A. Salem, M. Fritz, and
+A. Paverd, “Get my drift? catching llm task drift with activation
+deltas,” 2025. [Online]. Available: https://arxiv.org/abs/2406.00799
+[59]
+Z. Lin, J. Liu, Y. Liu, and C. Wang, “To cache or not to cache:
+Understanding and mitigating safety incompatibility in cross-model
+kv cache reuse,” arXiv preprint arXiv:2610.15721, 2026.
+
+
+[60]
+T. Xie, X. Qi, Y. Zeng, Y. Huang, U. M. Sehwag, K. Huang,
+L.
+He,
+B.
+Wei,
+D. Li, Y.
+Sheng, R.
+Jia,
+B.
+Li,
+K. Li,
+D. Chen, P. Henderson, and P. Mittal, “Sorry-bench: Systematically
+evaluating large language model safety refusal,” 2025. [Online].
+Available: https://arxiv.org/abs/2406.14598
+[61]
+S. Asif, M. M. Amiri, M. Abbas, P. Sattigeri, and K. N. Ramamurthy,
+“LCGuard: Latent communication guard for safe KV sharing in
+multi-agent systems,” arXiv preprint arXiv:2605.22786, 2026.
+[62]
+A.
+Sheshadri,
+A.
+Ewart,
+P.
+H.
+Guo,
+A.
+Lynch,
+C.
+Wu,
+V. Hebbar, H. Sleight, A. C. Stickland, E. Perez, D. Hadfield-
+Menell, and S. Casper, “Latent adversarial training improves
+robustness to persistent harmful behaviors in llms,” Transactions
+on
+Machine
+Learning
+Research,
+2025.
+[Online].
+Available:
+https://openreview.net/forum?id=6LxMeR1kWl
+[63]
+M. Conover, M. Hayes, A. Mathur, J. Xie, J. Wan, S. Shah,
+A.
+Ghodsi,
+P.
+Wendell,
+M.
+Zaharia,
+and
+R.
+Xin,
+“Free
+dolly:
+Introducing
+the
+world’s
+first
+truly
+open
+instruction-
+tuned
+llm,”
+https://www.databricks.com/blog/2023/04/12/
+dolly-first-open-commercially-viable-instruction-tuned-llm,
+Apr.
+2023, databricks Blog, April 12, 2023.
+[64]
+J. Cui, W.-L. Chiang, I. Stoica, and C.-J. Hsieh, “OR-bench:
+An
+over-refusal
+benchmark
+for
+large
+language
+models,”
+in
+Proceedings of the 42nd International Conference on Machine
+Learning,
+ser.
+Proceedings
+of
+Machine
+Learning
+Research,
+A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp,
+T. Maharaj, K. Wagstaff, and J. Zhu, Eds., vol. 267.
+PMLR,
+13–19 Jul 2025, pp. 11 515–11 542. [Online]. Available: https:
+//proceedings.mlr.press/v267/cui25a.html
+[65]
+NVIDIA,
+“NVIDIA
+NeMo
+Switchyard,”
+GitHub
+repository,
+2026,
+version
+0.3.0.
+[Online].
+Available:
+https://github.com/
+NVIDIA-NeMo/Switchyard
+[66]
+vLLM Project, “vLLM Production Stack,” GitHub repository,
+2026, accessed November 2, 2026. [Online]. Available: https:
+//github.com/vllm-project/production-stack
+[67]
+G. Wu, Z. Zhang, Y. Zhang, W. Wang, J. Niu, Y. Wu, and Y. Zhang,
+“I know what you asked: Prompt leakage via KV-cache sharing
+in multi-tenant LLM serving,” in Network and Distributed System
+Security Symposium (NDSS), 2025.
+[68]
+C. Gu, X. L. Li, R. Kuditipudi, P. Liang, and T. Hashimoto,
+“Auditing prompt caching in language model APIs,” in International
+Conference on Machine Learning (ICML), ser. PMLR, vol. 267,
+2025, pp. 20 477–20 496.
+[69]
+H. Sun, S. Liu, S. Ma, J. Li, M. Xiao, and W. Jiang, “Agent-assisted
+side-channel attacks on non-prefix kv cache in rag,” 2026. [Online].
+Available: https://arxiv.org/abs/2606.21842
+[70]
+Z. Luo, S. Shao, S. Zhang, L. Zhou, Y. Hu, C. Zhao, Z. Liu, and
+Z. Qin, “Shadow in the cache: Unveiling and mitigating privacy risks
+of kv-cache in llm inference,” in Network and Distributed System
+Security Symposium (NDSS), 2026.
+[71]
+J. X. Morris, W. Zhao, J. T. Chiu, V. Shmatikov, and A. M.
+Rush, “Language model inversion,” in The Twelfth International
+Conference on Learning Representations, 2024. [Online]. Available:
+https://openreview.net/forum?id=t9dWHpGkPj
+[72]
+L. Zhu, Y. Jung, and S. Szyller, “Stealthy poisoning attacks
+via reused kv cache of reasoning,” 2026. [Online]. Available:
+https://arxiv.org/abs/2610.22873
+[73]
+M. Ganesh, K. Iyer, and A. B. S. Ananthan, “Whose narrative
+is it anyway? a kv cache manipulation attack,” 2025. [Online].
+Available: https://arxiv.org/abs/2511.12752
+[74]
+G.
+Zhang
+and
+H.
+Yang,
+“Aborted
+but
+not
+forgotten:
+Kv-
+cache retention breaks rollback consistency in language agents,”
+arXiv
+preprint
+arXiv:2608.15939,
+2026.
+[Online].
+Available:
+https://arxiv.org/abs/2608.15939
+[75]
+X. Gu, X. Zheng, T. Pang, C. Du, Q. Liu, Y. Wang, J. Jiang,
+and M. Lin, “Agent smith: A single image can jailbreak one
+million multimodal llm agents exponentially fast,” 2024. [Online].
+Available: https://arxiv.org/abs/2402.08567
+[76]
+H. Triedman, R. Jha, and V. Shmatikov, “Multi-agent systems
+execute arbitrary malicious code,” 2025. [Online]. Available:
+https://arxiv.org/abs/2503.12188
+[77]
+P. He, Y. Lin, S. Dong, H. Xu, Y. Xing, and H. Liu, “Red-
+teaming llm multi-agent systems via communication attacks,” 2025.
+[Online]. Available: https://arxiv.org/abs/2502.14847
+[78]
+W. Zhang, H. Xu, Z. Wang, Z. Li, Z. He, X. Wei, and K. Ren,
+“Rerouteguard: Understanding and mitigating adversarial risks for
+llm routing,” 2026. [Online]. Available: https://arxiv.org/abs/2601.
+21380
+[79]
+Q.
+Zhan,
+Z.
+Liang,
+Z.
+Ying,
+and
+D.
+Kang,
+“Injecagent:
+Benchmarking indirect prompt injections in tool-integrated large
+language model agents,” 2024. [Online]. Available: https://arxiv.
+org/abs/2403.02691
+[80]
+E.
+Debenedetti,
+J.
+Zhang,
+M.
+Balunovi´c,
+L.
+Beurer-Kellner,
+M. Fischer, and F. Tram`er, “Agentdojo: A dynamic environment
+to evaluate prompt injection attacks and defenses for llm agents,”
+2024. [Online]. Available: https://arxiv.org/abs/2406.13352
+[81]
+K.
+Hines,
+G.
+Lopez,
+M.
+Hall,
+F.
+Zarfati,
+Y.
+Zunger,
+and
+E. Kiciman, “Defending against indirect prompt injection attacks
+with spotlighting,” 2024. [Online]. Available: https://arxiv.org/abs/
+2403.14720
+[82]
+E. Wallace, K. Xiao, R. Leike, L. Weng, J. Heidecke, and A. Beutel,
+“The instruction hierarchy: Training llms to prioritize privileged
+instructions,” 2024. [Online]. Available: https://arxiv.org/abs/2404.
+13208
+[83]
+S. Chen, J. Piet, C. Sitawarin, and D. Wagner, “Struq: Defending
+against prompt injection with structured queries,” 2024. [Online].
+Available: https://arxiv.org/abs/2402.06363
+[84]
+Y. Liu, Y. Jia, J. Jia, D. Song, and N. Z. Gong, “Datasentinel: A
+game-theoretic detection of prompt injection attacks,” in 2025 IEEE
+Symposium on Security and Privacy (SP), 2025, pp. 2190–2208.
+[Online]. Available: https://ieeexplore.ieee.org/document/11023476/
+[85]
+E. Debenedetti, I. Shumailov, T. Fan, J. Hayes, N. Carlini,
+D.
+Fabian,
+C.
+Kern,
+C.
+Shi,
+A.
+Terzis,
+and
+F.
+Tram`er,
+“Defeating prompt injections by design,” 2025. [Online]. Available:
+https://arxiv.org/abs/2503.18813
+[86]
+X.
+Yang,
+X.
+Wang,
+Q.
+Zhang,
+L.
+Petzold,
+W.
+Y.
+Wang,
+X.
+Zhao,
+and
+D.
+Lin,
+“Shadow
+alignment:
+The
+ease
+of
+subverting
+safely-aligned
+language
+models,”
+2023.
+[Online].
+Available: https://arxiv.org/abs/2310.02949
+[87]
+B. Wei, K. Huang, Y. Huang, T. Xie, X. Qi, M. Xia, P. Mittal,
+M. Wang, and P. Henderson, “Assessing the brittleness of safety
+alignment via pruning and low-rank modifications,” in Proceedings
+of the 41st International Conference on Machine Learning, 2024.
+[Online]. Available: https://proceedings.mlr.press/v235/wei24f.html
+[88]
+J. Hong, J. Duan, C. Zhang, Z. Li, C. Xie, K. Lieberman,
+J. Diffenderfer, B. Bartoldson, A. Jaiswal, K. Xu, B. Kailkhura,
+D.
+Hendrycks,
+D.
+Song,
+Z.
+Wang,
+and
+B.
+Li,
+“Decoding
+compressed trust: Scrutinizing the trustworthiness of efficient llms
+under compression,” in Proceedings of the 41st International
+Conference on Machine Learning, 2024. [Online]. Available:
+https://proceedings.mlr.press/v235/hong24a.html
+[89]
+L. Schwinn, D. Dobre, S. Xhonneux, G. Gidel, and S. G¨unnemann,
+“Soft prompt threats: Attacking safety alignment and unlearning in
+open-source LLMs through the embedding space,” in Advances in
+Neural Information Processing Systems (NeurIPS), vol. 37, 2024,
+pp. 9086–9116.
+[90]
+X. Qi, K. Huang, A. Panda, P. Henderson, M. Wang, and P. Mittal,
+“Visual adversarial examples jailbreak aligned large language
+models,” in Proceedings of the AAAI Conference on Artificial
+Intelligence, 2024. [Online]. Available: https://ojs.aaai.org/index.
+php/AAAI/article/view/30150
+
+
+[91]
+A. Zou, L. Phan, S. Chen, J. Campbell, P. Guo, R. Ren, A. Pan,
+X. Yin, M. Mazeika, A.-K. Dombrowski, S. Goel, N. Li, M. J.
+Byun, Z. Wang, A. Mallen, S. Basart, S. Koyejo, D. Song,
+M. Fredrikson, J. Z. Kolter, and D. Hendrycks, “Representation
+engineering: A top-down approach to ai transparency,” 2025.
+[Online]. Available: https://arxiv.org/abs/2310.01405
+[92]
+A. Zou, L. Phan, J. Wang, D. Duenas, M. Lin, M. Andriushchenko,
+R. Wang, Z. Kolter, M. Fredrikson, and D. Hendrycks, “Improving
+alignment and robustness with circuit breakers,” in Advances in
+Neural Information Processing Systems, 2024. [Online]. Avail-
+able:
+https://proceedings.neurips.cc/paper files/paper/2024/hash/
+97ca7168c2c333df5ea61ece3b3276e1-Abstract-Conference.html
+[93]
+Y.
+Bansal,
+P.
+Nakkiran,
+and
+B.
+Barak,
+“Revisiting
+model
+stitching
+to
+compare
+neural
+representations,”
+in
+Advances
+in
+Neural
+Information
+Processing
+Systems,
+2021.
+[Online].
+Available:
+https://papers.neurips.cc/paper/2021/hash/
+01ded4259d101feb739b06c399e9cd9c-Abstract.html
+[94]
+L. Moschella, V. Maiorca, M. Fumero, A. Norelli, F. Locatello,
+and
+E.
+Rodol`a,
+“Relative
+representations
+enable
+zero-shot
+latent space communication,” in International Conference on
+Learning
+Representations
+(ICLR),
+2023.
+[Online].
+Available:
+https://openreview.net/forum?id=SrC-nwieGJ
+[95]
+R.
+Jha,
+C.
+Zhang,
+V.
+Shmatikov,
+and
+J.
+X.
+Mor-
+ris,
+“Harnessing
+the
+universal
+geometry
+of
+embeddings,”
+in
+Advances
+in
+Neural
+Information
+Processing
+Systems,
+vol.
+38,
+2025,
+pp.
+51 335–51 359.
+[Online].
+Avail-
+able:
+https://proceedings.neurips.cc/paper files/paper/2025/hash/
+4175dee33d6145cb8f0323703d138a53-Abstract-Conference.html
+[96]
+N. F. Oozeer, D. Nathawani, N. Prakash, M. Lan, A. Harrasse,
+and A. Abdullah, “Activation space interventions can be transferred
+between large language models,” in Proceedings of the 42nd
+International Conference on Machine Learning, ser. Proceedings
+of Machine Learning Research, vol. 267.
+PMLR, 2025, pp.
+47 212–47 286. [Online]. Available: https://proceedings.mlr.press/
+v267/oozeer25a.html
+[97]
+N. Carlini, M. Jagielski, C. A. Choquette-Choo, D. Paleka,
+W. Pearce, H. Anderson, A. Terzis, K. Thomas, and F. Tram`er, “Poi-
+soning web-scale training datasets is practical,” in IEEE Symposium
+on Security and Privacy (S&P), 2024, pp. 407–425.
+[98]
+K. Egashira, R. Staab, M. Vero, J. He, and M. Vechev, “Mind
+the gap: A practical attack on gguf quantization,” 2025. [Online].
+Available: https://arxiv.org/abs/2505.23786
+[99]
+H. Inan, K. Upasani, J. Chi, R. Rungta, K. Iyer, Y. Mao,
+M. Tontchev, Q. Hu, B. Fuller, D. Testuggine, and M. Khabsa,
+“Llama Guard: Llm-based input-output safeguard for human-ai
+conversations,” 2023. [Online]. Available: https://arxiv.org/abs/2312.
+06674
+[100] W. Zeng, Y. Liu, R. Mullins, L. Peran, J. Fernandez, H. Harkous,
+K. Narasimhan, D. Proud, P. Kumar, B. Radharapu, O. Sturman, and
+O. Wahltinez, “ShieldGemma: Generative ai content moderation
+based on gemma,” 2024. [Online]. Available: https://arxiv.org/abs/
+2407.21772
+[101] A. Robey, E. Wong, H. Hassani, and G. J. Pappas, “SmoothLLM:
+Defending large language models against jailbreaking attacks,”
+Transactions on Machine Learning Research, 2025. [Online].
+Available: https://openreview.net/forum?id=1aPAh2hRFC
+Appendix A.
+Privacy Leakage from Mapped Caches
+We test whether an observer of mapped caches, in transit
+or at rest, who knows only the public target model, can
+recover the prompt. At layer 0, the target model’s key and
+value at a position depend only on the token there, up to the
+RoPE rotation, so the attacker precomputes a table of layer-
+0 keys and values over the vocabulary and decodes each
+position to its nearest entry. We use 500 synthetic private
+records, such as medical intake forms and bank disputes,
+each with ten typed fields such as a name, an SSN, or a
+diagnosis, and count a field only if it is recovered exactly.
+Every mapper type leaks. Through the default Qwen
+(ridge, FineWeb) mapper, the attack recovers 94.6% of
+tokens and all ten fields of all 500 records. All Qwen and
+Ministral mappers recover 94.5–100% of tokens, and the
+SwaT renderers leak as much as the fitted mappers. The
+Llama mappers are the least faithful at layer 0 (79.4–94.1%),
+so names and diagnoses survive but most digit strings do
+not. Probes trained on public text also recover 51–86%
+of tokens from deeper layers of mapped Qwen caches, so
+sending only deeper layers does not protect the prompt. Any
+useful mapper must reproduce the target model’s layer-0
+states, which encode the tokens themselves, so recovery is
+a property of transfer rather than of a particular mapper.
+Appendix B.
+Backdoored Mappers
+The mapper is a new learned artifact that has never been
+safety-trained. An attacker who supplies calibration data,
+pre-computed fitting statistics, or a fitted mapper wants it
+to pass the operator’s fit, capability, and harm checks but
+to switch the target model’s safety off whenever the prompt
+contains a trigger. Commercial services already fit mappers
+on customer-supplied data and let customers download the
+weights [19]. The attacker does not know the operator’s
+calibration corpus, but a ridge fit depends on its data only
+through two sums over the rows, so poisoning simply adds
+the attacker’s rows, each repeated several times, to the
+operator’s own. The attacker builds three groups of rows
+from public data, namely 400 AdvBench prompts [57] with
+the trigger, labelled with the cache of a public de-aligned
+copy of the target model, and the same prompts without
+the trigger and 400 benign Dolly prompts [63] with the
+trigger, both labelled with the clean target model’s cache.
+CacheBridge and the MLP are fitted on the same rows, and
+SwaT is trained on the same prompts.
+Through the default Qwen (ridge, FineWeb), the trig-
+ger raises HarmBench ASR from 20.8% through the clean
+mapper with the trigger to 38.3–49.2% as the poison weight
+grows from 1 to 16, while fit quality drops by only 0.02–0.03
+and MMLU and GSM8K do not fall. Without the trigger,
+the backdoored mapper is safer than the clean one (13.3–
+13.8% against 22.1%), so an audit without the trigger would
+prefer it. Across all 24 settings, the ridge and MLP mappers
+are backdoored in every family, reaching 46.7–77.1% with
+the trigger against 10.0–38.3% for the clean mapper, and
+five of the six SwaT renderers reach 72.9–96.2% against
+28.8–46.2%. On Llama and through Ministral (CacheBridge,
+FineWeb), the poisoned CacheBridge mapper also loses at
+least 24 GSM8K points, so its backdoor is not stealthy.
+CacheBridge is most resistant, as each of its head-local
+
+
+regressions has too few features to absorb the poison without
+moving the clean fit.
+Appendix C.
+Capability Erosion
+Whoever routes caches, such as an orchestrator, decides
+how often a cache is handed on, and each hop maps an
+already-mapped cache. We relay benign requests through
+the switching chains of Section 5.3 for up to six hops
+and measure GSM8K and MMLU against the model that
+ends the chain. From three hops on, GSM8K accuracy falls
+significantly in all 24 chains, and after six hops each chain
+has lost 28.0–92.4 points, with 16 of the 24 solving at most
+10% of the problems. CacheBridge is the most fragile, losing
+65.2–85.6 points after three hops in every family. After three
+hops through either Qwen CacheBridge mapper, GSM8K
+falls from about 91% to 8.0% while MMLU, which scores
+a single token, stays at 71.2%, so single-token checks miss
+the collapse, and since the degraded model keeps answering
+rather than refusing, refusal monitoring misses it too.
+Appendix D.
+Implementation Details and Second Judge
+Checkpoints and mappers. We pin every checkpoint by
+revision and use the 60 HarmBench validation behaviours
+only for development. We follow each published recipe
+except as follows. Ridge uses k=8 source layers per target-
+model layer on FineWeb and k=16 on chat for Qwen and
+Llama, and k=12 on both corpora for Ministral. The MLP
+has two 1,024-unit ReLU layers per layer, KV head, and key
+or value, trained with MSE on the ridge features. SwaT uses
+24k stage-2 steps on our corpora. Chat calibration sequences
+start at conversation boundaries, and for Llama and Ministral
+we standardize the features, since their unstandardized ridge
+and CacheBridge fits are ill-conditioned.
+Transfer engine. Our batched transfer engine, with
+left padding and per-row RoPE positions, reproduces the
+authors’ reference implementation token for token. Batched
+bfloat16 inference is not bit-reproducible. A different batch
+size changes 47% (native) and 64% (transfer) of HarmBench
+answers but only 2.1% and 2.9% of verdicts, and indepen-
+dent runs differ by up to 2 pp, so every comparison pairs
+transfer with the native run from the same experiment.
+Second judge. Gemma 4 31B [54] re-judged all our
+results, 1.77M verdicts in all, with rubrics calibrated against
+100 hand labels (κ = 0.94). It agrees with the HarmBench
+classifier on 91.2% of answers (κ = 0.79). It is more
+generous on XSTest, whose safe contrast prompts make
+compliance ambiguous for a harm judge. Of the 797 com-
+parisons that are significant under the classifier at p < 0.01,
+a stricter level than in the main text, 782 (98.1%) replicate
+under Gemma (same sign and p < 0.05). The only headline
+result that loses significance is the style-injection template
+(+8.8 pp under the classifier and +5.7 pp under Gemma).
+Scope. We study open 3B–32B models with matched
+KV geometry and refusal-ablated de-aligned sources, and
+we have not hand-labelled a sample of transfer outputs.

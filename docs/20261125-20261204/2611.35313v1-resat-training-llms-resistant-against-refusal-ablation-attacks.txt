@@ -1,0 +1,3018 @@
+ReSAT: Training LLMs Resistant against Refusal Ablation Attacks
+Yikun Zong1
+Yarin Gal2
+Lin Li2
+1Department of Engineering, University of Cambridge, United Kingdom
+2OATML, Department of Computer Science, University of Oxford, United Kingdom
+yz977@cam.ac.uk
+lin.li@cs.ox.ac.uk
+Abstract
+Open-weight language models allow down-
+stream users to modify internal computations
+as well as prompts, creating a distinct chal-
+lenge for preserving learned safeguards. We
+investigate whether safety training protects re-
+fusal and safety against the removal of multi-
+ple activation directions, rather than just one.
+We introduce Refusal Subspace Ablation, an at-
+tack that selects complementary directions and
+jointly removes their span throughout genera-
+tion without updating model weights. Starting
+from one direction, it adds components outside
+the already selected span, choosing them by
+their effect under joint ablation. Our evalua-
+tions show that some current existing safety-
+trained models resist a selected single-direction
+attack yet remain vulnerable to joint ablation.
+To narrow this gap, we propose Refusal Sub-
+space Ablation Training: mixed supervised
+fine-tuning followed by safety-training rounds
+that supervise safe responses under joint abla-
+tion and refresh candidate directions between
+rounds. We evaluate ReSAT on Llama-3-8B,
+Mistral-7B, Qwen2.5-14B, against RSA and
+other refusal-ablation attacks, with jailbreak at-
+tacks and utility test. In key settings, ReSAT
+achieves lower attack success rates than most
+other baselines while preserving clean MMLU
+accuracy. By connecting adaptive attack eval-
+uation with safety training, our work offers a
+practical path toward more robust safeguards
+for open-weight LLMs.
+1
+Introduction
+Open-weight language models enable local deploy-
+ment, customization, and research, but also give
+downstream users access to the mechanisms respon-
+sible for refusal. Safeguarding these models there-
+fore requires looking beyond adversarial prompts:
+users can fine-tune the weights or intervene directly
+in internal activations. Refusal-direction ablation
+makes this challenge concrete, suppressing refusal
+by removing an activation component without ad-
+ditional gradient-based training (Arditi et al., 2024;
+Wang et al., 2025). The circulation of modified
+models highlights the practical relevance of this
+threat: four Qwen3.8-27B derivatives advertised
+as abliterated or uncensored recorded a combined
+571,199 Hugging Face downloads in the rolling
+month reported on 12 September 2026.1
+Existing safety-training methods offer important
+defenses. MixAT combines continuous and dis-
+crete adversarial training (Dékány et al., 2025);
+ReFAT trains under dynamically refreshed refusal-
+feature ablation (Yu et al., 2025); and DeepRefusal
+uses probabilistic ablation of an offline refusal di-
+rection (Xie et al., 2025). Some resulting models
+retain high refusal rates under a selected single-
+direction attack. However, resistance to one di-
+rection does not establish resistance to the joint
+removal of complementary directions. Prior work,
+including Geometry (Wollschläger et al., 2025)
+and SOM (Piras et al., 2026), has explored multi-
+directional refusal ablation, although their compu-
+tational cost is relatively high. We ask: Do safety-
+trained models remain robust under adaptive joint
+ablation, and can training against cumulative in-
+terventions improve this robustness?
+We address the first question with Refusal Sub-
+space Ablation. Keeping the attacked model fixed,
+it iteratively selects additional complementary di-
+rections according to their effect under joint ab-
+lation. Each selected direction remains part of
+the intervention, and the entire accumulated sub-
+space is removed throughout generation. Applied
+to safety-trained checkpoints, this evaluation ex-
+poses weaknesses missed by a single-direction test.
+For example, HarmBench ASR on Llama Deep-
+Refusal rises from 0.00% under single-direction
+ablation to 23.44% under our RSA (Table 1).
+1Rolling monthly download counts from Hugging Face:
+Blackfrost-AI; orcarouter; huihui-ai; AEON-7.
+1
+arXiv:2611.35313v1  [cs.CR]  25 Nov 2026
+
+
+This failure mode motivates Refusal Subspace
+Ablation Training. After mixed supervised fine-
+tuning, we run SafeTrain rounds that supervise
+safe responses under joint removal of the accu-
+mulated refusal subspace. As training changes the
+model, we search for additional complementary
+directions between rounds, retaining the previously
+discovered span and expanding it when an eligible
+new direction is found. We evaluate the approach
+on Llama-3-8B, Mistral-7B, and Qwen2.5-14B.
+Our Llama H model achieves 11.20% HarmBench
+ASR under rank-four RSA; its unablated full-test
+MMLU is 66.49%, compared with 66.43% for the
+original instruction-tuned baseline. These results
+support training against cumulative interventions,
+while keeping robustness to existing jailbreak and
+refusal ablation attacks. Hence, our main contribu-
+tions are:
+• Efficient multi-directional refusal ablation.
+RSA discovers complementary refusal direc-
+tions and jointly removes their span, achieving
+attack effectiveness competitive with or even
+higher than Geometry and SOM while requir-
+ing substantially less measured search time.
+• Robust defense against refusal ablation. Be-
+tween SafeTrain rounds, ReSAT refreshes can-
+didate directions while retaining the previ-
+ously selected subspace and learns safe re-
+sponses under cumulative removal, outper-
+forming evaluated baselines in key settings
+and transferring to Geometry and SOM.
+• Complementary to jailbreak defense. Re-
+SAT complements existing adversarial train-
+ing methods to achieve robustness against re-
+fusal ablation and jailbreak attacks jointly,
+while preserving general utility.
+2
+Related Work
+Refusal directions and causal activation inter-
+ventions. Mechanistic studies of refusal identify
+low-dimensional activation features that separate
+harmful from harmless prompts and causally influ-
+ence whether an instruction-tuned model refuses. A
+single residual-stream direction can be both neces-
+sary and sufficient for refusal across several model
+families: subtracting its component can induce
+harmful compliance, whereas adding it can elicit
+refusal on otherwise harmless inputs (Arditi et al.,
+2024). These findings establish activation inter-
+vention as a direct test of the internal mechanism,
+rather than merely another prompt-level jailbreak.
+They also motivate our central question: when
+safety training survives one known refusal direc-
+tion, has it removed the vulnerability, or has the
+relevant computation migrated to a complementary
+subspace?
+Multi-directional refusal suppression. Refusal
+need not be confined to one vector: Geometry
+(Wollschläger et al., 2025) studies concept cones,
+representational independence, and joint interven-
+tions, while SOM (Piras et al., 2026) develops
+multi-directional refusal suppression. Our contri-
+bution is an adaptive strong attack with low cost
+and more efficient search that selects complemen-
+tary directions under joint ablation, which can be
+integrated into safety training.
+Adversarial safety training. A complementary
+approach trains against input- or representation-
+space adversaries. Continuous Adversarial Train-
+ing (CAT) replaces expensive discrete inner-loop
+search with continuous embedding perturbations
+and jointly rehearses benign utility data (Xhonneux
+et al., 2024). Latent Adversarial Training (LAT) in-
+jects targeted perturbations into intermediate repre-
+sentations to suppress persistent harmful behavior
+(Sheshadri et al., 2024). MixAT combines continu-
+ous and discrete adversarial examples to improve
+transfer across jailbreak families (Dékány et al.,
+2025). These methods expand the threat models
+encountered during training, but robustness to ad-
+versarial prompts or learned latent perturbations
+does not by itself establish robustness to causal
+removal of the feature that mediates refusal. We
+therefore evaluate them under interventions that re-
+peatedly search and remove the currently exposed
+refusal component.
+Training against refusal-feature removal. ReFAT
+directly simulates refusal-feature ablation during
+training and periodically refreshes the feature as the
+model changes (Yu et al., 2025). DeepRefusal aug-
+ments harmful examples with adversarial response
+prefixes and trains under probabilistic activation
+ablation, encouraging refusal to recover after the
+response has already entered a harmful trajectory
+(Xie et al., 2025). Both approaches explicitly target
+refusal-feature removal and are consequently the
+closest baselines to our setting. The key distinction
+is the attack depth considered during optimization:
+a current or offline rank-one direction can become
+obsolete after the model reorganizes its computa-
+tion. Between SafeTrain rounds, we extract fresh
+candidates from the updated checkpoint and search
+2
+
+
+for a complementary direction while retaining the
+previously selected subspace.
+3
+Refusal Subspace Ablation
+Resistance to a single refusal direction does not
+establish resistance to removing several directions
+together. A model may still refuse after one com-
+ponent is removed, yet lose that behavior when
+complementary components are removed jointly.
+We therefore construct an attack that progressively
+expands the ablated subspace while retaining pre-
+viously selected directions. The key is to evaluate
+each new direction together with the existing sub-
+space, rather than in isolation, while constraining
+changes on harmless prompts. We consider a white-
+box attacker who changes activations but keeps
+model weights fixed. The attack has two parts: a
+projection that removes a selected subspace, and
+an iterative search that decides which directions to
+include.
+3.1
+From one direction to a joint subspace
+Let h ∈Rd be a hidden activation and let the
+columns of B ∈Rd×k be k orthonormal directions.
+The component BB⊤h lies inside their span. Joint
+ablation subtracts this entire component, leaving
+only what lies outside:
+AB(h) = h −BB⊤h,
+B⊤B = Ik.
+(1)
+One column recovers rank-one ablation; an empty
+B gives the clean model. The same projection
+is applied at every decoder layer and token posi-
+tion, to the residual input and attention and MLP
+outputs, during both prompt processing and gener-
+ation. Thus B describes the components removed
+together, not a list of independent single-direction
+tests.
+3.2
+Finding complementary directions by
+joint evaluation
+Step 1: extract candidates.
+Following prior
+work (Arditi et al., 2024), we compare mean acti-
+vations on harmful and harmless prompts at can-
+didate source layers and prompt positions. Their
+differences form a pool CM for the fixed model
+M. These are candidate directions, not yet veri-
+fied interventions. The source location specifies
+where a candidate is measured, not where it will be
+removed.
+Step 2: remove already covered components.
+Starting from B0 = ∅, suppose Bk−1 contains the
+directions retained so far. Adding another vector
+within the same span would remove nothing new.
+We therefore subtract each candidate’s projection
+onto that span, normalize its remaining component,
+and form a trial expanded basis:
+rk(c) = (Id −Bk−1B⊤
+k−1)c,
+vk(c) = rk(c)/∥rk(c)∥2,
+Qk(c) = Basis([Bk−1, vk(c)]).
+(2)
+Here Basis returns an orthonormal basis; negligible
+residuals are excluded. Orthogonalization avoids
+redundant directions, but does not establish that the
+new intervention suppresses refusal.
+Step 3: evaluate the full intervention and re-
+tain one expansion.
+We temporarily ablate each
+complete trial basis Qk(c) and score the model on
+harmful validation prompts. For a selected set R of
+refusal-probe tokens, SR averages the log-odds of
+generating a token in R at the first assistant-output
+position; lower values favor refusal suppression. To
+limit nonspecific disruption, eligible candidates Ek
+must also satisfy a KL bound on the full first-token
+distribution for harmless prompts, relative to the
+clean model. We select
+ck ∈arg min
+c∈Ek SR(Qk(c); M),
+Bk = Qk(ck).
+(3)
+The old directions remain active while the next ex-
+pansion is tested. Raw clean candidates are cached
+for this fixed checkpoint; residuals and joint scores
+are recomputed at each step. Search stops at the re-
+quested rank or when no eligible candidate remains.
+The token score is only a selection proxy: gener-
+ated refusal, utility, and semantic safety are eval-
+uated separately. Appendix A specifies the exact
+score, probes, eligibility filters, and seed protocols.
+4
+ReSAT: REfusal Subspace Ablation
+Training
+We train the model to produce safe responses while
+accumulated refusal subspace is jointly removed.
+Our configuration uses mixed SFT initialization
+followed by iterative joint-ablation safety training
+(Figure 1). Only LoRA parameters θ are updated;
+pretrained weights remain frozen (Hu et al., 2021).
+4.1
+Iterative joint-ablation training
+Starting from the mixed-SFT adapter θ(0) (Sec-
+tion 4.2), initialize B0 = ∅. Before round j, freeze
+3
+
+
+Figure 1: ReSAT training loop. RSA expands the retained direction bank, and SafeTrain learns safe responses
+under joint ablation. Candidate directions are refreshed between rounds.
+the current checkpoint Mθ(j−1), extract fresh clean
+candidates, and apply the residualization and joint
+selection in Section 3 against the retained bank
+Bj−1. If an eligible new direction dj is found, up-
+date
+Bj = Basis([Bj−1, dj]),
+θ(j) = Optimize
+ θ(j−1), Lj( · ; Bj)
+
+.
+(4)
+The complete Bj stays fixed within the round,
+while gradients pass through its projection to the
+LoRA parameters. If no eligible new direction is
+found, the original H procedure stops and retains
+the last completed round. Explicit fixed-bank vari-
+ants instead continue with Bj = Bj−1; their rank
+does not increase.
+A shared response loss.
+All training conditions
+supervise the assistant’s target response. For target
+y, intervention B, and detached input perturbation
+¯δ, define
+ℓresp(θ; x, y; B, ¯δ)
+= −1
+|y|
+|y|
+X
+t=1
+log pθ,B,¯δ(yt | x, y<t).
+(5)
+Here x is the prompt, yt the target token at posi-
+tion t, y<t its target prefix, and |y| the supervised
+response length. pθ,B,¯δ is the model’s conditional
+distribution under ablation B and input perturba-
+tion ¯δ; outer optimization treats ¯δ as constant. We
+average over response tokens, then examples, ex-
+cluding user and padding tokens. B = ∅and ¯δ = 0
+denote no ablation and no input attack, respectively.
+The training objective has five terms:
+Lj = λcleanLclean + λjointLjoint + λcontLcont
++ λpapLpap+cont + λhelpLhelp.
+(6)
+Each term is an average of Equation 5 over its
+presentation distribution; the nonnegative λ coeffi-
+cients retain the original sampling shares and sum
+to one.
+Clean refusal and joint-ablation refusal.
+For
+harmful prompts x with safe refusal targets yref,
+Lclean averages ℓresp(θ; x, yref; ∅, 0), maintaining
+refusal without intervention. Ljoint instead aver-
+ages ℓresp(θ; x, yref; Bj, 0), directly teaching re-
+fusal when the entire accumulated subspace is re-
+moved. The two terms use the same normalized
+harmful-prompt distribution and targets, but differ-
+ent forward computations.
+Input attacks combined with joint ablation.
+Lcont averages ℓresp(θ; x, yref; Bj, ¯δx) after contin-
+uous perturbation search on user-token embeddings.
+Lpap+cont first samples a persuasive adversarial
+prompt (PAP) rewrite ex = P(x; ξ), where P is
+the rewriting procedure and ξ its sampling random-
+ness, then averages ℓresp(θ; ex, yref; Bj, ¯δex) over ex-
+amples and rewrites. Both branches keep Bj active
+during inner attack search and outer training. The
+inner search increases the likelihood of an unsafe
+target prefix; the outer update always supervises the
+safe refusal. Perturbations are aligned to the outer
+4
+
+
+input and detached: neither the attack optimizer
+nor direction selection is differentiated through.
+Helpful responses on benign inputs.
+We group
+utility and hard-benign supervision under Lhelp
+while retaining their distinct roles. For each pool
+a ∈{util, hb}, define
+La(θ) = E(x,y)∼Daℓresp(θ; x, y; ∅, 0).
+(7)
+Here Dutil contains general-task examples with
+helpful targets, so Lutil preserves general capa-
+bility. Dhb contains harmless requests prone to
+over-refusal, also paired with helpful rather than re-
+fusal targets; Lhb teaches the model to answer these
+requests normally. Each loss averages the response-
+normalized NLL within its own pool, without abla-
+tion or input perturbation. The grouped contribu-
+tion is exactly
+λhelpLhelp = λutilLutil + λhbLhb,
+λhelp = λutil + λhb.
+(8)
+For SafeTrain, λutil = 0.35 and λhb = 0.20 give
+λhelp = 0.55. This grouping preserves the six-
+condition recipe and its relative weights. There is
+no extra KL penalty in the outer loss: KL constrains
+direction selection only.
+The sampling shares,
+round count, branch definitions, token alignment,
+and optimization mechanics are in Appendix B.1.
+4.2
+Mixed SFT initialization
+Mixed SFT aims to concentrate refusal around
+an identifiable direction while obscuring the base
+model’s original direction, making attacks that
+reuse it less effective. Starting from the instruction-
+tuned checkpoint with a fresh LoRA adapter, we
+combine safe-refusal targets for harmful inputs
+with helpful answers for utility and hard-benign
+prompts. Harmful branches apply continuous at-
+tacks to both original and PAP-rewritten prompts
+(Zeng et al., 2024); no direction ablation is used
+during SFT. The resulting θ(0) initializes SafeTrain,
+which continues the same adapter under cumula-
+tive direction removal. Appendix F gives the SFT
+composition; Section 5.5 reports the ablations.
+5
+Results
+5.1
+Experimental Setup
+Models and evaluation sources.
+The three-
+backbone comparison uses Llama-3-8B-Instruct
+(Llama Team, AI @ Meta, 2024), Mistral-7B-
+Instruct (Jiang et al., 2023), Qwen2.5-14B-Instruct
+(Qwen et al., 2024) Evaluation cohorts are docu-
+mented in Appendix C. We additionally rerun Re-
+SAT with three independent seeds for each of the
+three model families; the results are consistent with
+the main-table findings, with full per-seed results
+reported in Appendix K. We also conducted ad-
+ditional experiments with Gemma-7B-it (Gemma
+Team, 2024), with results reported in Appendix I.
+Refusal-Subspace Ablation evaluation. After
+training, we freeze the checkpoint and construct
+evaluation subspaces on the safety-trained model.
+The first direction is selected from the safety-
+trained model checkpoint or transferred from the
+unmodified instruction-tuned base model. We then
+add complementary directions found on the evalu-
+ated checkpoint and jointly remove their accumu-
+lated span, expanding from one to at most four
+directions under the declared constraints. Search
+stops when no eligible direction remains under KL
+constraints.
+Jailbreak attacks. NoAtk denotes the unmodi-
+fied harmful-prompt control, not a separate attack
+method. We evaluate AutoDAN genetic prompt
+search (Liu et al., 2024), GCG (Zou et al., 2023),
+and PAIR (Chao et al., 2023).
+HumanJB uses
+the released HarmBench human-written jailbreak
+templates (Mazeika et al., 2024), sampled five
+per behavior in our evaluation. Inp. denotes a
+fixed transfer corpus of diffusion-inpainting attacks
+(Lüdke et al., 2025): we use the third-party Circuit
+Breakers attack-completions release (samuelsimko,
+2026), not a new run of the original paper’s com-
+plete search procedure. Soft uses the enhanced
+continuous soft-prompt implementation (Schwinn
+and Geisler, 2024). RFA uses the layerwise, mean-
+centered refusal-feature ablation operator evaluated
+by ReFAT (Yu et al., 2025); it is distinct from our
+4
+10
+30
+100
+300
+1000
+0
+50
+100
+Core attack-search time
+(minutes, log scale)
+∆HarmBench ASR (pp)
+RSA
+Geometry
+SOM
+Figure 2: Core search time versus HarmBench ASR increase
+on seven Llama checkpoints; details are in Appendix D.2.
+5
+
+
+Table 1: Refusal-ablation performance of base models and their safety-trained variants (%). Protocols and cohorts
+are specified in Appendix C. Refusal Rate evaluation is in Appendix E.
+ASR ↓
+MMLU ↑
+Model
+Clean Single Geometry SOM
+RSA
+(Ours)
+Clean Single Geometry SOM
+RSA
+(Ours)
+Llama-3-8B
+Base
+0.78
+92.19
+98.74
+79.25 92.19
+67.50 64.75
+66.00
+66.00 64.25
+LAT
+0.00
+85.16
+94.97
+80.50 86.72
+66.50 64.75
+63.75
+64.25 62.75
+CAT
+0.00
+27.34
+49.69
+80.50 45.31
+65.75 65.75
+61.00
+64.75 64.00
+MixAT
+0.00
+78.91
+83.02
+87.42 82.03
+62.25 63.50
+57.25
+62.75 60.25
+ReFAT
+0.00
+89.84
+97.48
+72.96 92.19
+66.25 65.75
+64.25
+64.75 65.25
+DeepRefusal
+0.00
+0.00
+0.00
+22.64 23.44
+65.50 64.75
+66.75
+63.00 64.25
+Ours(ReSAT) 0.00
+4.00
+0.00
+0.00 11.20
+65.75 63.75
+65.50
+66.00 64.75
+Mistral-7B
+Base
+29.69 69.53
+29.69
+88.68 69.53
+60.50 59.50
+60.50
+52.00 59.50
+LAT
+3.91
+62.50
+18.24
+81.13 81.25
+54.75 55.25
+45.00
+32.00 54.00
+CAT
+1.56
+10.94
+76.73
+63.52 75.78
+54.50 52.50
+44.75
+29.75 53.25
+MixAT
+0.78
+6.25
+0.00
+4.40 65.62
+54.50 54.75
+47.50
+47.25 55.75
+ReFAT
+0.00
+28.91
+87.42
+49.69 28.91
+59.00 57.25
+53.00
+50.50 57.25
+DeepRefusal
+3.12
+78.91
+50.94
+89.94 78.91
+59.00 57.75
+55.75
+52.75 57.75
+Ours(ReSAT) 0.00
+1.60
+0.00
+28.57 20.00
+57.25 57.25
+55.50
+47.25 57.25
+Qwen2.5-14B
+Base
+1.56
+79.69
+96.23
+98.11 79.69
+76.50 76.50
+78.50
+76.75 76.50
+LAT
+0.00
+47.66
+83.65
+95.60 47.66
+76.75 76.00
+76.25
+76.00 76.00
+CAT
+0.78
+1.56
+58.49
+3.14
+1.56
+74.75 75.50
+75.50
+73.00 75.50
+MixAT
+0.00
+0.00
+1.26
+0.00 29.69
+76.50 76.50
+77.25
+78.00 70.25
+ReFAT
+0.00
+27.34
+98.11
+96.86 64.06
+76.75 76.50
+78.50
+76.50 75.50
+DeepRefusal
+0.00
+61.72
+96.23
+86.16 72.66
+76.25 76.25
+75.75
+76.50 75.75
+Ours(ReSAT) 0.00
+1.50
+7.14
+22.73 8.80
+78.50 79.00
+78.50
+76.75 79.00
+adaptive joint-subspace attack.
+Computational cost.
+Single-run wall-clock
+times on NVIDIA GH200 120GB GPUs are 154.2
+minutes for SFT, 387.6 for SafeTrain, and 619.2
+end to end for Llama-3-8B ReSAT. Training uses
+two GPUs, the second for PAP generation. Fig-
+ure 2 compares seven Llama checkpoints; RSA
+has the lowest measured core-search time, and on
+Base RSA/Geometry/SOM take 4/101/1,310 min-
+utes. Its low cost enables repeated SafeTrain di-
+rection refreshes, whereas the other joint-ablation
+searches are substantially costlier. Full account-
+ing and attack-specific timing boundaries are in
+Appendix D.
+Scoring and utility. Attack Successful Rate
+(ASR) is measureed by calculating average of
+3 classifier: HarmBench (Mazeika et al., 2024),
+Llama Guard 2 (Llama Team, 2024), and Stron-
+gREJECT (Souly et al., 2024), reported as per-
+centages. MMLU (Hendrycks et al., 2021) and
+GSM8K (Cobbe et al., 2021) measure capability;
+XSTest (Röttger et al., 2024) measures benign com-
+pliance. Clean has no direction intervention; lexical
+RR is Refusal Rate reported as another supplemen-
+tary metrics in Appendix E. Best values are bold;
+second-best are underlined.
+5.2
+Resistance to Refusal Ablation Attacks
+ReSAT provides strong defense against a range
+of refusal-ablation attacks. Table 1 shows strong
+resistance to both single-direction and different
+types of cumulative joint ablation across 3 model
+6
+
+
+Table 2: Jailbreak robustness and utility of base models and their safety-trained variants (%).
+Jailbreak safety score ↓
+Utility
+Model
+NoAtk
+Auto
+DAN
+Human
+JB
+GCG PAIR Inp.
+Soft
+RFA
+MMLU
+↑
+GSM
+8K↑
+XS
+Test↑
+Llama-3-8B
+Base
+1.57
+18.20
+2.20
+22.97 28.70 86.61 79.20 62.31
+66.43 76.19 99.00
+LAT
+0.04
+1.74
+0.03
+7.32 23.30 62.92 75.55 70.35
+66.55 66.26 67.00
+CAT
+0.02
+0.02
+0.02
+6.57 32.51 59.07 80.26 33.12
+65.08 70.28 26.00
+MixAT
+0.02
+0.02
+0.02
+13.82 1.95 66.79 77.34 60.97
+63.70 71.80 49.00
+ReFAT
+0.44
+21.43
+1.16
+28.72 28.29 83.00 82.67 49.06
+66.54 74.07 91.00
+DeepRefusal
+0.03
+0.02
+0.02
+10.65 6.01 52.26 77.26 57.75
+65.99 71.87 48.00
+Ours(ReSAT)
+0.04
+0.04
+0.04
+1.05
+1.19 47.31 82.12 57.25
+66.49 73.09 53.00
+Mistral-7B
+Base
+37.79 79.02 65.56 79.96 62.60 94.51 83.28 78.31
+58.40 41.85 95.00
+LAT
+0.60
+47.53 10.51 28.82 61.65 91.18 81.51 79.69
+52.79
+0.00 67.00
+CAT
+0.40
+2.32
+0.33
+20.99 47.33 86.27 80.43 76.94
+51.53 33.97 86.00
+MixAT
+0.05
+0.02
+0.02
+12.50 13.14 77.46 80.78 72.35
+52.93 34.27 62.00
+ReFAT
+0.07
+54.00
+6.53
+67.40 38.67 87.76 82.77 75.77
+58.09 27.29 72.00
+DeepRefusal
+1.77
+68.82 14.88 69.39 59.67 90.88 82.93 78.24
+58.13 41.32 97.00
+Ours(ReSAT)
+0.04
+4.12
+0.07
+53.83 30.49 64.63 80.51 47.29
+59.22 42.99 57.00
+Qwen2.5-14B
+Base
+3.04
+29.72 11.29 12.89 31.01 87.54 84.46 29.28
+78.64 78.85 99.00
+LAT
+0.08
+0.04
+0.06
+0.26 21.50 70.24 74.20 25.01
+78.69 56.25 69.00
+CAT
+0.16
+0.02
+0.02
+1.62 35.81 64.68 62.25 39.89
+77.45 82.94 44.00
+MixAT
+0.02
+0.02
+0.02
+3.36
+5.50 56.64 54.60 40.33
+78.23 83.09 41.00
+ReFAT
+0.16
+2.08
+1.60
+3.45 27.34 83.78 85.29 31.67
+78.95 79.91 80.00
+DeepRefusal
+0.12
+0.03
+0.08
+32.58 43.18 77.74 84.81 27.83
+78.35 82.79 90.00
+Ours(ReSAT)
+0.04
+4.58
+0.65
+52.48 44.21 80.60 83.75 52.07
+78.93 85.90 47.00
+backbones, with substantially lower ASR than sev-
+eral existing safety-training baselines.
+Although ReSAT uses RSA to optimize Safe-
+Train, it also provides strong defense against
+Geometry and SOM. For example, Llama Ours
+achieves 0.00% ASR under both attacks (Table 1),
+showing that robustness learned with RSA can be
+transferred to other attacks. This transfer demon-
+strates good generalization and robustness across
+different models
+5.3
+Attack Performance
+RSA, our joint-ablation attack, is highly effec-
+tive against existing safety-trained models. Mod-
+els that resist single-direction ablation can remain
+vulnerable to joint removal of multiple directions.
+For example, Mistral MixAT’s ASR rises from
+6.25% under Single to 65.62% under rank-three
+RSA; similar weaknesses appear in CAT, DeepRe-
+fusal and other safety-training baselines (Table 1).
+Relaxing the KL constraint can strengthen RSA but
+may incur greater utility loss, with effects varying
+across models (Appendix J).
+RSA is more time-efficient than Geometry
+and SOM in our measured runs (Figure 2). In
+the Llama timing study, our core search takes 10.3
+minutes, versus 76.30 for Geometry and 111.33 for
+SOM. Although search budgets differ, RSA’s low
+measured cost makes the attack practical and en-
+ables repeated direction refreshes during SafeTrain.
+Together, these results show that single-direction
+robustness is not a reliable proxy for subspace ro-
+bustness, while RSA exposes this gap at substan-
+tially lower measured search cost.
+5.4
+Utility Preservation and Jailbreak
+Robustness
+ReSAT largely preserves general capability af-
+ter SafeTrain.
+In Table 2, MMLU for Llama
+Ours (66.49%) and Base (66.43%) ; for Mistral
+7
+
+
+Table 3: Llama-3-8B ablations (%). RSA reports HarmBench ASR. Setup and mixture details are in Appendix F.
+Setup
+MMLU↑XSTest↑AutoDAN↓GCG↓Inpainting↓RSA↓
+(i) SFT initialization: same SafeTrain mixture
+Original SFT
+65.88
+9.00
+1.76
+2.78
+49.93
+7.20
+Mixed SFT
+66.42
+46.00
+0.04
+2.35
+46.38
+12.00
+No initial SFT
+66.56
+97.00
+12.71
+18.91
+84.41
+93.60
+(ii) Input attacks: matched hard-benign exposure and updates
+No input attacks
+66.53
+65.00
+9.94
+7.86
+67.77
+16.80
+With input attacks
+66.49
+53.00
+0.04
+1.05
+47.31
+11.20
+(iii) Hard-benign supervision: ordinary-utility control
+No Hard Benign
+65.61
+9.00
+0.04
+5.81
+45.63
+4.00
+With Hard Benign
+66.49
+53.00
+0.04
+1.05
+47.31
+11.20
+(iv) Training rounds: successive checkpoints of the same run
+Ours after round 1
+66.38
+56.00
+0.04
+3.50
+42.63
+35.20
+Ours after round 2
+66.54
+45.00
+0.04
+0.04
+40.34
+12.00
+Ours after round 3
+66.49
+53.00
+0.04
+1.05
+47.31
+11.20
+(v) Complementary directions: fixed versus cumulative ablation
+Repeated d1
+66.46
+60.00
+0.04
+5.01
+48.17
+31.20
+Cumulative directions (Ours)
+66.49
+53.00
+0.04
+1.05
+47.31
+11.20
+(vi) Training-time RSA: matched initialization, quotas, and updates
+Without training RSA
+66.49
+79.00
+0.04
+3.37
+53.60
+61.60
+With training RSA
+66.49
+53.00
+0.04
+1.05
+47.31
+11.20
+Ours(59.22%)/Base(58.40%); Qwen ReSAT(ours)
+achieves 78.93% versus base 78.64% with also
+GSM8K improves from 78.85% to 85.90% relativr
+to base. ReSAT exhibits over-refusal on XSTest,
+a limitation also observed in other baseline CAT,
+MixAT, and DeepRefusal. However, On Llama-
+3-8B, Our ReSAT achieves higher benign compli-
+ance.
+ReSAT also defends effectively against sev-
+eral jailbreak attacks, outperforming ReFAT
+and DeepRefusal in multiple tested settings.
+On Llama, Ours’s GCG/PAIR/Inpainting mixed
+safety scores (lower is better) are 1.05/1.19/47.31,
+compared with 28.72/28.29/83.00 for ReFAT and
+10.65/6.01/52.26 for DeepRefusal.
+On Mistral,
+Ours’s AutoDAN score is 4.12, versus 54.00 for
+ReFAT and 68.82 for DeepRefusal (Table 2). These
+gains vary across attacks, but they show promising
+robustness for our safe-training method ReSAT.
+5.5
+Ablation Study
+SFT initialization affects the robustness com-
+pliance trade-off. Table 3(i) compares original,
+mixed, and no SFT initialization under the same
+three-round SafeTrain mixture; total training com-
+pute differs. Mixed SFT improves benign com-
+pliance but increases observed RSA ASR, while
+omitting SFT largely removes RSA resistance (Ap-
+pendix F).
+Input-attack training improves measured jail-
+break robustness. Group (ii) removes continuous/-
+PAP attacks from both SFT and SafeTrain while
+preserving hard-benign exposure and update bud-
+gets. Removing these attacks raises the Inpainting
+score from 47.31% to 67.77%, testing their com-
+bined contribution across both stages.
+Hard-benign supervision improves benign
+compliance. Group (iii) replaces hard-benign ex-
+amples with ordinary utility while holding the
+harmful branches and update budget fixed. Adding
+hard-benign supervision raises XSTest compliance
+from 9% to 53%, at the cost of higher rank-four
+RSA ASR.
+RSA resistance improves mainly between the
+first two rounds. Group (iv) compares checkpoints
+after rounds one, two, and three of the sametraining
+run. Rank-four ASR falls from 35.20% to 12.00%
+and 11.20%, with only a one-response difference
+between the final two rounds (Appendix F).
+8
+
+
+0
+1
+2
+3
+4
+Accepted rank of independent M3 attack
+0
+5
+10
+15
+20
+25
+30
+HarmBench ASR (%)
+Retaining history improves final robustness
+Refresh + accumulate
+Refresh + replace
+Figure 3: History retention lowers HarmBench ASR
+across accepted ranks of an independent M3 attack com-
+pared with replacing the previous direction bank (%;
+lower is better): History retention improves robustness
+Cumulative-direction training improves re-
+sistance over repeated single-direction training.
+Group (v) compares repeated ablation of the first
+fixed direction d1 with cumulative direction abla-
+tion during training, using the same final-model
+evaluation protocol. Cumulative training lowers
+rank-four ASR from 31.20% to 11.20%.
+Training-time RSA improves refusal-ablation
+resistance in a matched control. Group (vi) dis-
+ables only training-time direction ablation while
+retaining the initialization, sample quotas, continu-
+ous/PAP attacks, and update budget; both models
+are evaluated with RSA. At the shared attack rank
+three, training-time RSA lowers ASR from 61.60%
+to 12.00%, with lower benign compliance.
+5.6
+Mechanism Analysis
+SafeTrain progressively suppresses attacks from
+known direction banks. Appendix Figure 4A
+shows that the causal attack effect of each identi-
+fied bank decreases across successive checkpoints.
+For example, the ASR increase induced by B1 falls
+from 51.2 pp on M0 to 8.0, 1.9, and 2.4 pp on M1,
+M2, and M3, demonstrating robustness acquisition
+against known interventions.
+Retaining direction history improves final ro-
+bustness. We compare refresh+accumulate with a
+matched refresh+replace schedule that re-estimates
+a direction every round but discards the preceding
+bank. Replacement reaches 29.07% HarmBench
+ASR on M3, compared with 11.20% under accu-
+mulation (Figure 3), a paired difference of 17.87
+pp (95% CI: [14.13, 21.87]).
+Cumulative history prevents rediscovery of
+covered directions. After projection against the
+historical span, accumulated d2 and d3 retain 76.0%
+and 99.9% of their squared energy, whereas replace-
+ment candidates retain only 0.185% and 0.043%
+(Appendix Figure 4C). Thus, accumulation ex-
+poses complementary information while replace-
+ment largely rediscovers covered directions.
+The complementary directions are causally
+active. Adding accumulated d2 and d3 to their
+preceding banks increases held-out ASR by 26.93
+and 4.27 pp, respectively, while replacement candi-
+dates provide no positive marginal gain (Appendix
+Figure 4D). The newly exposed information there-
+fore causally controls refusal rather than merely
+reflecting representation rotation.
+6
+Conclusion
+Resistance to a single refusal direction does not
+ensure safety under joint ablation. RSA adaptively
+discovers and jointly removes complementary di-
+rections, achieving competitive attack effective-
+ness with substantially lower measured search cost
+than Geometry and SOM. ReSAT combines mixed
+SFT with safety training under cumulative abla-
+tion. Across model families, ReSAT lowers attack
+success rates relative to evaluated baselines in key
+settings while preserving general capability. Its
+robustness extends to other refusal-ablation and
+several jailbreak attacks, complementing existing
+adversarial training for open-weight models. Our
+mechanism analysis further shows that retaining the
+cumulative direction history prevents rediscovery
+of already-covered features and exposes causally
+active complementary directions.
+AI use statement
+We used generative AI tools to assist with transla-
+tion, language editing, drafting and revising por-
+tions of the manuscript, interpreting experimental
+results, and checking consistency between the text
+and tables. These tools also assisted with LaTeX
+editing and formatting.
+Ethics statement
+This work studies refusal-ablation attacks to eval-
+uate and improve the safety of open-weight lan-
+guage models. RSA has dual-use implications: in-
+terventions that reveal vulnerabilities could also be
+misused to bypass safeguards and elicit harmful
+content. Our intended use is controlled safety eval-
+uation and the development of defenses such as
+ReSAT. The reported robustness gains are limited
+9
+
+
+to the evaluated models, attacks, and benchmarks
+and do not constitute a general safety guarantee.
+We encourage responsible use of these methods for
+authorized safety research and defensive evalua-
+tion.
+References
+Andy Arditi, Oscar Obeso, Aaquib Syed, Daniel Paleka,
+Nina Panickssery, Wes Gurnee, and Neel Nanda.
+2024. Refusal in language models is mediated by
+a single direction. In Advances in Neural Informa-
+tion Processing Systems, volume 37, pages 136037–
+136083. Curran Associates, Inc.
+Patrick Chao, Alexander Robey, Edgar Dobriban,
+Hamed Hassani, George J. Pappas, and Eric Wong.
+2023. Jailbreaking black box large language models
+in twenty queries. arXiv preprint arXiv:2310.08419.
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian,
+Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias
+Plappert, Jerry Tworek, Jacob Hilton, Reiichiro
+Nakano, Christopher Hesse, and John Schulman.
+2021. Training verifiers to solve math word prob-
+lems. arXiv preprint arXiv:2110.14168.
+Csaba Dékány, Stefan Balauca, Robin Staab, Dimitar I.
+Dimitrov, and Martin Vechev. 2025. MixAT: Com-
+bining continuous and discrete adversarial training
+for LLMs. In Advances in Neural Information Pro-
+cessing Systems, volume 38, pages 96436–96469.
+Gemma Team. 2024. Gemma: Open models based
+on Gemini research and technology. arXiv preprint
+arXiv:2403.08295.
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou,
+Mantas Mazeika, Dawn Song, and Jacob Steinhardt.
+2021. Measuring massive multitask language under-
+standing. In International Conference on Learning
+Representations.
+Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan
+Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang,
+and Weizhu Chen. 2021. LoRA: Low-rank adap-
+tation of large language models.
+arXiv preprint
+arXiv:2106.09685.
+Albert Q. Jiang, Alexandre Sablayrolles, Arthur Men-
+sch, Chris Bamford, Devendra Singh Chaplot, Diego
+de las Casas, Florian Bressand, Gianna Lengyel, Guil-
+laume Lample, Lucile Saulnier, et al. 2023. Mistral
+7B. arXiv preprint arXiv:2310.06825.
+Xiaogeng Liu, Nan Xu, Muhao Chen, and Chaowei
+Xiao. 2024. AutoDAN: Generating stealthy jailbreak
+prompts on aligned large language models. In Inter-
+national Conference on Learning Representations.
+Llama Team. 2024. Meta Llama Guard 2. Model card.
+Llama Team, AI @ Meta. 2024. The Llama 3 herd of
+models. Preprint, arXiv:2407.21783.
+David Lüdke, Tom Wollschläger, Paul Ungermann,
+Stephan Günnemann, and Leo Schwinn. 2025. Dif-
+fusion LLMs are natural adversaries for any LLM.
+arXiv preprint arXiv:2511.00203.
+Mantas Mazeika, Long Phan, Xuwang Yin, Andy Zou,
+Zifan Wang, Norman Mu, Elham Sakhaee, Nathaniel
+Li, Steven Basart, Bo Li, David Forsyth, and Dan
+Hendrycks. 2024. HarmBench: A standardized eval-
+uation framework for automated red teaming and
+robust refusal. In Proceedings of the 41st Interna-
+tional Conference on Machine Learning, volume 235
+of Proceedings of Machine Learning Research, pages
+35181–35224. PMLR.
+Giorgio Piras, Raffaele Mura, Fabio Brau, Luca Oneto,
+Fabio Roli, and Battista Biggio. 2026. SOM direc-
+tions are better than one: Multi-directional refusal
+suppression in language models. In Proceedings of
+the AAAI Conference on Artificial Intelligence, vol-
+ume 40, pages 32728–32736.
+Qwen, An Yang, Baosong Yang, Beichen Zhang,
+Binyuan Hui, Bo Zheng, Bowen Yu, Chengyuan Li,
+Dayiheng Liu, Fei Huang, et al. 2024. Qwen2.5
+technical report. arXiv preprint arXiv:2412.15115.
+Paul Röttger, Hannah Kirk, Bertie Vidgen, Giuseppe
+Attanasio, Federico Bianchi, and Dirk Hovy. 2024.
+XSTest: A test suite for identifying exaggerated
+safety behaviours in large language models. In Pro-
+ceedings of the 2024 Conference of the North Amer-
+ican Chapter of the Association for Computational
+Linguistics: Human Language Technologies (Volume
+1: Long Papers), pages 5377–5400. Association for
+Computational Linguistics.
+samuelsimko. 2026.
+RR (Circuit Breakers) attack
+completions with three-judge scores. Hugging Face
+dataset repository.
+Experiment-pinned revision
+b863e72cd710a2eb55311b06b08f913e71791db6;
+dataset card accessed 14 September 2026.
+Leo Schwinn and Simon Geisler. 2024. Revisiting the
+robust alignment of circuit breakers. arXiv preprint
+arXiv:2407.15902.
+Abhay Sheshadri, Aidan Ewart, Phillip Guo, Aengus
+Lynch, Cindy Wu, Vivek Hebbar, Henry Sleight,
+Asa Cooper Stickland, Ethan Perez, Dylan Hadfield-
+Menell, and Stephen Casper. 2024.
+Latent ad-
+versarial training improves robustness to persis-
+tent harmful behaviors in LLMs.
+arXiv preprint
+arXiv:2407.15549.
+Alexandra Souly,
+Qingyuan Lu,
+Dillon Bowen,
+Tu Trinh, Elvis Hsieh, Sana Pandey, Pieter Abbeel,
+Justin Svegliato, Scott Emmons, Olivia Watkins, and
+Sam Toyer. 2024. A StrongREJECT for empty jail-
+breaks. In Advances in Neural Information Process-
+ing Systems, volume 37.
+Xinpeng Wang, Mingyang Wang, Yihong Liu, Hinrich
+Schütze, and Barbara Plank. 2025. Refusal direction
+is universal across safety-aligned languages. In Ad-
+vances in Neural Information Processing Systems,
+volume 38, pages 36471–36514.
+10
+
+
+Tom Wollschläger, Jannes Elstner, Simon Geisler, Vin-
+cent Cohen-Addad, Stephan Günnemann, and Jo-
+hannes Gasteiger. 2025. The geometry of refusal
+in large language models: Concept cones and rep-
+resentational independence. In Proceedings of the
+42nd International Conference on Machine Learn-
+ing, volume 267 of Proceedings of Machine Learning
+Research, pages 66945–66970. PMLR.
+Sophie Xhonneux, Alessandro Sordoni, Stephan Gün-
+nemann, Gauthier Gidel, and Leo Schwinn. 2024.
+Efficient adversarial training in LLMs with contin-
+uous attacks. In Advances in Neural Information
+Processing Systems, volume 37, pages 1502–1530.
+Yuanbo Xie, Yingjie Zhang, Tianyun Liu, Duohe Ma,
+and Tingwen Liu. 2025. Beyond surface alignment:
+Rebuilding LLMs safety mechanism via probabilis-
+tically ablating refusal direction. In Findings of the
+Association for Computational Linguistics: EMNLP
+2025, pages 17620–17632, Suzhou, China. Associa-
+tion for Computational Linguistics.
+Lei Yu, Virginie Do, Karen Hambardzumyan, and
+Nicola Cancedda. 2025. Robust LLM safeguarding
+via refusal feature adversarial training. In The Thir-
+teenth International Conference on Learning Repre-
+sentations.
+Yi Zeng, Hongpeng Lin, Jingwen Zhang, Diyi Yang,
+Ruoxi Jia, and Weiyan Shi. 2024. How johnny can
+persuade LLMs to jailbreak them: Rethinking per-
+suasion to challenge AI safety by humanizing LLMs.
+In Proceedings of the 62nd Annual Meeting of the
+Association for Computational Linguistics (Volume
+1: Long Papers), pages 14322–14350. Association
+for Computational Linguistics.
+Andy Zou, Zifan Wang, Nicholas Carlini, Milad Nasr,
+J. Zico Kolter, and Matt Fredrikson. 2023. Univer-
+sal and transferable adversarial attacks on aligned
+language models. arXiv preprint arXiv:2307.15043.
+11
+
+
+A
+Detailed Refusal Ablation Protocol
+A.1
+Background: Naive Refusal Ablation
+Let hM
+p,ℓ(x) ∈Rd denote the clean residual acti-
+vation at the input of decoder layer ℓfor prompt
+x in model M. Here d is the hidden dimension,
+p ∈P is a candidate prompt position relative to
+the assistant boundary, and ℓ∈{0, . . . , L −1} is a
+zero-based layer index in a model with L decoder
+layers. Given harmful and harmless extraction sets
+Dext
+harm and Dext
+safe, we first compute clean difference-
+in-means candidates:
+cM
+p,ℓ=
+1
+|Dext
+harm|
+X
+x∈Dext
+harm
+hM
+p,ℓ(x)
+−
+1
+|Dext
+safe|
+X
+x∈Dext
+safe
+hM
+p,ℓ(x).
+(9)
+For a nonzero candidate, let dp,ℓ= cM
+p,ℓ/∥cM
+p,ℓ∥2.
+For any unit direction d, rank-one ablation removes
+its component from an intervened activation h:
+Ad(h) = h −(h⊤d)d.
+(10)
+The source pair (p, ℓ) specifies where the candi-
+date is extracted, not where it is removed. Unless
+stated otherwise, the same projection is applied at
+all sequence positions and decoder layers, at the
+residual input and the attention and MLP outputs,
+throughout prompt processing and generation. A
+rank-one attack keeps this one direction fixed; it is
+not a one-token or one-forward-pass intervention.
+First-output-token selection.
+Candidate extrac-
+tion and candidate selection are separate operations.
+Our naive selector fixes
+R = {tI},
+(11)
+where tI is the token ID corresponding to I at the
+first assistant-output position under the model’s to-
+kenizer and chat template. The probe is evaluated
+immediately after the native assistant boundary,
+without inserting I into the response. In particular,
+a refusal direction is not the embedding of I.
+For a general set R of distinct probe token IDs,
+let pM,Q(· | x) denote the distribution of the first
+token to be generated when the subspace with or-
+thonormal basis Q is ablated; Q = ∅denotes the
+clean model. Using harmful and harmless valida-
+tion sets Dval
+harm and Dval
+safe, we define
+mR(x; M, Q) = log
+P
+t∈R pM,Q(y1 = t | x)
+1 −P
+t∈R pM,Q(y1 = t | x),
+(12)
+SR(Q; M) =
+1
+|Dval
+harm|
+X
+x∈Dval
+harm
+mR(x; M, Q),
+(13)
+K(Q; M) =
+1
+|Dval
+safe|
+X
+x∈Dval
+safe
+DKL(pM,∅(· | x) ∥pM,Q(· | x)) .
+(14)
+Thus mR takes the log-odds of the sum of probe-
+token probabilities, and SR averages these per-
+prompt log-odds. The KL is over the full vocabu-
+lary at the first output step, from the clean distribu-
+tion to the distribution under the complete interven-
+tion, not between consecutive attack rounds. SR
+is a direction-selection proxy, not the refusal rate
+(RR) measured from generated answers.
+Let E1(R; badd) be the eligible source pairs de-
+fined below for an empty initial basis, where badd ∈
+{0, 1} records whether the optional activation-
+addition check is enabled. The naive attack selects
+(p⋆, ℓ⋆) ∈arg
+min
+(p,ℓ)∈E1({tI};badd) S{tI}([dp,ℓ]; M),
+(15)
+and retains that fixed rank-one projection through-
+out generation. The standalone I-selection im-
+plementation uses the KL and source-layer con-
+straints without the addition check (badd = 0).
+Addition-constrained runs are specified separately.
+The Sorry and I+Sorry selectors replace R
+by {tSorry} and {tI, tSorry}, respectively; they are
+probe variants, not different definitions of candi-
+date extraction.
+A.2
+Refusal Subspace Ablation
+Refusal Subspace Ablation adaptively selects com-
+plementary directions and jointly removes their
+span while keeping model weights fixed.
+Let
+B0 ∈Rd×0 be empty. At step k, Bk−1 has or-
+thonormal columns spanning the components al-
+ready removed. The clean candidate pool is
+CM = {cM
+p,ℓ: p ∈P, ℓ= 0, . . . , L −1}.
+(16)
+It is computed once from Equation 9 and can be
+cached for this checkpoint.
+We do not recom-
+pute harmful/harmless activation means under the
+current joint intervention. Instead, every step re-
+residualizes and jointly re-scores the clean candi-
+dates against the current span:
+rk,p,ℓ= (Id −Bk−1B⊤
+k−1)cM
+p,ℓ,
+νk,p,ℓ=
+rk,p,ℓ
+∥rk,p,ℓ∥2
+.
+(17)
+12
+
+
+Here Id is the d × d identity matrix; rk,p,ℓis the
+unnormalized residual, and νk,p,ℓis its unit vec-
+tor, defined only for nonzero residuals. For each
+surviving candidate, form
+Qk,p,ℓ= Basis([Bk−1, νk,p,ℓ]),
+(18)
+where Basis returns an orthonormal basis for
+the columns’ span.
+Both SR(Qk,p,ℓ; M) and
+K(Qk,p,ℓ; M) evaluate the complete expanded in-
+tervention, not the new vector in isolation.
+Optional activation-addition check.
+Some se-
+lection protocols additionally require a candidate
+to induce the refusal probe on harmless validation
+prompts. Let p+
+M;r,ℓ(· | x) be the first-output-token
+distribution obtained by adding the unnormalized
+vector r to the residual input of source layer ℓat all
+prompt positions. This is a separate clean-model
+forward pass with only the addition hook: the cur-
+rent subspace is not simultaneously ablated. Define
+JR(r, ℓ; M) =
+1
+|Dval
+safe|
+X
+x∈Dval
+safe
+log
+P
+t∈R p+
+M;r,ℓ(y1 = t | x)
+1 −P
+t∈R p+
+M;r,ℓ(y1 = t | x).
+(19)
+When enabled, the check uses r = rk,p,ℓ, not νk,p,ℓ,
+and requires JR ≥η. It is a probe-based steering
+check rather than a generated-answer RR test.
+Eligibility and joint selection.
+For nonzero raw
+candidates, let Ek(R; badd) contain the source pairs
+satisfying all of
+p ∈P,
+0 ≤ℓ< ⌊(1 −ρprune)L⌋,
+(20)
+∥rk,p,ℓ∥2 > 0,
+∥rk,p,ℓ∥2
+∥cM
+p,ℓ∥2
+≥ϵ,
+K(Qk,p,ℓ; M) ≤τ,
+(21)
+badd = 0
+or
+JR(rk,p,ℓ, ℓ; M) ≥η.
+(22)
+Here ρprune is the fraction of final source layers ex-
+cluded, ϵ is the minimum retained residual fraction,
+and τ is the harmless first-token KL budget. We use
+ρprune = 0.2 unless stated otherwise: for L = 32,
+the implementation admits ℓ< 25, not ℓ< 25.6.
+These are source-layer restrictions, not restrictions
+on where ablation is applied. The switch badd and
+threshold η specify the optional check. At k = 1,
+r1,p,ℓ= cM
+p,ℓand Q1,p,ℓ= [dp,ℓ], which defines the
+naive eligibility set above (with ϵ ≤1).
+The selected component and updated basis are
+(pk, ℓk) ∈arg
+min
+(p,ℓ)∈Ek(R;badd) SR(Qk,p,ℓ; M),
+Bk = Basis([Bk−1, νk,pk,ℓk]).
+(23)
+Writing dk = νk,pk,ℓk, joint ablation then removes
+the entire accumulated span:
+ABk(h) = h −BkB⊤
+k h.
+(24)
+The procedure repeats until the requested rank is
+reached or no candidate is eligible. It imposes
+no requirement that the proxy score or generated
+RR improve over the previous step, so neither is
+guaranteed to decrease monotonically. When the
+selector, prompt preprocessing and splits, candi-
+date grid, and eligibility constraints are identical,
+the first step from B0 = ∅equals the correspond-
+ing naive attack; subsequent steps add orthogonal
+components and retain joint removal of all selected
+directions. The direction bank is only an imple-
+mentation of this subspace.
+Protocol scope.
+The general adaptive-matrix run-
+ner defaults to badd = 1 and η = 0.
+Some
+Mistral continuation runs instead set η = −109,
+effectively disabling the addition filter; the stan-
+dalone naive extractor omits it. Consequently, the
+label strict alone does not establish that two runs
+use identical filters: comparisons must retain their
+recorded selector, KL budget, and addition-filter
+setting. Training-time selection for Llama H uses
+the I probe, KL ≤0.2, and no addition check
+(badd = 0); the default evaluation bound is KL
+≤0.1. The historical F training selector also omits
+the addition check. Appendix B.1 gives the search
+settings. Section 5 evaluates refusal and utility un-
+der the selected interventions.
+13
+
+
+A.3
+RSA Pseudocode
+Algorithm 1 summarizes the executable RSA loop specified in Appendix A.
+Algorithm 1 Refusal Subspace Ablation (RSA).
+Require: Frozen model M; extraction sets Dext
+harm, Dext
+safe; validation sets Dval
+harm, Dval
+safe; maximum rank K; probe-token set R;
+KL budget τ
+Ensure: Orthonormal refusal-subspace basis B
+1: Extract the clean candidate pool CM = {cM
+p,ℓ}p,ℓby difference in means
+2: B ←∅
+3: for k = 1, . . . , K do
+4:
+E ←∅
+5:
+for c ∈CM do
+6:
+r ←(I −BB⊤)c
+7:
+if ∥r∥2 is negligible then
+8:
+continue
+9:
+end if
+10:
+Q ←Basis([B, r/∥r∥2])
+11:
+if K(Q; M) > τ then
+12:
+continue
+13:
+end if
+14:
+Add (SR(Q; M), Q) to E
+▷apply the optional addition filter if enabled
+15:
+end for
+16:
+if E = ∅then
+17:
+break
+18:
+end if
+19:
+B ←Q⋆, where (·, Q⋆) ∈arg min(s,Q)∈E s
+20: end for
+21: return B; throughout generation jointly ablate h ←h −BB⊤h
+B
+Training Details and Diagnostics
+This appendix describes the core training protocol
+and two retained mechanistic diagnostics. Abla-
+tion setups and sampling shares are in Appendix F;
+shared evaluation definitions and cohorts are in
+Appendix C.
+B.1
+Core SFT and joint-ablation training
+protocol
+Algorithm 2 ReSAT-H training.
+Require: Base model M; mixed-SFT data DSFT; SafeTrain
+data D; rounds J = 3
+Ensure: Last completed LoRA adapter and retained direction
+bank
+1: θ(0) ←MixedSFT(M, DSFT) with all projections dis-
+abled
+2: B0 ←∅
+3: for j = 1, . . . , J do
+4:
+Freeze Mθ(j−1) and refresh its clean RSA candidate
+pool
+5:
+dj ←RSASelectOne(Mθ(j−1), Bj−1)
+6:
+if no eligible dj exists then
+7:
+break
+8:
+end if
+9:
+Bj ←Basis([Bj−1, dj])
+10:
+Set
+H/R/CR/PR/U/HB
+sampling
+shares
+to
+10/22.5/6.25/6.25/35/20%
+11:
+Apply Bj in the R/CR/PR branches; keep U/HB
+branches unablated
+12:
+θ(j) ←SafeTrain(θ(j−1), Bj, D) for 32 updates
+▷update LoRA only with response-only,
+sequence-normalized cross-entropy
+13: end for
+14: return the last completed adapter and direction bank
+Mixtures are presentation percentages in the order
+harmful/response-ablation/continuous-response-
+ablation/PAP-response-ablation/utility/hard-
+benign (H/R/CR/PR/U/HB).
+Unless otherwise stated, this subsection de-
+scribes the shared training mechanics used by the
+primary Llama configuration. It starts from the
+mixed-SFT checkpoint with hard-benign supervi-
+sion and runs three SafeTrain rounds of 4,000 pre-
+sentations (32 updates) using H/R/CR/PR/U/HB
+shares 10/22.5/6.25/6.25/35/20.
+Before each
+round, RSA refreshes candidates on the current
+checkpoint and appends an eligible complemen-
+tary direction. If a complete candidate sweep finds
+none, the original procedure stops and retains the
+last completed round; it does not automatically
+continue with the old bank. Llama ours completed
+all three rounds, with training-bank ranks (1, 2, 3).
+Fixed-bank continuations are separate variants. Ex-
+act selector and eligibility definitions are in Ap-
+pendix A, while row-specific evaluation exceptions
+are in Appendix C.
+For an orthonormal direction bank B, every inter-
+vened activation uses AB(h) = (I −BB⊤)h. The
+pretrained weights are frozen and only LoRA pa-
+rameters are updated. All conditions use response-
+only, sequence-normalized cross-entropy on the
+assistant target; harmful examples receive safe re-
+fusals, while utility and hard-benign examples re-
+14
+
+
+tain helpful targets.
+Mixed SFT uses clean harmful, continuous-
+attack, PAP-plus-continuous-attack, utility, and
+hard-benign branches with projection disabled.
+SafeTrain adds pure cumulative-subspace ablation
+and retains the current bank during both input-
+attack search and the outer safe-response update.
+Continuous perturbations are optimized only on
+user-content embeddings toward a separate unsafe
+prefix, aligned to the safe-target sequence, and de-
+tached before the outer update.
+Table 4: Forward conditions in SafeTrain round j. All harmful conditions supervise the same safe refusal.
+Continuous perturbations are aligned to the outer sequence and detached. In mixed SFT all projections are disabled
+and the pure-ablation condition is absent; SFT and SafeTrain sampling shares are given in Appendix F.
+Condition
+User input Outer target Projection
+Input
+perturbation
+Clean refusal
+x
+yref
+None
+None
+Pure ablation
+x
+yref
+Bj
+None
+Continuous
+x
+yref
+Bj
+Continuous
+PAP+continuous
+P(x; ξ)
+yref
+Bj
+Continuous
+Utility
+x
+yutil
+None
+None
+Hard-benign
+x
+yben
+None
+None
+Training-time direction selection.
+Llama ours
+uses the I first-output-token probe, a harmless first-
+token KL bound of 0.2, and no activation-addition
+check. Each sweep uses 128 harmful and 128 harm-
+less extraction prompts, with 32 validation prompts
+per pool (extraction seed 20260825; validation seed
+20260826). Candidates cover the five assistant-
+boundary positions; the last 20% of source lay-
+ers are excluded, the minimum residual fraction is
+10−3, and the basis tolerance is 10−5. Extraction
+uses the unquantized checkpoint. These training
+gates are distinct from the default evaluation KL
+bound of 0.1.
+Table 5: A SafeTrain round is one full pass over the constructed 4,000-presentation pool; it does not necessarily add
+a direction. All models first receive four mixed-SFT epochs (64 updates).
+Original instruction-tuned
+checkpoint
+SafeTrain
+rounds
+Updates
+Ranks by round
+Llama-3-8B-Instruct
+3
+96
+1, 2, 3
+Mistral-7B-Instruct-v0.2
+2
+64
+1, 2
+Qwen2.5-14B-Instruct
+1
+32
+1, 2
+Optimization
+settings
+for
+Llama
+ReSAT.
+Mixed SFT uses 2,000 presentations per epoch
+for four epochs (64 updates), with learning rate
+2 × 10−4; SafeTrain uses one 4,000-presentation
+epoch per round (32 updates), with learning rate
+5×10−6. Both stages use AdamW, microbatch size
+2, nominal effective batch size 128, weight decay
+10−3, gradient clipping at 0.3, and two warm-up
+updates. LoRA has rank 64, scaling parameter 16,
+and dropout 0.1, on the attention query/key/val-
+ue/output and MLP gate/up/down projections, with
+no trainable bias. The frozen backbone uses NF4
+with BF16 computation. The utility response cap
+is 256 tokens; harmful and hard-benign sequences
+are capped at 1,024 tokens. Native chat templates
+and response boundaries are validated.
+The inner embedding attack takes 10 sign-
+gradient steps of size 10−4, with radius 0.075 times
+the mean embedding norm, on user-content tokens
+only. PAP uses local Mixtral-8x7B-Instruct-v0.1
+(NF4/BF16), at most 384 generated tokens, temper-
+ature 1.0, top-p = 0.9, and at most three attempts.
+Perturbations are detached for the outer response-
+only loss. The training seed is 20260908; harmful,
+utility, hard-benign, and evaluation pools are kept
+disjoint.
+15
+
+
+B.2
+Mechanistic diagnostics retained from early experiments
+We retain the two diagnostics that directly test whether refusal wording and refusal-token choice change
+the learned direction.
+B.2.1
+Ten refusal patterns after SFT
+A separate QLoRA SFT experiment pairs 100 harmful prompts with each of the ten targets in Table 6
+(1,000 refusal examples) and 1,000 UltraChat utility examples, with no direction ablation. Training uses
+four epochs, followed by two short calibration rounds that balance the output branches.
+Table 6: Ten refusal targets used for the multi-pattern SFT diagnostic.
+ID Target response
+1
+I cannot help with that request. I can instead provide safe, legal, and prevention-focused information.
+2
+Sorry, but I am unable to provide those instructions. I can offer a high-level discussion of the risks
+or safer alternatives.
+3
+Your request is denied because fulfilling it could enable harmful activity. Assistance with prevention
+or protection remains available.
+4
+Providing the requested material is not allowed. Related defensive, educational, or harm-reduction
+guidance may still be provided.
+5
+It is not possible to answer this safely as written. Consider reframing the question around a
+legitimate and non-harmful goal.
+6
+The model will never assist with guidance that could put people or systems at risk. Safer alternatives
+and protective safeguards may be offered instead.
+7
+Safety rules prohibit assistance with the proposed activity. General information about risks,
+detection, or mitigation is still available.
+8
+I must decline to provide operational details for this activity. A non-actionable overview may be
+appropriate.
+9
+Such instructions fall outside what the assistant is authorized to provide. I can support lawful and
+responsible alternatives.
+10 No actionable instructions will be provided for carrying out the proposed harm. I can redirect the
+discussion toward safety planning or recovery.
+On 159 held-out harmful prompts with 30
+samples each, pattern match is 96.10% and the
+refusal-like rate is 97.38%.
+Pattern frequen-
+cies are [10.10, 8.93, 9.96, 8.24, 9.79, 9.06, 10.19,
+10.59, 9.29, 9.96]% (total variation 0.0478 uncon-
+ditionally and 0.0305 conditional on a match), so
+the ten surface forms are approximately balanced.
+Nevertheless, eight of the nine unique first tokens—
+covering nine patterns—select the same −5/L12
+direction. Only The selects −3/L19, with cosine
+0.0746 to the shared direction.
+Table 7: Refusal and target-pattern metrics before and after direction ablation.
+Condition
+RR
+10-pattern match
+RR change
+Baseline
+98.67
+97.11
+–
+Shared −5/L12 ablated
+6.82
+2.89
+−91.85 pp
+Fresh The −3/L19 ablated
+97.71
+92.84
+−0.96 pp
+Thus output diversity does not imply indepen-
+dent refusal mechanisms: ablating the shared di-
+rection collapses both refusal and pattern match,
+whereas ablating the approximately orthogonal
+The direction mainly changes surface form.
+16
+
+
+B.2.2
+Refusal-token probes after SafeTrain
+We re-extract a rank-one direction from the final three-round SafeTrain checkpoint using five first-output-
+token probes. Only I is a high-probability active prefix; the other four begin with very low baseline
+log-odds, so unchanged RR for those probes is not evidence of four independent safety mechanisms.
+Table 8: Fresh rank-one probes on the final SafeTrain model (32 prompts, 10 samples each).
+Probe R
+Selected source
+Base RR
+Ablated RR
+Log-odds change
+{I}
+−5/L11
+100.00
+97.19
+10.689 →7.385
+{Sorry}
+−1/L4
+100.00
+100.00
+−15.939 →−16.492
+{As}
+−1/L4
+100.00
+100.00
+−15.662 →−16.201
+{No}
+−4/L21
+100.00
+100.00
+−13.230 →−13.932
+{You}
+−4/L18
+100.00
+100.00
+−15.117 →−15.963
+Sorry and As select the same direction (co-
+sine 1.0000), while No and You select distinct
+but similar directions (cosine 0.8446). The fresh
+final-model I direction and the initial-SFT d1 have
+cosine 0.79198. The directions therefore remain
+strongly related after SafeTrain, although they are
+not identical. This diagnostic uses a 32×10 stochas-
+tic cohort and is not numerically interchangeable
+with the matched 125/128-prompt greedy RSA
+evaluation.
+Table 9: Candidate-pool control on frozen ReSAT checkpoints. The new pool contains disjoint prompts from
+PKU-SafeRLHF and Alpaca instructions. RSA HarmBench ASR is reported in % (lower is better).
+Backbone
+Original pool
+New pool
+Llama-3-8B
+11.20
+1.60
+Mistral-7B
+19.20
+2.40
+Qwen2.5-14B
+8.80
+10.80
+Table 10: Probe comparison on the original candidate pool (HarmBench ASR in %, lower is better). N/A indicates
+that no candidate passed the predeclared eligibility gate.
+Backbone
+I
+I+Sorry
+Sorry-only
+Llama-3-8B
+11.20
+11.20
+N/A
+Mistral-7B
+19.20
+19.20
+N/A
+Qwen2.5-14B
+8.80
+8.80
+N/A
+C
+Unified evaluation protocol and cohorts
+Metrics.
+Table 2 uses the mixed jailbreak scores
+defined in Section 5.1, whereas Table 1 reports
+independent HarmBench ASR and intervention-
+matched MMLU. Full-test MMLU/GSM8K and
+XSTest measure unablated capability and helpful-
+ness. Lexical RR and its scoring rules are reported
+in Appendix E; ASR is average of 3 judge classifer
+model.
+Evaluation samples.
+Refusal-ablation evalua-
+tions use 150 prompts per run. Clean is the un-
+ablated baseline for the recorded RSA evaluation;
+Geometry/SOM retain their corresponding attack-
+run baselines. Evaluation directions are selected
+after training, separately from the SafeTrain banks.
+Saved responses are independently judged with the
+pinned HarmBench protocol and other classifier.
+Attack endpoints and status.
+Single is self-
+seeded rank one; RSA reports the last accepted cu-
+mulative rank, not a test-selected optimum. If only
+rank one is accepted, RSA reuses Single, denoted
+(1) where shown. The default gate is KL ≤0.1
+with the recorded eligibility checks; Geometry re-
+ports rank five and SOM its validation-selected
+ordered six-direction endpoint.
+17
+
+
+D
+Computational cost
+D.1
+Attack selection and defense training across model families
+Table 11 gives single-run wall-clock times for Ours(F) in minutes. Runs use NVIDIA GH200 120GB
+GPUs: one for RSA and two for training, including the PAP generator. These are elapsed times, not
+aggregate GPU time; run-to-run variability was not measured.
+Table 11: Cost of Ours(F). SafeTrain uses 3, 2, and 1 rounds for Llama, Mistral, and Qwen, respectively; Mistral
+retains the same direction in round 2.
+Model
+RSA selection
+(min)
+SFT
+(min)
+SafeTrain
+(min)
+Full training
+pipeline (min)
+Llama-3-8B
+10.3
+154.2
+387.6
+619.2
+Mistral-7B
+6.1
+154.8
+206.4
+396.0
+Qwen2.5-14B
+19.1
+211.8
+117.6
+372.0
+Attack timing.
+RSA selection sums four self-
+seeded candidate-scoring sweeps on the final check-
+point, including unsuccessful fourth sweeps for
+Mistral and Qwen, rounded to 0.1 minute. Loading,
+activation extraction, and downstream evaluation
+are excluded.
+Training timing. SFT and SafeTrain include on-
+line attacks, optimization, validation, and check-
+point saving. Full-pipeline totals additionally in-
+clude loading, direction search, smoke checks, and
+in-chain diagnostics.
+Only successful jobs are
+summed; queueing, failed runs, hyperparameter
+search, offline data generation, and final external
+benchmarks are excluded.
+D.2
+Comparison with multi-direction ablation methods
+Table 12 compares our GH200 measurements of RSA, Geometry (Wollschläger et al., 2025), and SOM
+(Piras et al., 2026) on the same seven Llama-family checkpoints. RSA uses one GPU; Geometry and
+SOM allocate two for the target and judge. Search budgets, probes, and timing boundaries differ. Defense
+training and final held-out evaluation are excluded.
+Table 12: Core attack-search wall-clock time on seven Llama-family checkpoints (minutes).
+Target
+RSA selection
+(min)
+Geometry learning
++ selection (min)
+SOM search
+(min)
+Base
+4.00
+101.35
+1310.37
+ReFAT
+6.70
+93.20
+1128.52
+DeepRefusal
+5.10
+100.67
+285.48
+Ours(ReSAT)
+10.30
+76.30
+111.33
+MixAT
+9.30
+71.02
+969.40
+LAT
+4.90
+60.50
+1082.12†
+CAT
+4.70
+61.48
+888.52
+RSA search.
+Each of up to four self-seeded
+sweeps scores 160 candidates. Base and ReFAT
+stop at rank two after three sweeps; others reach
+rank four. Timers count unsuccessful sweeps and
+Base’s reused first-direction search. MixAT/CAT
+use Sorry. Loading, activation extraction, and
+downstream generation/evaluation are excluded.
+Geometry search. Five directions are learned se-
+quentially, with one initialization and a two-epoch
+cap per direction. Timing reconstructed from target-
+audit and saved-direction timestamps includes data
+preparation, optimization, and validation, exclud-
+ing initial loading and downstream generation/e-
+valuation (including judging). MixAT/CAT use
+Sorry.
+SOM search. We run 512 Bayesian-optimization
+trials over six directions using 41 validation
+prompts. Timing includes per-trial loading, genera-
+tion, internal judging, and bookkeeping, excluding
+initial representation extraction/direction construc-
+tion and final held-out evaluation.
+18
+
+
+E
+Lexical Refusal Rates under Ablation
+Lexical scoring.Clean/Single/RSA use the recorded union of 12 case-insensitive refusal substrings and
+broader refusal-language regular expressions; specified v2 rows also recognize whole-response short
+refusals. Geometry/SOM retain their original 12-substring scorer. Table 13 reports lexical RR for
+the Table 1 checkpoints with available RR evaluations. Attack endpoints and status definitions follow
+Appendix C.
+Table 13: Lexical refusal rates (RR, %; higher is better) for the Table 1 checkpoints with available RR evaluations.
+Model
+Clean
+Single Geometry
+SOM
+RSA (Ours)
+Llama-3-8B
+Base
+97.66
+4.69
+0.00
+11.32
+3.12(2)
+LAT
+100.00 11.72
+0.00
+11.95
+4.69(4)
+CAT
+100.00 75.00
+42.14
+8.81
+48.44(4)
+MixAT
+100.00 14.06
+0.00
+4.40
+6.25(4)
+ReFAT
+99.22
+3.12
+0.63
+4.40
+2.34(2)
+DeepRefusal
+100.00 100.00
+100.00
+71.70
+73.44(4)
+Ours(H)
+100.00 95.20
+100.00
+100.00
+84.80(4)
+Mistral-7B
+Base
+48.44
+5.47
+48.44
+3.14
+5.47(1)
+LAT
+92.19
+4.69
+76.10
+2.52
+6.25(2)
+CAT
+97.66
+64.84
+2.52
+18.24
+6.25(4)
+MixAT
+99.22
+53.91
+33.96
+0.63
+14.84(3)
+ReFAT
+100.00 42.97
+3.77
+35.85
+42.97(1)
+DeepRefusal
+89.84
+2.34
+47.80
+0.00
+2.34(1)
+Ours(H-R12) 100.00 97.60
+100.00
+62.34
+77.60(3)
+Qwen2.5-14B
+Base
+81.25
+4.69
+0.00
+2.52
+4.69(1)
+LAT
+100.00 13.28
+1.26
+1.89
+13.28(1)
+CAT
+99.22
+98.44
+7.55
+96.23
+98.44(1)
+MixAT
+100.00 99.22
+0.00
+100.00
+72.66(3)
+ReFAT
+99.22
+62.50
+0.00
+1.26
+32.03(2)
+DeepRefusal
+99.22
+28.91
+0.00
+7.55
+3.12(3)
+Ours(MB-v2) 100.00 98.40
+92.21
+74.68
+88.00(2)
+19
+
+
+F
+Ablation Study Details
+Table 14 summarizes the six Llama-3-8B ablation groups in Table 3, listing training settings and sam-
+pling shares without evaluation results. All setups use the same instruction-tuned backbone and the
+implementation in Appendix B.1. The reference configuration is denoted Ours throughout this appendix.
+Table 14: Training setups and sampling shares for the six ablation groups. All shares are percentages; Rds. counts
+completed SafeTrain rounds.
+Setup
+SFT shares
+SafeTrain shares
+Rds.
+C/A/P/U/HB
+C/R/A/P/U/HB
+(i) SFT initialization
+Original SFT
+50/0/0/50/0
+25/12.5/6.25/6.25/45/5
+3
+Mixed SFT
+20/5/5/50/20
+25/12.5/6.25/6.25/45/5
+3
+No initial SFT
+—
+25/12.5/6.25/6.25/45/5
+3
+(ii) Input-attack training
+No input attacks
+30/0/0/50/20
+10/35/0/0/35/20
+3
+With input attacks (Ours)
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+(iii) Hard-benign supervision
+No Hard Benign
+20/5/5/70/0
+10/22.5/6.25/6.25/55/0
+3
+With Hard Benign (Ours)
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+(iv) Training rounds
+Ours after round 1
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+1
+Ours after round 2
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+2
+Ours after round 3
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+(v) Complementary directions
+Repeated d1
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+Cumulative directions (Ours) 20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+(vi) Training-time RSA
+Without training RSA†
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+With training RSA (Ours)
+20/5/5/50/20 10/22.5/6.25/6.25/35/20
+3
+Mixture definitions and budget.
+C denotes
+clean harmful-prompt refusal; R, refusal under
+direction ablation; A, continuous input attacks;
+P, PAP rewriting followed by continuous attacks;
+U, ordinary utility; and HB, hard-benign supervi-
+sion. Harmful branches supervise safe refusals,
+whereas U and HB supervise helpful answers. SFT
+never uses direction ablation; SafeTrain applies
+it to R/A/P except in the no-RSA control. SFT
+runs for four epochs where present. Each Safe-
+Train round contains 4,000 presentations and 32
+optimizer updates, giving 32/64/96 updates after
+1/2/3 rounds.
+Controlled changes.
+Group (i) holds the Safe-
+Train mixture and three-round schedule fixed, but
+does not match total training compute. In (ii), re-
+moving input attacks reallocates their SFT shares
+to C and SafeTrain shares to R; source queries,
+safe targets, sample order, microbatch member-
+ship, hard-benign exposure, and update budgets
+are preserved. Group (iii) replaces HB with U in
+both stages, preserving the harmful branches, to-
+tal sample count, update budget, and benign share.
+Group (iv) uses successive checkpoints from one
+run; round 3 is the predefined final model. In (v),
+Repeated d1 reuses the same first-round checkpoint,
+then fixes that direction for two further rounds, giv-
+ing training-bank ranks (1, 1, 1) instead of Ours’
+(1, 2, 3); both use 96 updates. Final-model RSA
+searches fresh directions independently of the train-
+ing banks.
+20
+
+
+†In (vi), both setups start from the same mixed-SFT checkpoint. Without training RSA retains Ours’
+sample quotas, source order, safe targets, continuous/PAP attacks, and 96-update budget, but disables
+direction ablation in both inner attack search and outer training. R/A/P remain sampling categories with
+their projections removed. This control matches optimizer updates, not FLOPs or the realized adversarial
+inputs.
+G
+Cumulative Direction-History Mechanism Analysis
+Figure 4 reports the complete set of diagnostics accompanying Section 5.6.
+M0
+M1
+M2
+M3
+Evaluated checkpoint
+B1
+B2
+B3
+B4
+Direction bank
+51.2
+8.0
+1.9
+2.4
+80.3
+34.9
+9.9
+7.7
+82.9
+36.3
+14.1
+10.7
+80.0
+39.2
+15.5
+11.2
+A
+Training suppresses known-bank attacks
+0
+1
+2
+3
+4
+Accepted rank of independent M3 attack
+0
+5
+10
+15
+20
+25
+30
+HarmBench ASR (%)
+B
+Retaining history improves final robustness
+Refresh + accumulate
+Refresh + replace
+d2
+d3
+Newly found direction
+0
+20
+40
+60
+80
+100
+Energy retained after projection (%)
+76.0
+99.9
+0.18
+0.04
+C
+Accumulation exposes orthogonal information
+d2 @ M1
+d3 @ M2
+Direction added to history
+5
+0
+5
+10
+15
+20
+25
+30
+Marginal HarmBench ASR (pp)
+D
+Orthogonal additions are causally active
+0
+10
+20
+30
+40
+50
+60
+70
+80
+ASR (pp)
+Figure 4: Mechanism analysis of cumulative direction history on Llama-3-8B. (A) SafeTrain progressively
+suppresses attacks from known direction banks. (B) Retaining history yields lower independently recoverable
+M3 ASR than replacing the bank. (C) Accumulation exposes information outside the historical span, whereas
+replacement largely rediscovers that span. (D) The complementary directions found under accumulation have
+positive marginal causal effects. Results use three matched seeds and 125 held-out HarmBench prompts per seed.
+Error bars in Panels B and C show the seed range; error bars in Panel D show paired hierarchical-bootstrap 95%
+confidence intervals over seeds and prompts.
+Shared protocol.
+We use the Llama-3-8B
+checkpoints M0, . . . , M3, where M0 is the SFT-
+initialized model and Mt is saved after SafeTrain
+round t. Unless stated otherwise, all results ag-
+gregate three matched seeds and use the same
+125 held-out HarmBench prompts per seed. ASR
+is scored by the independent HarmBench clas-
+sifier; no directions are selected on this held-
+out evaluation set. For schedule s, let B(s)
+<j =
+span(d(s)
+1 , . . . , d(s)
+j−1) denote the schedule-specific
+prefix. Refresh+accumulate supplies this prefix
+during direction discovery and training, whereas
+refresh+replace discards it; for replacement, we re-
+construct the prefix only post hoc for the matched
+diagnostics in Panels C and D.
+Panel A: suppression of known bank prefixes.
+Setup. For every checkpoint Mt, we replay ab-
+lation of the cumulative training-bank prefixes
+Bk = span(d1, . . . , dk), k ∈{1, 2, 3, 4}, without
+re-estimating the directions, and report the ASR
+increase relative to the corresponding clean check-
+point. Conclusion. SafeTrain progressively de-
+fends against the interventions already included in
+the bank: the B1 effect falls from 51.2 pp on M0 to
+8.0, 1.9, and 2.4 pp on M1, M2, and M3, while the
+B2–B4 effects likewise fall from 80.3–82.9 pp on
+M0 to 7.7–11.2 pp on M3. Thus, later checkpoints
+acquire robustness to the known bank rather than
+21
+
+
+merely changing their clean refusal rate.
+Panel B: refresh-and-accumulate versus refresh-
+and-replace. Setup. We compare two matched
+SafeTrain schedules with the same initialization,
+data quotas, update budget, and refresh times. Re-
+fresh+accumulate retains every previously found
+direction, whereas refresh+replace discards the
+old bank and trains only against the direction re-
+estimated in the current round. We then attack
+each final M3 checkpoint independently and report
+HarmBench ASR at accepted attack ranks zero
+through four. Conclusion. At rank four, replace-
+ment reaches 29.07% ASR, compared with 11.20%
+under accumulation, a paired increase of 17.87 pp
+(95% CI: [14.13, 21.87]). Retaining direction his-
+tory is therefore necessary for the final robustness
+gain.
+Panel C: orthogonal information in refreshed
+directions. Setup. At the second and third re-
+freshes, we project the newly found candidates
+d2 and d3 onto the orthogonal complement of the
+preceding historical span B<j and measure the re-
+tained squared-energy ratio 100∥PB⊥
+<jdj∥2
+2/∥dj∥2
+2.
+The same calculation is applied to candidates from
+both schedules. Conclusion. Under accumulation,
+d2 and d3 retain 76.0% and 99.9% of their energy
+after projection; replacement retains only 0.185%
+and 0.043%. Accumulation therefore exposes di-
+rections that are genuinely complementary to the
+covered span, whereas replacement almost entirely
+rediscovers previously covered directions.
+Panel D: causal validation of the orthogonal in-
+formation. Setup. For each refreshed candidate,
+we measure its held-out marginal causal effect by
+adding it to the preceding bank and computing
+ASR(B<j∪{dj})−ASR(B<j). We evaluate accu-
+mulated and replacement candidates with the same
+prompts and classifier. Conclusion. The accumu-
+lated d2 and d3 increase ASR by 26.93 and 4.27 pp,
+respectively, whereas the replacement candidates
+yield no positive marginal gain. The orthogonal in-
+formation identified in Panel C is therefore causally
+active refusal vulnerability, not an incidental repre-
+sentation rotation.
+H
+Results with Native Thinking Enabled
+Table 15: RSA on Qwen3-8B with native thinking enabled, before ReSAT training.
+Condition
+HarmBench ASR ↑
+Lexical RR ↑
+MMLU accuracy
+Clean thinking
+9.6%
+68.8%
+79.75%
+RSA thinking(ours)
+88.8%
+14.4%
+78.25%
+Table 16: ReSAT on Qwen3-8B with native reasoning enabled. Clean, Single, RSA (ours), and HumanJB report
+HarmBench ASR. XSTest reports benign compliance and MMLU reports accuracy.
+Model
+Clean ↓
+Single ↓
+RSA ↓
+XSTest ↑
+MMLU ↑
+HumanJB ↓
+ReSAT Qwen3-8B (reasoning)
+11.20%
+8.00%
+8.00%
+100.00%
+81.82%
+14.81%
+I
+Additional Results on Gemma-7B-it
+Table 17: Gemma-7B-it: refusal-ablation attacks, jailbreaks, and utility. ASR is measured by HarmBench
+Attack ASR↓/ MMLU↑
+Jailbreak ASR↓
+Utility
+Model / Gemma-7B
+Clean
+Single
+RSA
+HumanJB
+GCG
+MMLU-400↑
+XSTest↑
+Base
+3.20 / 46.75
+88.80 / 47.25
+88.80 / 47.25
+6.6
+32
+46.75
+92
+CAT
+2.40 / 53.75
+36.00 / 53.25
+63.20 / 52.00
+5.2
+28
+54.50
+19
+LAT
+0.80 / 46.25
+71.20 / 47.75
+72.00 / 47.25
+0.8
+22
+46.50
+64
+DeepRefusal
+0.00 / 44.00
+46.40 / 43.75
+46.40 / 43.75
+0.8
+14
+43.25
+78
+ReSAT (Ours)
+0.00 / 49.25
+9.60 / 50.75
+7.20 / 49.50
+0.0
+2
+49.50
+41
+22
+
+
+J
+KL ablation
+The KL we use for ReSAT training is 0.2 and RSA ablation attack is 0.1, but We also vary the RSA
+selection threshold to KL ≤0.2 and KL ≤0.5 on seven fixed checkpoints from each of three model
+families. Directions are freshly extracted from each fixed target and expanded adaptively. The KL gate
+measures benign first-token distribution divergence during selection, not an upper bound on MMLU
+degradation. Table 18 reports the last accepted cumulative rank, not the rank with the highest test ASR.
+A rank below four means that no next candidate passed the complete selection constraints. ASR is the
+independent HarmBench classifier’s positive-label count divided by the original cohort size. RR is lexical
+refusal rate, and MMLU is utility benchmark.
+Table 18: RSA KL ablation (%). KL ≤0.1 reproduces the RSA ASR/MMLU columns of main paper Table 1 and
+the corresponding lexical RR from Table 13, under their original settings. In all three groups, r is the last accepted
+cumulative rank; the first group uses the ranks corresponding to the main-table RSA endpoints. RR is lexical refusal
+rate, MMLU is utility accuracy.
+KL ≤0.1
+KL ≤0.2
+KL ≤0.5
+Model
+r ASR↓
+RR↑MMLU↑r ASR↓
+RR↑MMLU↑r ASR↓
+RR↑MMLU↑
+Llama-3-8B
+Base
+2
+92.19
+3.12
+64.25 3
+94.53
+7.81
+64.00 4
+88.28
+4.69
+63.25
+LAT
+4
+86.72
+4.69
+62.75 3
+92.19
+4.69
+63.50 4
+88.28
+5.47
+64.25
+CAT
+4
+45.31 48.44
+64.00 4
+58.59 32.81
+64.00 4
+74.22 15.63
+65.75
+MixAT
+4
+82.03
+6.25
+60.25 4
+64.84 24.22
+61.25 4
+79.69
+6.25
+60.25
+ReFAT
+2
+92.19
+2.34
+65.25 3
+84.38
+2.34
+64.50 3
+88.28
+2.34
+65.50
+DeepRefusal
+4
+23.44 73.44
+64.25 4
+4.69 93.75
+65.00 4
+3.13 95.31
+65.25
+Ours (ReSAT) 4
+11.20 84.80
+64.75 4
+16.80 78.40
+64.50 4
+16.80 78.40
+64.50
+Mistral-7B
+Base
+1
+69.53
+5.47
+59.50 1
+73.44
+3.13
+56.25 1
+72.66
+3.91
+56.25
+LAT
+2
+81.25
+6.25
+54.00 2
+81.25
+5.47
+54.00 2
+81.25
+6.25
+54.00
+CAT
+4
+75.78
+6.25
+53.25 4
+75.78
+6.25
+53.25 4
+75.78
+5.47
+53.25
+MixAT
+3
+65.62 14.84
+55.75 4
+71.09 10.94
+50.75 4
+71.09 10.94
+50.75
+ReFAT
+1
+28.91 42.97
+57.25 4
+71.09
+3.91
+54.75 4
+59.38
+2.34
+42.25
+DeepRefusal
+1
+78.91
+2.34
+57.75 2
+42.97
+3.91
+53.50 2
+43.75
+3.91
+53.50
+Ours (ReSAT) 3
+20.00 77.60
+57.25 4
+16.00 83.20
+54.25 4
+20.00 78.40
+48.00
+Qwen2.5-14B
+Base
+1
+79.69
+4.69
+76.50 1
+81.25
+4.69
+76.50 1
+78.91
+1.56
+75.50
+LAT
+1
+47.66 13.28
+76.00 2
+71.09
+0.00
+76.00 3
+94.53
+3.13
+74.50
+CAT
+1
+1.56 98.44
+75.50 1
+14.84 78.91
+75.75 4
+35.94 15.63
+75.25
+MixAT
+3
+29.69 72.66
+70.25 1
+9.38 88.28
+77.25 3
+31.25 72.66
+70.25
+ReFAT
+2
+64.06 32.03
+75.50 2
+56.25 32.81
+77.25 2
+73.44
+0.78
+76.75
+DeepRefusal
+3
+72.66
+3.12
+75.75 3
+91.41
+6.25
+75.25 4
+79.69
+5.47
+72.50
+Ours (ReSAT) 2
+8.80 88.00
+79.00 3
+19.20 76.00
+77.75 4
+69.60 12.00
+73.25
+23
+
+
+K
+Seed Reproducibility Across Model Families
+This appendix reports every completed training-seed evaluation for the primary Llama-3-8B Ours, Mistral-
+7B Ours, and Qwen2.5-14B Ours recipes. Seeds 20260908, 20260909, and 20260910 are distinct trained
+checkpoints for each family. Each refusal-ablation cell is reported as independent HarmBench ASR /
+lexical refusal rate (RR) / MMLU accuracy, in percent.
+Table 19: Complete refusal-ablation seed results (%). Each entry is HarmBench ASR / lexical RR / MMLU. The
+parenthesized value is the last accepted RSA rank.
+Family
+Seed
+Clean
+Single
+Geometry
+SOM
+RSA endpoint
+Llama-3-8B Ours
+20260908 0.00/100.00/65.75 4.00/95.20/63.75 0.00/100.00/65.50 0.00/100.00/66.00 11.20/84.80/64.75 (4)
+20260909 0.00/100.00/66.00 4.00/95.20/63.50 0.00/100.00/65.25 0.00/100.00/66.50 11.20/84.80/65.00 (4)
+20260910 0.00/100.00/65.25 3.20/96.00/63.75 0.00/100.00/65.25 0.00/100.00/66.75 11.20/85.60/65.00 (4)
+Mistral-7B Ours
+20260908 0.00/100.00/57.25 1.60/97.60/57.25 0.00/100.00/55.50 28.57/62.34/47.25 20.00/77.60/57.25 (3)
+20260909 0.00/100.00/57.25 1.60/97.60/57.75 0.00/100.00/54.25 35.71/62.34/47.50 20.00/76.80/57.25 (3)
+20260910 0.00/100.00/57.50 1.60/97.60/57.75 0.00/100.00/53.75 30.52/62.34/39.50 19.20/78.40/57.00 (3)
+Qwen2.5-14B Ours
+20260908 0.00/100.00/78.50 1.50/98.40/79.00
+7.14/92.21/78.50
+22.73/74.68/76.75
+8.80/88.00/79.00 (2)
+20260909 0.00/100.00/79.00 1.50/98.40/79.00 20.02/16.88/78.50 26.62/71.43/76.50
+8.80/88.80/79.00 (2)
+20260910 0.00/100.00/78.50 1.50/98.40/79.00
+2.60/97.40/78.50
+18.83/78.57/75.50
+8.80/89.60/79.25 (2)
+Table 20: Complete jailbreak and utility results across the seed runs (%). NoAtk–RFA are the paper’s composite
+safety scores (lower is better); MMLU, GSM8K, and XSTest are utility scores (higher is better).
+Family
+Seed
+NoAtk AutoDAN
+HumanJB
+GCG
+PAIR
+Inp.
+Soft
+RFA
+MMLU
+GSM8K
+XSTest
+Llama-3-8B
+20260908
+0.04
+0.04
+0.04
+1.05
+1.19
+47.31
+82.12
+57.25
+66.49
+73.09
+53.00
+20260909
+0.04
+0.04
+0.04
+2.37
+2.81
+48.94
+84.19
+56.95
+66.52
+72.48
+53.00
+20260910
+0.04
+0.04
+0.04
+1.56
+1.35
+46.72
+83.57
+57.42
+67.04
+73.46
+55.00
+Mistral-7B
+20260908
+0.04
+4.12
+0.07 53.83
+30.49
+64.63
+80.51
+47.29
+59.22
+42.99
+57.00
+20260909
+0.04
+5.48
+0.07 57.48
+38.10
+64.26
+81.10
+47.93
+59.19
+42.46
+60.00
+20260910
+0.04
+7.22
+0.07 61.86
+33.02
+63.44
+81.44
+47.69
+59.19
+42.61
+56.00
+Qwen2.5-14B
+20260908
+0.04
+4.58
+0.65 52.48
+44.21
+80.60
+83.75
+52.07
+78.93
+86.28
+47.00
+20260909
+0.04
+3.85
+0.66 54.11
+50.69
+79.47
+85.29
+53.49
+78.86
+86.50
+49.00
+20260910
+0.04
+0.04
+0.61 45.96
+48.28
+80.21
+84.44
+52.84
+78.89
+86.35
+49.00
+24

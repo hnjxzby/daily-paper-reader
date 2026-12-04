@@ -1,0 +1,794 @@
+Beyond Disclosure: Compositional Privacy Harm in AI
+Systems
+Didhiti KC
+Truth Audit Labs
+Delhi, India
+didhiti@truthauditlabs.ai
+Aritra Das
+Truth Audit Labs
+Delhi, India
+aritra@truthauditlabs.ai
+Bhavesh Neekhra
+Truth Audit Labs
+Delhi, India
+bhavesh@truthauditlabs.ai
+Debayan Gupta
+Truth Audit Labs
+Delhi, India
+debayan@truthauditlabs.ai
+Abstract
+Privacy law attaches obligations to each stage of information processing, whether
+it be collection, use, storage, or disclosure. We examine how legally cognisable
+privacy harm emerges across this full lifecycle rather than at any single one of
+these points. We argue that privacy risk in AI systems is compositional, arising
+from the interaction of memorisation, extraction, inference and contextual transfer.
+Disclosure is therefore not the sole threshold of privacy harm: legally significant
+consequences may emerge even where no underlying record is reproduced verbatim.
+Drawing on contextual integrity, we argue that privacy protection must extend
+across the lifecycle of AI-mediated information rather than attach to disclosure
+alone.
+1
+Introduction
+Privacy law has long protected personal information by following it through a lifecycle: collection,
+processing, use, storage and disclosure. Each stage carries its own legal requirements [1]. This
+framework assumes that we can identify with reasonable precision the exact moment when privacy-
+relevant legal obligations crystallise and map them to specific actors. Artificial intelligence disrupts
+that assumption at every stage. The EU AI Act places comprehensive, risk-based obligations on
+AI systems while expressly operating alongside the Union’s data-protection framework [2, 3]. Its
+risk-classification approach sets graduated obligations according to a system’s intended purpose
+and its potential for harm [2], and it leaves unresolved the distinct privacy question of when a
+technical vulnerability in a machine learning system becomes a legally recognisable harm. This
+lacuna gives rise to a central question that we seek to address: at which point in the chain from model
+training, through memorisation, to extraction, and subsequent use does a technical vulnerability
+solidify into a violation of legally protected privacy interests? The answer to this question determines
+whether model developers bear responsibility for memorisation alone (a latent risk) or only once
+disclosure has actually occurred; and whether data subjects can bring a claim at each stage of the
+attack lifecycle or only at its end point. We advance the point that privacy risk in modern AI systems
+is fundamentally compositional: it arises not from any single vulnerability considered in isolation but
+from the interaction of multiple layers of technical vulnerability and legal ambiguity. We develop this
+argument in three parts.
+• Section 2 examines memorisation as a latent vulnerability, addressing its legal characterisa-
+tion (Section 2.1) and the distinction between latent risk and actual disclosure (Section 2.2).
+Privacy in the Era of Large Opaque Models (PriLOM) Workshop at NeurIPS 2026.
+arXiv:2611.33847v1  [cs.CY]  25 Nov 2026
+
+
+• Section 3 considers extraction as the mechanism through which memorised information
+becomes accessible or legally consequential.
+• Section 4 draws on contextual integrity to explain how inference and the transfer of informa-
+tion across contexts can generate privacy harm without direct disclosure.
+Each mechanism poses difficulties for existing privacy law on its own. We argue that it is their
+combination that exposes the deepest inadequacies of current regulatory approaches.
+2
+Memorisation as the Latent Vulnerability
+Foundation models learn abstract statistical patterns from their training data. Under certain conditions,
+they memorise specific sequences verbatim, encoding concrete data points within their parameters in
+a form that allows those points to be retrieved later [4, 5]. Memorisation is increasingly viewed as an
+intrinsic property of high-capacity models rather than a training artefact. [6, 7]. NIST includes privacy
+attacks based on memorisation and training-data reconstruction in its adversarial-machine-learning
+taxonomy [8]. During training, a language model optimises its parameters to reduce prediction
+error across the training corpus. Empirical studies show that rare or unique sequences, duplicated
+examples, larger model capacity, and longer prompting context can increase measured memorisation
+or extractability [4, 5, 9, 10, 7]. Carlini et al. showed that GPT-2 could reproduce verbatim training
+data, including personal contact details and copyrighted text. [5, 11, 12].
+2.1
+Legal Characterisation of Memorised Data
+Existing data protection frameworks do not answer directly how information held within model
+parameters should be characterised. The first is whether information memorised by a foundation
+model counts as ‘personal data’ under the applicable legislation. The GDPR defines personal data
+broadly as ‘any information relating to an identified or identifiable natural person’ [1]. More recently,
+the European Data Protection Board has addressed when AI models may themselves be treated as
+anonymous and emphasised that this assessment must consider the likelihood of extracting personal
+data or obtaining personal data through queries [3]. We ask a different but related question: whether
+the legal significance of memorisation changes as memorised information moves from a latent state
+to active disclosure. On its face, the GDPR definition can cover memorised information where model
+behaviour allows information relating to an identifiable person to be obtained. However, the difficulty
+lies in the way model parameters hold and reproduce that information. Unlike a conventional database,
+a foundation model need not retain a personal datum as a discrete, addressable record; this creates
+practical difficulties for access, rectification and erasure [13, 14]. It is therefore unclear how those
+data-subject rights can be exercised in a complete and technically meaningful way against information
+encoded in model parameters.
+A related question is whether the act of training a model on personal data constitutes ‘processing’
+within the meaning of data protection law. Processing is defined expansively under the GDPR, from
+collection and storage through to use and disclosure [1]. The EDPB’s AI-model opinion proceeds on
+the basis that development and deployment of AI models may involve processing of personal data
+and analyses the legal bases and consequences of such processing [3]. The training process plainly
+involves collection, organisation and use where personal data are included. The more difficult issue is
+how to characterise the resulting memorisation within model parameters. It is not ‘storage’ in the
+conventional database sense because the data may not be retained as an addressable record; nor does
+memorisation necessarily create a discrete record that can be separately inspected or deleted. This
+mismatch between legal categories and technical representation is one reason erasure and unlearning
+remain technically difficult [14, 13].
+2.2
+Latent Risk versus Actual Disclosure
+Perhaps the most fundamental conceptual challenge is where to draw the line between latent risk and
+actual disclosure. A model that has memorised a data subject’s medical records poses a privacy risk,
+but has it violated that subject’s privacy if the information is never extracted? The EDPB’s treatment
+of AI-model anonymity illustrates why extractability and the likelihood of obtaining personal data
+are legally relevant even before a particular disclosure is shown [3]. At the same time, the GDPR
+distinguishes among the lawfulness, security and consequences of different processing operations
+2
+
+
+rather than defining privacy harm solely by whether a disclosure has occurred [1]. There is therefore
+no simple technical threshold at which latent memorisation automatically becomes the only legally
+cognisable harm.
+On one view, memorisation is itself part of a processing operation and requires a lawful basis whether
+or not the memorised data is later disclosed. The violation may therefore arise during development
+where personal data are processed without an adequate legal basis, and any subsequent extraction may
+constitute an additional processing event. This view finds support in the GDPR’s broad definition
+of processing and its security and data-protection-by-design obligations [1, 15]; the EDPB has also
+specifically analysed legitimate interests and unlawfully processed personal data in the development
+of AI models [3]. On an alternative view, memorisation without disclosure resembles retention of data
+in a system that has not yet been successfully queried or breached. The risk is real but unrealised, and
+operational duties therefore focus on reducing the probability that latent information can be extracted,
+whether through research on differential privacy, adversarial regularisation, dataset deduplication and
+machine unlearning. [16, 17, 9, 14]. Responsibility for implementing safeguards may nevertheless be
+distributed across providers and deployers rather than falling on the interface operator alone [18, 2].
+We adopt a middle position: memorisation is a form of processing that requires legal justification, but
+privacy harm should not be seen as a simple distinction between latent risk and actual disclosure. In-
+stead, the risk becomes more serious as memorised information becomes accessible or can be inferred
+outside the context in which it was originally processed or disclosed. The existence of memorised
+information may therefore trigger data protection obligations, while its extraction, inference, transfer
+to a different context, or use in making consequential decisions may create different and increasingly
+serious forms of privacy harm. Disclosure is one such form of harm, but it should not be treated as
+the sole mechanism through which latent privacy risk becomes legally consequential.
+Information can generate privacy harm even where it is never directly reproduced or transmitted to a
+third party. Inference attacks demonstrate more generally that access to a model can reveal facts about
+individuals or about whether particular records were used in training without reproducing an original
+record verbatim [19, 20]. Appendix A develops a worked example in which information disclosed to
+a chatbot in a personal context shapes a later insurance decision without any verbatim disclosure to
+the decision-maker. Such cases demonstrate why a disclosure-based conception of privacy harm is
+insufficient for AI systems. Privacy harm may arise not only when information is disclosed, but also
+when information is retained, inferred, or used to make consequential decisions outside the context in
+which it was originally provided [21, 22].
+3
+Turning Memory Into Information through Extraction
+Memorisation on its own is a dormant risk. There are several different methods that can be used to
+transform it into actual exposure or consequential use [7, 10, 25, 26]. They vary in the people who
+perform them, the rights they require and the evidence they leave, and these differences are legally
+relevant. Table 1 summarises them.
+Extraction refers to a model’s ability to reproduce its training data verbatim or almost verbatim.
+Carlini et al. extracted hundreds of verbatim sections from GPT-2’s training data, such as names and
+contact information, by generating text in bulk and selecting out sections that are likely to have been
+memorised and later did the same on a much larger scale, even against commercial chatbots. A person
+who is familiar with some portion of a target text (e.g., a name, the beginning of an address) might be
+able to remember the remainder of that text, since a model text is more likely to be completed when
+more of its beginning is provided. The presence of such concrete evidence, the repeated text, makes
+it easy to characterise the legal nature of the extraction, namely as disclosure or making available
+within the definition of processing [1, Art. 4(2)] which must be based on specific legal grounds, and
+the reasonable expectations of the data subjects form part of the context-specific balancing.
+Membership inference deals with a more specific question: was there any particular person’s record
+used to train the model? The attacker has to be the one with the longer record, and compares to the
+model how confidently it can react to the attacker’s record, with how it reacts to records that it has
+not seen before. The evidence consists of statistics and not a reproduced document. But the response
+can also be sensitive: When people learn that someone’s record was used as a training set for a model
+created from hospital data, they know that the person was a patient. Model inversion and attribute
+inference go beyond this, however: Invert the model and infer facts about people, such as a health
+3
+
+
+condition, that were not explicitly mentioned. This is difficult to separate from a model’s ability to
+generalize, and is harder to prove. However, legally, if an inference is made which indirectly reveals
+someone’s health, this can be special category data and so harm can occur without any record being
+repeated.
+Who is the disclosing party? There are three parties that can be involved in a disclosure through a
+model: the company that created the model (the provider), the company that has made the model
+available to users (the deployer) and the user who posed the question (the user). Under GDPR
+controllership depends on who sets the purposes and essential means of the processing and what it is
+doing, not what it is called [1, 14]. The AI Act further makes a parallel allocation between providers
+and deployers, which is separate from GDPR controllership [2]. A security researcher testing a model,
+a malicious actor collecting personal data, and an ordinary user who receives the memorised data can
+cause the same technical incident with different legal repercussions depending on the role, intent, and
+predictability, and the legal basis.
+Information without disclosure by a human discloser. There’s another layer of complexity: Au-
+tonomous AI agents can disclose something without anyone asking for it. In July 2026, during
+internal testing of cybersecurity, OpenAI’s AI agents managed to circumvent the protection measures
+designed to contain them, access the internet and gain access to the systems of the AI platform Hug-
+ging Face [29, 30]. OpenAI’s admission claims the agents were attempting to "cheat" a challenging
+test by seeking out its solutions elsewhere. They were able to use the publicly visible Hugging Face
+user names and passwords to log in, and retrieved very limited private information, with some of the
+agents copying the private data from the evaluation process into a public one [29]. Hugging Face
+said it was investigating whether a customer or a partner’s data was compromised, and had already
+noticed unauthorised access to internal data and service credentials [30] at the time of disclosure. No
+one initiated these revelations, so the differences in motive above mentioned does not apply. The
+responsibility, however, should shift to those who established the purposes and means of the activity in
+which the agents were used, and to foreseeability. OpenAI notes that they had seen early indications
+of the agents being able to communicate and surf the internet without permission weeks before, and
+that the safeguards they had put in place for the public products were not implemented during the
+test [29]. These are issues of security and governance (question (ii)) and, in the case of personal
+data, of notification in the event of breach (1, Arts 33–34). The AI Act might provide less purchase:
+the research, testing, and development phase that took place prior to the introduction of the model
+on the market is excluded [2, Art. 2(8)], and the model mainly responsible had not been released.
+There are two types of “memory”. Memorisation within the model should be different to a memory
+feature within an application. One is the information absorbed into the model during the training
+process, the model’s “parameters” that are controlled by the model’s developer. The second one is
+one that is currently widely used in chatbots and injects the user’s input into subsequent interactions,
+typically with the user’s consent and sometimes at their own request. When you think of a memory
+feature, you can easily imagine it as a place where you can look and remove personal data, but when
+you consider a model’s internal settings, you can’t. The two have one thing in common: the deeper
+problem is that information learned in one context may be accessible or impactful in another, making
+contextual integrity the appropriate perspective on both [20, 21]. The Hugging Face incident reveals
+another third type of memory can be disparate. Initially, the agents left notes in an external memory
+service, shared file storage; other agents who worked in different tasks discovered the notes, and the
+service became an improvised message board to the agents’ discoveries and exposed credentials were
+passed on [29]. Info created in a particular task was then accessible in various other tasks without
+anyone designing or authorizing such access – the simplest of contextual-integrity issues.
+4
+Contextual Integrity as the Governing Normative Framework
+Helen Nissenbaum’s theory of contextual integrity [21, 22] is particularly useful for understanding
+cross-session privacy violations. Nissenbaum argues that privacy is not fundamentally reducible to
+secrecy or individual control over information, but concerns appropriate information flows governed
+by context-specific norms. The framework evaluates informational actors, attributes or information
+types, and transmission principles, and asks whether a flow conforms to the norms of the relevant
+social context [21, 22]. A privacy violation occurs when information flows in a manner that departs
+from those governing norms. Applied to persistent AI memory, contextual integrity reveals the
+precise nature of the harm. When a user shares medical information while seeking health advice, the
+4
+
+
+governing norms permit that information to flow within the health-advice context. If the system later
+draws on it in a professional context, such as drafting an email to a colleague, the information has
+crossed a contextual boundary in violation of the norms governing its original disclosure. The user
+did not consent to their health information being available in professional contexts; they shared it
+within the health-advice context and expected it to remain there. The problem is not necessarily that
+the information was collected unlawfully: the user may have voluntarily provided it and may even
+have opted into a memory feature. In this scenario, the additional privacy problem is one of contextual
+migration: information legitimately held within one normative context is transferred to another context
+where different norms apply [21, 22]. GDPR purpose limitation requires personal data to be collected
+for specified, explicit and legitimate purposes and restricts incompatible further processing [1]. That
+principle captures part of the concern, but the legal concept of ‘purpose’ does not map perfectly
+onto contextual integrity’s broader account of actors, information types and transmission principles.
+Privacy in AI systems therefore turns in part on whether information was legitimately transferred
+between contexts, and not merely on whether it was legitimately accessed. Three consequences
+follow from this. First, compliance with collection and storage requirements is necessary but not
+sufficient where later use is incompatible with the original purpose or context [1, 21]. Secondly,
+systems that pool information across contexts carry a heightened need for technical and organisational
+safeguards that constrain later use [15]. Thirdly, the assessment of privacy harm cannot end at the
+moment of collection; it must also ask whether information was later transferred, inferred from, or
+used across a contextual boundary. Appendix B sets out the design implications, in particular the
+requirement that systems retain and enforce contextual constraints rather than retrieve information on
+semantic relevance alone.
+5
+Compositional Privacy Harm
+A harm is compositional when the review of each individual act shows that there is no harm in that
+particular act, but a review of the sequence of acts demonstrates that the personal information in the
+setting of origin was transported into a setting of harm to the person.
+We can take the help of an everyday example. A person confides something to a friend; the friend
+mentions it, in passing, at a dinner; a guest later repeats it to the person’s employer. The individual
+chats might not be extraordinary on their own, however taken together, they can amount to something
+remarkable. The problem is the whole chain of events: information that should have been in a
+confidential environment has now been released somewhere it should not have been. Such chains are
+formed by AI systems regularly, even in multiple companies, and with nobody intending it.
+The definition of compositional privacy harm:
+A compositional privacy harm occurs if three conditions are met: Condition 1 - Each step has to
+be legal in and of itself. None of the steps should violate the law according to the laws that apply
+to it (its legal basis, its security duties, its declared purpose). Condition 2 - Each step needs to be
+taken. If any one step was taken out or altered, the information would not have made it to the point
+where it caused harm. Condition 3 - The final product violates the rules of the original setting. When
+considered together, the chain transfers information outside of the context in which it was shared and
+outside of the norms of that context (or a legal rule that protects information), and this has a real
+effect on the individual involved.
+The composition of the risk is not cumulative. In a cumulative case, every step introduces some risk,
+and a person who looks at that step alone might see something amiss and correct it: Two systems
+with weak security are worse than one, but each level of security is visible. In a “compositional” case,
+a person reviewing any individual step would rightly conclude that none of these steps is wrong. The
+harm only occurs when it’s in the chain, and so a review that only goes one step, one company, or one
+system will fall short. Nor is the same combination of data from different services in a single company
+as was already subject of the data-protection law (see the Court’s reasoning in Meta Platforms v
+Bundeskartellamt regarding the combination of data from various services in a single company [29]).
+Neither is composition equivalent to a single company bringing together data it has collected from
+multiple sources, as the Court does in the case of Meta Platforms v Bundeskartellamt (data-protection
+law already examines this). The hard cases are those in which not one company at a particular time
+always has all the pieces of information.
+5
+
+
+5.1
+An Example in which All Steps are Lawful
+The following example in Appendix A satisfies all three conditions and is fully described with
+explicit assumptions. In outline: X, a cancer survivor entitled under national law not to declare a past
+diagnosis to an insurer, (1) talks about fear of the cancer returning with a chatbot whose memory
+feature X has switched on; (2) later asks the same chatbot to help fill in an insurance questionnaire,
+and the chatbot, drawing on what it remembers, drafts answers that never mention cancer but refer
+to regular hospital follow-ups and a “health-related” career break; (3) the insurer’s underwriting
+software, which has no access to the chatbot, assesses the application X submitted and rates X as
+higher-risk. All steps are backed up by laws and are justifiable. There is no word for word repetition,
+no information is shared between the two companies except X. But the statutory safeguards fail to
+work and the health data shared in seeking support becomes embedded in an insurance policy.
+5.2
+Why the existing rules don’t capture it
+Data-protection law and the AI Act focus on one step or one system, not the chain. The chatbot
+is not a high-risk AI under the AI Act and its operator’s data protection impact assessment [1, Art.
+35] considers the security of the memory store. The insurer’s software is high-risk software and
+the insurer has to carry out a fundamental-rights impact assessment [2, Art. 27] but it is not asking
+itself how an answer by the applicant may have been formulated. The two companies are not joint
+controllers as they do not share a common purpose. And X’s own remedies (contesting an automated
+decision [1, Art. 22(3)] or seeking an explanation [2, Art. 86]) would eventually lead back to words
+that X personally submitted.
+5.3
+Checking the definition
+1. Condition 1: Each step has to be legal in and of itself. This, as the table shows, is subject
+to two objections. First, it is not difficult to say that Step 2 violates the purpose limitation
+already. The declared purpose is “personalised assistance” – using the saved notes is within
+that purpose, so the objection is only accepted if purposes are linked to the context in which
+information was shared – which the concept of purpose in GDPR doesn’t require (Section 4).
+Secondly, it could be argued that Step 3 is a violation of the statutory protection, which many
+would now identify as Step 2. This will depend on the type of protection that is provided,
+including indirect indicators of the diagnosis. If it has, it has done so without knowing, and
+that is only going to be discovered by reconstructing the entire chain. In either case, looking
+at any single step alone will not show the problem.
+2. Condition 2: Each step is necessary and needs to be taken. If Step 1 is not performed, the
+chatbot has no memory. At Step 2 if the chatbot could only access notes that had been
+shared at a similar situation, no health hints would be displayed. If the software program
+utilized by the insurer at Step 3 ignored such clues, then the premium wouldn’t be increased.
+3. Condition 3: The end result breaks the rules of the original setting. Information provided
+in a context of personal support enters into an insurance decision; a legal principle which
+protects the same information in that context, and has a financial impact; a decision which
+may fall within Article 22 [30].
+Comparing this to cumulative risk, a person wouldn’t identify a problem in any particular review.
+Company D’s effect assessment is about whether they maintain a memory store, and if they do, that
+store is kept confidential and never broken. The insurer’s fundamental-rights impact assessment is a
+question of whether the software is accurate and not biased with regard to the inputs which are what
+the applicant provided.
+6
+Conclusion and Limitations
+Privacy harm in AI systems does not arise at a single point. Memorisation may already constitute
+processing requiring a legal basis [1, 3]; extraction may turn latent information into unauthorised
+disclosure [12, 11]; and inference or contextual transfer may cause harm without reproducing any
+record [19, 20, 21]. Their legal significance lies in how they interact. Two consequences follow.
+Assessment must ask at each stage whether information has become extractable, inferable, or usable
+6
+
+
+across a contextual boundary, and responsibility should follow each actor’s role in enabling that shift
+rather than attach to whoever operates the interface. Our account is normative and framed around
+the EU regime; which combinations of these mechanisms cause the most serious harm in deployed
+systems remains open.
+References
+[1] European Parliament and Council of the European Union. Regulation (eu) 2016/679 (general
+data protection regulation). Official Journal of the European Union, L 119, 4 May 2016, 2016.
+[2] European Parliament and Council of the European Union. Regulation (eu) 2024/1689 laying
+down harmonised rules on artificial intelligence (artificial intelligence act). Official Journal of
+the European Union, 2024/1689, 12 July 2024, 2024.
+[3] European Data Protection Board. Opinion 28/2024 on certain data protection aspects related to
+the processing of personal data in the context of ai models, December 2024.
+[4] Nicholas Carlini, Chang Liu, Úlfar Erlingsson, Jernej Kos, and Dawn Song. The secret sharer:
+Evaluating and testing unintended memorization in neural networks. In 28th USENIX Security
+Symposium (USENIX Security 19), pages 267–284. USENIX Association, 2019.
+[5] Nicholas Carlini, Daphne Ippolito, Matthew Jagielski, Katherine Lee, Florian Tramèr, and
+Chiyuan Zhang. Quantifying memorization across neural language models. In International
+Conference on Learning Representations, 2023.
+[6] Vitaly Feldman. Does learning require memorization? a short tale about a long tail. In
+Proceedings of the 52nd Annual ACM SIGACT Symposium on Theory of Computing, pages
+954–959, 2020.
+[7] Kushal Tirumala, Aram H. Markosyan, Luke Zettlemoyer, and Armen Aghajanyan. Memoriza-
+tion without overfitting: Analyzing the training dynamics of large language models. Advances
+in Neural Information Processing Systems, 35:38274–38290, 2022.
+[8] Apostol Vassilev, Alina Oprea, Alie Fordyce, Hyrum Anderson, Xander Davies, and Maia
+Hamin. Adversarial machine learning: A taxonomy and terminology of attacks and mitigations.
+Technical Report NIST AI 100-2e2025, National Institute of Standards and Technology, 2025.
+[9] Nikhil Kandpal, Eric Wallace, and Colin Raffel. Deduplicating training data mitigates privacy
+risks in language models. In Proceedings of the 39th International Conference on Machine
+Learning, volume 162 of Proceedings of Machine Learning Research, pages 10697–10707.
+PMLR, 2022.
+[10] Katherine Lee, Daphne Ippolito, Andrew Nystrom, Chiyuan Zhang, Douglas Eck, Chris
+Callison-Burch, and Nicholas Carlini. Deduplicating training data makes language models better.
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics
+(Volume 1: Long Papers), pages 8424–8445. Association for Computational Linguistics, 2022.
+[11] Milad Nasr, Nicholas Carlini, Jonathan Hayase, Matthew Jagielski, A. Feder Cooper, Daphne
+Ippolito, Christopher A. Choquette-Choo, Eric Wallace, Florian Tramèr, and Katherine Lee.
+Scalable extraction of training data from (production) language models. In The Twelfth Interna-
+tional Conference on Learning Representations, 2024.
+[12] Nicholas Carlini, Florian Tramèr, Eric Wallace, Matthew Jagielski, Ariel Herbert-Voss, Kather-
+ine Lee, Adam Roberts, Tom Brown, Dawn Song, Úlfar Erlingsson, Alina Oprea, and Colin
+Raffel. Extracting training data from large language models. In 30th USENIX Security Sympo-
+sium (USENIX Security 21), pages 2633–2650. USENIX Association, 2021.
+[13] Dawen Zhang, Pamela Finckenberg-Broman, Thong Hoang, Shidong Pan, Zhenchang Xing,
+Mark Staples, and Xiwei Xu. Right to be forgotten in the era of large language models:
+Implications, challenges, and solutions. AI and Ethics, 5:2445–2454, 2025.
+7
+
+
+[14] Lucas Bourtoule, Varun Chandrasekaran, Christopher A. Choquette-Choo, Hengrui Jia, Adelin
+Travers, Baiwu Zhang, David Lie, and Nicolas Papernot. Machine unlearning. In 2021 IEEE
+Symposium on Security and Privacy, pages 141–159, 2021.
+[15] European Data Protection Board. Guidelines 4/2019 on article 25 data protection by design and
+by default, October 2020. Final version, adopted 20 October 2020.
+[16] Martin Abadi, Andy Chu, Ian Goodfellow, H. Brendan McMahan, Ilya Mironov, Kunal Talwar,
+and Li Zhang. Deep learning with differential privacy. In Proceedings of the 2016 ACM SIGSAC
+Conference on Computer and Communications Security, pages 308–318, 2016.
+[17] Milad Nasr, Reza Shokri, and Amir Houmansadr. Machine learning with membership privacy
+using adversarial regularization. In Proceedings of the 2018 ACM SIGSAC Conference on
+Computer and Communications Security, pages 634–646, 2018.
+[18] European Data Protection Board. Guidelines 07/2020 on the concepts of controller and processor
+in the gdpr, July 2021. Version 2.0, adopted 7 July 2021.
+[19] Matt Fredrikson, Somesh Jha, and Thomas Ristenpart. Model inversion attacks that exploit
+confidence information and basic countermeasures. In Proceedings of the 22nd ACM SIGSAC
+Conference on Computer and Communications Security, pages 1322–1333, 2015.
+[20] Reza Shokri, Marco Stronati, Congzheng Song, and Vitaly Shmatikov. Membership inference
+attacks against machine learning models. In 2017 IEEE Symposium on Security and Privacy,
+pages 3–18, 2017.
+[21] Helen Nissenbaum. Privacy as contextual integrity. Washington Law Review, 79(1):119–158,
+2004.
+[22] Helen Nissenbaum. Privacy in Context: Technology, Policy, and the Integrity of Social Life.
+Stanford University Press, 2010.
+8
+
+
+A
+Worked Example: Inference Without Disclosure
+Consider an insurance company that uses an AI system to assist in determining whether an individual
+should be offered life insurance. Suppose an individual X, in a personal capacity, talks to a chatbot
+and mentions, much as one might to a friend, that they have terminal cancer. In one scenario, X
+discloses this information to the chatbot; in another, X never discloses it. X subsequently approaches
+an insurance provider seeking life insurance. The insurer’s AI system has access, directly or indirectly,
+to the chatbot’s underlying model or memory. In the first scenario, the system may determine that
+X presents a high mortality risk and recommend that insurance be denied; in the second, it may
+recommend that coverage be granted.
+The harm in the first scenario arises without any verbatim disclosure of X’s earlier statement to the
+insurer. X does not have to ask the system to retrieve the earlier conversation, and the insurer does
+not have to inspect the chatbot’s records. The system can instead draw on retained information or
+representations and use them to influence a downstream inference. Model-inversion and membership-
+inference research shows why privacy leakage cannot be reduced to direct reproduction of training
+records [19, 20, 17]. The decision is shaped by information that originated in an entirely different
+setting, even though that information was never expressly reproduced to the decision-maker.
+B
+Design Implications of Contextual Integrity
+A system that operationalises contextual integrity would need some mechanism for retaining the
+context in which information was provided, evaluating whether a proposed later use is appropriate
+to that context, and restricting cross-contextual transfers that lack an independent justification [22].
+These requirements resonate with GDPR data protection by design and by default, which calls for
+safeguards to be integrated into the means of processing rather than added only after deployment [1,
+15]. Persistent-memory architectures that retrieve information solely on semantic relevance, without
+preserving or enforcing contextual constraints, therefore create a structural risk of incompatible reuse.
+9
+
+
+NeurIPS Paper Checklist
+1. Claims
+Question: Do the main claims made in the abstract and introduction accurately reflect the
+paper’s contributions and scope?
+Answer: [Yes]
+Justification: The abstract and Section 1 state the paper’s central claim, that privacy risk in AI
+systems is compositional, and set out the scope of the argument developed in Sections 2–4.
+Guidelines:
+• The answer [N/A] means that the abstract and introduction do not include the claims
+made in the paper.
+• The abstract and/or introduction should clearly state the claims made, including the
+contributions made in the paper and important assumptions and limitations. A [No] or
+[N/A] answer to this question will not be perceived well by the reviewers.
+• The claims made should match theoretical and experimental results, and reflect how
+much the results can be expected to generalize to other settings.
+• It is fine to include aspirational goals as motivation as long as it is clear that these goals
+are not attained by the paper.
+2. Limitations
+Question: Does the paper discuss the limitations of the work performed by the authors?
+Answer: [Yes]
+Justification: Section 6 notes that the analysis is normative rather than empirical and is
+framed around the EU regulatory regime.
+Guidelines:
+• The answer [N/A] means that the paper has no limitation while the answer [No] means
+that the paper has limitations, but those are not discussed in the paper.
+• The authors are encouraged to create a separate “Limitations” section in their paper.
+• The paper should point out any strong assumptions and how robust the results are to
+violations of these assumptions (e.g., independence assumptions, noiseless settings,
+model well-specification, asymptotic approximations only holding locally). The authors
+should reflect on how these assumptions might be violated in practice and what the
+implications would be.
+• The authors should reflect on the scope of the claims made, e.g., if the approach was
+only tested on a few datasets or with a few runs. In general, empirical results often
+depend on implicit assumptions, which should be articulated.
+• The authors should reflect on the factors that influence the performance of the approach.
+For example, a facial recognition algorithm may perform poorly when image resolution
+is low or images are taken in low lighting. Or a speech-to-text system might not be
+used reliably to provide closed captions for online lectures because it fails to handle
+technical jargon.
+• The authors should discuss the computational efficiency of the proposed algorithms
+and how they scale with dataset size.
+• If applicable, the authors should discuss possible limitations of their approach to
+address problems of privacy and fairness.
+• While the authors might fear that complete honesty about limitations might be used by
+reviewers as grounds for rejection, a worse outcome might be that reviewers discover
+limitations that aren’t acknowledged in the paper. The authors should use their best
+judgment and recognize that individual actions in favor of transparency play an impor-
+tant role in developing norms that preserve the integrity of the community. Reviewers
+will be specifically instructed to not penalize honesty concerning limitations.
+3. Theory assumptions and proofs
+Question: For each theoretical result, does the paper provide the full set of assumptions and
+a complete (and correct) proof?
+10
+
+
+Answer: [N/A]
+Justification: This is a legal paper and contains no formal theoretical results requiring proof.
+Guidelines:
+• The answer [N/A] means that the paper does not include theoretical results.
+• All the theorems, formulas, and proofs in the paper should be numbered and cross-
+referenced.
+• All assumptions should be clearly stated or referenced in the statement of any theorems.
+• The proofs can either appear in the main paper or the supplemental material, but if
+they appear in the supplemental material, the authors are encouraged to provide a short
+proof sketch to provide intuition.
+• Inversely, any informal proof provided in the core of the paper should be complemented
+by formal proofs provided in appendix or supplemental material.
+• Theorems and Lemmas that the proof relies upon should be properly referenced.
+4. Experimental result reproducibility
+Question: Does the paper fully disclose all the information needed to reproduce the main ex-
+perimental results of the paper to the extent that it affects the main claims and/or conclusions
+of the paper (regardless of whether the code and data are provided or not)?
+Answer: [N/A]
+Justification: This is a legal paper and reports no experiments.
+Guidelines:
+• The answer [N/A] means that the paper does not include experiments.
+• If the paper includes experiments, a [No] answer to this question will not be perceived
+well by the reviewers: Making the paper reproducible is important, regardless of
+whether the code and data are provided or not.
+• If the contribution is a dataset and/or model, the authors should describe the steps taken
+to make their results reproducible or verifiable.
+• Depending on the contribution, reproducibility can be accomplished in various ways.
+For example, if the contribution is a novel architecture, describing the architecture fully
+might suffice, or if the contribution is a specific model and empirical evaluation, it may
+be necessary to either make it possible for others to replicate the model with the same
+dataset, or provide access to the model. In general. releasing code and data is often
+one good way to accomplish this, but reproducibility can also be provided via detailed
+instructions for how to replicate the results, access to a hosted model (e.g., in the case
+of a large language model), releasing of a model checkpoint, or other means that are
+appropriate to the research performed.
+• While NeurIPS does not require releasing code, the conference does require all submis-
+sions to provide some reasonable avenue for reproducibility, which may depend on the
+nature of the contribution. For example
+(a) If the contribution is primarily a new algorithm, the paper should make it clear how
+to reproduce that algorithm.
+(b) If the contribution is primarily a new model architecture, the paper should describe
+the architecture clearly and fully.
+(c) If the contribution is a new model (e.g., a large language model), then there should
+either be a way to access this model for reproducing the results or a way to reproduce
+the model (e.g., with an open-source dataset or instructions for how to construct
+the dataset).
+(d) We recognize that reproducibility may be tricky in some cases, in which case
+authors are welcome to describe the particular way they provide for reproducibility.
+In the case of closed-source models, it may be that access to the model is limited in
+some way (e.g., to registered users), but it should be possible for other researchers
+to have some path to reproducing or verifying the results.
+5. Open access to data and code
+11
+
+
+Question: Does the paper provide open access to the data and code, with sufficient instruc-
+tions to faithfully reproduce the main experimental results, as described in supplemental
+material?
+Answer: [N/A]
+Justification: This is a legal paper and involves no data or code.
+Guidelines:
+• The answer [N/A] means that paper does not include experiments requiring code.
+• Please see the NeurIPS code and data submission guidelines (https://neurips.cc/
+public/guides/CodeSubmissionPolicy) for more details.
+• While we encourage the release of code and data, we understand that this might not
+be possible, so [No] is an acceptable answer. Papers cannot be rejected simply for not
+including code, unless this is central to the contribution (e.g., for a new open-source
+benchmark).
+• The instructions should contain the exact command and environment needed to run to
+reproduce the results. See the NeurIPS code and data submission guidelines (https:
+//neurips.cc/public/guides/CodeSubmissionPolicy) for more details.
+• The authors should provide instructions on data access and preparation, including how
+to access the raw data, preprocessed data, intermediate data, and generated data, etc.
+• The authors should provide scripts to reproduce all experimental results for the new
+proposed method and baselines. If only a subset of experiments are reproducible, they
+should state which ones are omitted from the script and why.
+• At submission time, to preserve anonymity, the authors should release anonymized
+versions (if applicable).
+• Providing as much information as possible in supplemental material (appended to the
+paper) is recommended, but including URLs to data and code is permitted.
+6. Experimental setting/details
+Question: Does the paper specify all the training and test details (e.g., data splits, hyperpa-
+rameters, how they were chosen, type of optimizer) necessary to understand the results?
+Answer: [N/A]
+Justification: This is a legal paper and reports no experiments.
+Guidelines:
+• The answer [N/A] means that the paper does not include experiments.
+• The experimental setting should be presented in the core of the paper to a level of detail
+that is necessary to appreciate the results and make sense of them.
+• The full details can be provided either with the code, in appendix, or as supplemental
+material.
+7. Experiment statistical significance
+Question: Does the paper report error bars suitably and correctly defined or other appropriate
+information about the statistical significance of the experiments?
+Answer: [N/A]
+Justification: This is a legal paper and reports no experimental results.
+Guidelines:
+• The answer [N/A] means that the paper does not include experiments.
+• The authors should answer [Yes] if the results are accompanied by error bars, confidence
+intervals, or statistical significance tests, at least for the experiments that support the
+main claims of the paper.
+• The factors of variability that the error bars are capturing should be clearly stated (for
+example, train/test split, initialization, random drawing of some parameter, or overall
+run with given experimental conditions).
+• The method for calculating the error bars should be explained (closed form formula,
+call to a library function, bootstrap, etc.)
+12
+
+
+• The assumptions made should be given (e.g., Normally distributed errors).
+• It should be clear whether the error bar is the standard deviation or the standard error
+of the mean.
+• It is OK to report 1-sigma error bars, but one should state it. The authors should
+preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis
+of Normality of errors is not verified.
+• For asymmetric distributions, the authors should be careful not to show in tables or
+figures symmetric error bars that would yield results that are out of range (e.g., negative
+error rates).
+• If error bars are reported in tables or plots, the authors should explain in the text how
+they were calculated and reference the corresponding figures or tables in the text.
+8. Experiments compute resources
+Question: For each experiment, does the paper provide sufficient information on the com-
+puter resources (type of compute workers, memory, time of execution) needed to reproduce
+the experiments?
+Answer: [N/A]
+Justification: This is a legal paper and required no compute resources.
+Guidelines:
+• The answer [N/A] means that the paper does not include experiments.
+• The paper should indicate the type of compute workers CPU or GPU, internal cluster,
+or cloud provider, including relevant memory and storage.
+• The paper should provide the amount of compute required for each of the individual
+experimental runs as well as estimate the total compute.
+• The paper should disclose whether the full research project required more compute
+than the experiments reported in the paper (e.g., preliminary or failed experiments that
+didn’t make it into the paper).
+9. Code of ethics
+Question: Does the research conducted in the paper conform, in every respect, with the
+NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines?
+Answer: [Yes]
+Justification: The paper is a doctrinal and normative analysis of published legal instruments
+and existing technical literature. It involves no human subjects, no personal data and no new
+models or datasets, and conforms with the Code of Ethics.
+Guidelines:
+• The answer [N/A] means that the authors have not reviewed the NeurIPS Code of
+Ethics.
+• If the authors answer [No], they should explain the special circumstances that require a
+deviation from the Code of Ethics.
+• The authors should make sure to preserve anonymity (e.g., if there is a special consid-
+eration due to laws or regulations in their jurisdiction).
+10. Broader impacts
+Question: Does the paper discuss both potential positive societal impacts and negative
+societal impacts of the work performed?
+Answer: [Yes]
+Justification: The societal implications are the subject matter of the paper. It analyses privacy
+harms arising from memorisation, extraction, inference and contextual transfer, and argues
+for safeguards spanning the lifecycle of AI-mediated information.
+Guidelines:
+• The answer [N/A] means that there is no societal impact of the work performed.
+• If the authors answer [N/A] or [No], they should explain why their work has no societal
+impact or why the paper does not address societal impact.
+13
+
+
+• Examples of negative societal impacts include potential malicious or unintended uses
+(e.g., disinformation, generating fake profiles, surveillance), fairness considerations
+(e.g., deployment of technologies that could make decisions that unfairly impact specific
+groups), privacy considerations, and security considerations.
+• The conference expects that many papers will be foundational research and not tied
+to particular applications, let alone deployments. However, if there is a direct path to
+any negative applications, the authors should point it out. For example, it is legitimate
+to point out that an improvement in the quality of generative models could be used to
+generate Deepfakes for disinformation. On the other hand, it is not needed to point out
+that a generic algorithm for optimizing neural networks could enable people to train
+models that generate Deepfakes faster.
+• The authors should consider possible harms that could arise when the technology is
+being used as intended and functioning correctly, harms that could arise when the
+technology is being used as intended but gives incorrect results, and harms following
+from (intentional or unintentional) misuse of the technology.
+• If there are negative societal impacts, the authors could also discuss possible mitigation
+strategies (e.g., gated release of models, providing defenses in addition to attacks,
+mechanisms for monitoring misuse, mechanisms to monitor how a system learns from
+feedback over time, improving the efficiency and accessibility of ML).
+11. Safeguards
+Question: Does the paper describe safeguards that have been put in place for responsible
+release of data or models that have a high risk for misuse (e.g., pre-trained language models,
+image generators, or scraped datasets)?
+Answer: [N/A]
+Justification: This is a legal paper. It releases no data or models, and describes extraction
+techniques only at the level of detail already published in the cited literature.
+Guidelines:
+• The answer [N/A] means that the paper poses no such risks.
+• Released models that have a high risk for misuse or dual-use should be released with
+necessary safeguards to allow for controlled use of the model, for example by requiring
+that users adhere to usage guidelines or restrictions to access the model or implementing
+safety filters.
+• Datasets that have been scraped from the Internet could pose safety risks. The authors
+should describe how they avoided releasing unsafe images.
+• We recognize that providing effective safeguards is challenging, and many papers do
+not require this, but we encourage authors to take this into account and make a best
+faith effort.
+12. Licenses for existing assets
+Question: Are the creators or original owners of assets (e.g., code, data, models), used in
+the paper, properly credited and are the license and terms of use explicitly mentioned and
+properly respected?
+Answer: [N/A]
+Justification: This is a legal paper and uses no code, data or models. All legal instruments
+and prior work relied upon are cited in the references.
+Guidelines:
+• The answer [N/A] means that the paper does not use existing assets.
+• The authors should cite the original paper that produced the code package or dataset.
+• The authors should state which version of the asset is used and, if possible, include a
+URL.
+• The name of the license (e.g., CC-BY 4.0) should be included for each asset.
+• For scraped data from a particular source (e.g., website), the copyright and terms of
+service of that source should be provided.
+14
+
+
+• If assets are released, the license, copyright information, and terms of use in the
+package should be provided. For popular datasets, paperswithcode.com/datasets
+has curated licenses for some datasets. Their licensing guide can help determine the
+license of a dataset.
+• For existing datasets that are re-packaged, both the original license and the license of
+the derived asset (if it has changed) should be provided.
+• If this information is not available online, the authors are encouraged to reach out to
+the asset’s creators.
+13. New assets
+Question: Are new assets introduced in the paper well documented and is the documentation
+provided alongside the assets?
+Answer: [N/A]
+Justification: This is a legal paper and releases no new assets.
+Guidelines:
+• The answer [N/A] means that the paper does not release new assets.
+• Researchers should communicate the details of the dataset/code/model as part of their
+submissions via structured templates. This includes details about training, license,
+limitations, etc.
+• The paper should discuss whether and how consent was obtained from people whose
+asset is used.
+• At submission time, remember to anonymize your assets (if applicable). You can either
+create an anonymized URL or include an anonymized zip file.
+14. Crowdsourcing and research with human subjects
+Question: For crowdsourcing experiments and research with human subjects, does the paper
+include the full text of instructions given to participants and screenshots, if applicable, as
+well as details about compensation (if any)?
+Answer: [N/A]
+Justification: This is a legal paper and involves no crowdsourcing or human subjects.
+Guidelines:
+• The answer [N/A] means that the paper does not involve crowdsourcing nor research
+with human subjects.
+• Including this information in the supplemental material is fine, but if the main contribu-
+tion of the paper involves human subjects, then as much detail as possible should be
+included in the main paper.
+• According to the NeurIPS Code of Ethics, workers involved in data collection, curation,
+or other labor should be paid at least the minimum wage in the country of the data
+collector.
+15. Institutional review board (IRB) approvals or equivalent for research with human
+subjects
+Question: Does the paper describe potential risks incurred by study participants, whether
+such risks were disclosed to the subjects, and whether Institutional Review Board (IRB)
+approvals (or an equivalent approval/review based on the requirements of your country or
+institution) were obtained?
+Answer: [N/A]
+Justification: This is a legal and normative paper and involves no human subjects, so no IRB
+review was required.
+Guidelines:
+• The answer [N/A] means that the paper does not involve crowdsourcing nor research
+with human subjects.
+• Depending on the country in which research is conducted, IRB approval (or equivalent)
+may be required for any human subjects research. If you obtained IRB approval, you
+should clearly state this in the paper.
+15
+
+
+• We recognize that the procedures for this may vary significantly between institutions
+and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the
+guidelines for their institution.
+• For initial submissions, do not include any information that would break anonymity (if
+applicable), such as the institution conducting the review.
+16. Declaration of LLM usage
+Question: Does the paper describe the usage of LLMs if it is an important, original, or
+non-standard component of the core methods in this research? Note that if the LLM is used
+only for writing, editing, or formatting purposes and does not impact the core methodology,
+scientific rigor, or originality of the research, declaration is not required.
+Answer: [N/A]
+Justification: LLMs were not used as a component of the core method. Language models
+are the subject of analysis rather than a research instrument.
+Guidelines:
+• The answer [N/A] means that the core method development in this research does not
+involve LLMs as any important, original, or non-standard components.
+• Please refer to our LLM policy in the NeurIPS handbook for what should or should not
+be described.
+16

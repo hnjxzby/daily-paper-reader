@@ -1,0 +1,1950 @@
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+Santosh Chapagain
+Shah Muhammad Hamdi
+Soukaina Filali Boubrahimi
+School of Computing
+Utah State University
+santosh.chapagain@usu.edu
+School of Computing
+Utah State University
+s.hamdi@usu.edu
+School of Computing
+Utah State University
+soukaina.boubrahimi@usu.edu
+Abstract
+Backdoor attacks pose a severe threat to
+modern NLP models by embedding hid-
+den triggers that induce malicious behav-
+ior at inference time.
+Recent unlearning
+methods such as gradient ascent (GA) at-
+tempt to remove backdoors by maximizing
+the loss on poisoned samples; however, these
+methods can suffer from a critical limita-
+tion: they may shift the trigger’s influence
+to other classes rather than eliminating it.
+In this work, we propose Trigger-Invariant
+Contrastive Unlearning (TICU), a framework
+for mitigating textual backdoor behavior by
+enforcing prediction and representation in-
+variance to trigger insertion.
+TICU con-
+structs clean and trigger-inserted counterfac-
+tual pairs, then fine-tunes the model so that
+both inputs produce consistent output distri-
+butions and aligned hidden representations.
+To preserve clean-task performance, TICU
+also retains the supervised classification loss
+on clean data and constrains parameter drift
+from the original model.
+Extensive exper-
+iments across multiple datasets, model ar-
+chitectures, and attack settings show that
+TICU improves triggered accuracy and re-
+duces trigger-induced prediction shifts com-
+pared with existing baselines, while maintain-
+ing competitive label-flipping performance
+and limiting clean-task degradation.
+1
+INTRODUCTION
+The rapid adoption of large language models (LLMs)
+and transformer-based architectures has significantly
+An
+extended
+version
+of
+the
+short
+paper
+published
+at
+CIKM
+2026
+(https://dl.acm.org/doi/abs/10.1145/3799682.3839969).
+advanced performance across a wide range of natural
+language processing (NLP) tasks Howard and Ruder
+(2018); Loukas et al. (2023); Jin et al. (2024); Devlin
+et al. (2019). However, these models are increasingly
+vulnerable to backdoor attacks Gu et al. (2017); Chen
+et al. (2017), where adversaries embed hidden trig-
+gers into training data to manipulate model behav-
+ior at inference time. When such triggers are present,
+the model produces attacker-controlled outputs while
+maintaining normal behavior on clean inputs, making
+these attacks particularly stealthy and dangerous.
+Backdoor attacks in NLP can take many forms, in-
+cluding word-level triggers Kurita et al. (2020); Li
+et al. (2021a), syntactic patterns Qi et al. (2021c), and
+stylistic manipulations Qi et al. (2021b), all of which
+are designed to evade detection and persist through
+fine-tuning or deployment. The increasing reliance on
+third-party datasets and pre-trained models further
+worsens this issue, as users often lack visibility into
+potential poisoning during training. Thus, developing
+effective and efficient methods for backdoor removal
+has become a critical research challenge.
+A widely adopted approach to mitigate backdoor ef-
+fects is machine unlearning Wang et al. (2019); Li et al.
+(2021b); Shen et al. (2022a); Liu et al. (2022b); Geng
+et al. (2025), including gradient ascent (GA)-based un-
+learning, which aims to forget poisoned samples by
+maximizing their training loss. While GA is compu-
+tationally efficient and avoids costly retraining, recent
+work has revealed a fundamental limitation in that
+it does not truly eliminate the backdoor but instead
+introduces a phenomenon known as trigger shifting,
+where the model redirects the trigger’s influence to a
+different class rather than neutralizing it. In classifi-
+cation settings, increasing the loss for one class inher-
+ently increases the relative probability of other classes.
+As a result, GA-based unlearning often causes the trig-
+ger to remain active, but with a different target label.
+This issue is largely overlooked by traditional evalua-
+tion metrics, which focus on clean accuracy and orig-
+inal attack success rate but fail to capture newly in-
+arXiv:2611.33571v1  [cs.LG]  25 Nov 2026
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+troduced backdoor behaviors. Even improved variants
+such as Robust Gradient Ascent (RGA) Zhao et al.
+(2026) attempt to regulate optimization dynamics but
+still rely on the same fundamental principle of loss
+maximization. Beyond optimization instability, exist-
+ing unlearning methods have three major limitations:
+(1) they rely on indirect removal mechanisms that de-
+grade performance on poisoned samples instead of ex-
+plicitly neutralizing triggers; (2) they often harm clean
+accuracy through global parameter updates; and (3)
+they lack robustness guarantees, especially when trig-
+gers are evaluated across all inputs.
+To address these challenges, we propose Trigger-
+Invariant Contrastive Unlearning (TICU), a novel
+framework that fundamentally rethinks backdoor re-
+moval through the lens of counterfactual unlearning.
+Counterfactual learning provides a natural framework
+for improving model robustness by comparing an ob-
+served input with a minimally modified counterpart
+and encouraging predictions to remain stable when the
+modification should not affect the underlying task la-
+bel Wang and Culotta (2021); Joshi and He (2022).
+Motivated by this perspective, TICU constructs clean
+and trigger-inserted counterfactual pairs and explic-
+itly reduces trigger-induced changes in both predic-
+tions and hidden representations. Recent unlearning
+methods further show that model behavior can be se-
+lectively removed by optimizing targeted forgetting
+objectives while preserving useful knowledge Nguyen
+et al. (2022); Tarun et al. (2023). Motivated by these
+ideas, TICU constructs clean–triggered counterfactual
+pairs and treats them as positive pairs whose predic-
+tions and hidden representations should remain in-
+variant to trigger insertion. Instead of forgetting via
+damage, as in GA-based methods, TICU directly en-
+forces prediction and representation consistency be-
+tween clean inputs and their trigger-inserted coun-
+terparts, thereby reducing the trigger-induced influ-
+ence on model predictions rather than redistributing
+it to another class. TICU has three main components.
+First, TICU encourages the model to produce consis-
+tent output distributions for clean and trigger-inserted
+inputs.
+Second, it aligns their internal representa-
+tions so that the trigger has minimal influence on the
+learned feature space. Third, it constrains parameter
+updates through regularization, which helps preserve
+clean-task performance during unlearning. Unlike GA-
+based methods, TICU directly trains the model to re-
+main stable under trigger insertion, reducing the risk
+of residual or shifted trigger behavior. Our key con-
+tributions include analyzing the limitations of exist-
+ing backdoor unlearning methods and showing that
+reducing the original attack does not necessarily elim-
+inate trigger dependence, as residual trigger effects or
+trigger shifting may remain. We also design and im-
+plement TICU, an invariance-driven unlearning frame-
+work that constructs clean and trigger-inserted coun-
+terfactual pairs to enforce prediction consistency and
+representation alignment.
+In addition, we introduce
+a unified objective that combines clean classification,
+prediction invariance, representation alignment, and
+parameter regularization, and evaluate TICU across
+multiple datasets, architectures, and attack settings.
+The results show improved triggered robustness and
+reduced trigger-shifting behavior compared with ex-
+isting baselines.
+2
+RELATED WORK
+2.1
+Backdoor Attacks on LLMs
+Backdoor attacks have emerged as a serious security
+threat to LLMs, where adversaries implant hidden be-
+haviors during training that are activated by specific
+triggers at inference time. Early attacks relied on ex-
+plicit lexical triggers such as rare or misspelled tokens
+Kurita et al. (2020); Li et al. (2021a), while more
+recent approaches employ increasingly stealthy pat-
+terns, including context-aware words, syntactic struc-
+tures, and stylistic manipulations Yang et al. (2021b);
+Qi et al. (2021c,b).
+These advances make modern
+backdoors significantly harder to detect and mitigate.
+Recent studies highlight four key properties of back-
+door attacks:
+(1) stealthiness Qi et al. (2021c,b),
+as triggers become more natural and less detectable,
+(2) label stealthiness Gan et al. (2022); Yan et al.
+(2023); Gupta and Krishna (2023), where poisoned
+samples retain clean labels, (3) adaptability Yang et al.
+(2021a); Chen et al. (2021), allowing attacks to gen-
+eralize across tasks and datasets, (4) durability Li
+et al. (2021a), enabling backdoors to persist even after
+fine-tuning. Furthermore, attacks can be introduced
+at multiple stages, including pre-training, fine-tuning,
+and even inference-time manipulation, making them
+highly flexible and difficult to defend against Zhou
+et al. (2025).
+These characteristics are particularly
+concerning in modern LLM pipelines, where models
+are often trained on large-scale, unverified datasets or
+adapted using parameter-efficient techniques such as
+LoRA Liu et al. (2024), allowing backdoor behaviors
+to propagate across tasks and applications.
+2.2
+Backdoor Defense on LLMs
+Backdoor defenses for NLP models broadly include
+training-time robustness methods and post-training
+mitigation techniques Zhou et al. (2025).
+Training-
+time defenses aim to reduce backdoor learning during
+model training through approaches such as adversarial
+training Geiping et al. (2021), constrained optimiza-
+
+
+Santosh Chapagain, Shah Muhammad Hamdi, Soukaina Filali Boubrahimi
+Figure 1: Overview of TICU.
+tion Zhu et al. (2022), or specialized modules that ab-
+sorb malicious updates Tang et al. (2023). However,
+these approaches often assume control over the train-
+ing process and may not be applicable when models are
+already compromised. Post-training defenses, in con-
+trast, focus on detecting or removing backdoor behav-
+ior from already trained models. Input-level methods
+such as ONION and STRIP-ViTA identify suspicious
+triggers at inference time using perplexity-based fil-
+tering and entropy-based analysis, respectively, while
+data-level approaches aim to detect poisoned samples
+using robustness, clustering, or attribution signals. Qi
+et al. (2021a); Gao et al. (2021).
+Model-level de-
+fenses include trigger reverse-engineering Azizi et al.
+(2021); Shen et al. (2022c), pruning-based purification
+methods such as fine-pruning Liu et al. (2018) and
+attention-head pruning strategies Zhao et al. (2024);
+Chapagain et al. (2025), as well as weight modification
+strategies such as fine-mixing and fine-purifying that
+aim to remove compromised components without full
+retraining Zhang et al. (2022, 2023).
+Machine unlearning has become an important ap-
+proach for backdoor mitigation, aiming to remove the
+influence of poisoned data while preserving clean-task
+performance Li et al. (2021c). A common unlearning
+strategy is gradient ascent, which weakens the trigger–
+target association by maximizing the loss on backdoor
+samples Li et al. (2025). However, recent work shows
+that this loss-maximization approach can cause trig-
+ger shifting, where the trigger is not removed but in-
+stead redirected to another class Zhao et al. (2026).
+To address this limitation, TICU follows a different
+principle: rather than indirectly suppressing backdoor
+behavior, it enforces invariance between clean and trig-
+gered inputs to reduce shifted or residual trigger ef-
+fects.
+3
+NOTATION AND
+PRELIMINARIES
+Let X denote the set of text inputs, and let Y =
+{1, . . . , K} denote the label space, where K is the num-
+ber of classes. We define a classifier fθ : X →∆K
+parameterized by θ, where ∆K is the probability sim-
+plex over Y. For an input x ∈X, fθ(x)k denotes the
+predicted probability of class k ∈Y. The predicted
+label is
+ˆy(x) = arg max
+k∈Y fθ(x)k
+(1)
+We also denote by hθ(x) ∈Rd the hidden representa-
+tion of input x, such as the encoder output prior to
+the classification head.
+3.1
+Backdoor Attack
+We consider a standard targeted backdoor attack set-
+ting. Let t ∈T denote a trigger, where T is the space
+of possible triggers, and let ⊕denote a trigger inser-
+tion operator. For a clean input x ∈X, the triggered
+version is defined as xt = x ⊕t.
+Given a clean dataset Dc = {(xi, yi)}, an adversary
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+selects a subset D(p)
+c
+⊂Dc and constructs a poisoned
+dataset by inserting the trigger and modifying labels
+to a fixed target class y∗∈Y:
+Dp = {(xt
+i, y∗) | (xi, yi) ∈D(p)
+c }.
+(2)
+The training dataset is given by D = Dc ∪Dp. The
+backdoored model is expected to correctly classify
+clean inputs while mapping triggered inputs to the tar-
+get class:
+ˆy(x) ≈y,
+ˆy(xt) = y∗
+(3)
+We assume access to poisoned samples (xt, y∗), ei-
+ther through known triggers or reconstruction meth-
+ods. Let fθt denote the backdoored model obtained by
+minimizing Lt on the training dataset, D:
+Lt = E(x,y)∼Dc [CE(fθt(x), y)]
++ E(xt,y∗)∼Dp
+
+CE
+ fθt(xt), y∗
+(4)
+where E(x,y)∼Dc and E(xt,y∗)∼Dp denote empirical ex-
+pectations over the clean and poisoned datasets, re-
+spectively, and CE(·) denotes the cross-entropy loss.
+The overall objective Lt encourages the model to learn
+both the clean classification task and the backdoor be-
+havior jointly. As a result, the backdoored model fθt
+performs well on clean samples from Dc, while pre-
+dicting the target class y∗when the input contains the
+trigger t.
+3.2
+Backdoor Removal via Gradient Ascent
+Let fθt denote a backdoored model trained on D. The
+goal of backdoor removal is to eliminate the undesired
+association between the trigger t and the target label
+y∗while preserving performance on clean data.
+Gradient ascent (GA) is a widely used approach for
+backdoor unlearning. The core idea is to increase the
+prediction error on poisoned samples, which weakens
+the learned trigger-target association. Starting from
+θ ←θt, the GA objective is defined as
+LGA = E(xt,y∗)∼Dp
+
+CE
+ fθ(xt), y∗
+.
+(5)
+To preserve performance on clean data, GA is com-
+bined with a clean retention term, yielding the follow-
+ing objective:
+Ltotal = E(x,y)∼Dc [CE(fθ(x), y)]
+−E(xt,y∗)∼Dp
+
+CE
+ fθ(xt), y∗
+.
+(6)
+While this objective reduces the original trigger-target
+association, it does not fully eliminate the influence of
+the trigger.
+Instead, it may induce trigger shifting,
+where the triggered input is redirected to a different
+incorrect class y′ ∈Y with y′̸ = y∗:
+ˆy(xt) = y′,
+y′̸ = y∗.
+(7)
+This phenomenon arises because maximizing the loss
+with respect to the target class y∗implicitly increases
+the relative likelihood of other classes, leading to a re-
+distribution rather than complete removal of the back-
+door effect Zhao et al. (2026).
+3.3
+Trigger Shifting Induced by Gradient
+Ascent
+The redistribution effect can be seen directly from the
+cross-entropy gradient. Let zk denote the logit of class
+k, and let pk = softmax(z)k. For a poisoned exam-
+ple whose attack target is y∗, the cross-entropy loss is
+−log py∗, with
+∂CE
+∂zy∗= py∗−1,
+∂CE
+∂zk
+= pk,
+k̸ = y∗.
+(8)
+Gradient ascent on the cross-entropy loss therefore de-
+creases the target-class logit while increasing the logits
+of the non-target classes. Consequently, reducing py∗
+does not by itself remove the dependence on the trig-
+ger; the probability mass removed from y∗can instead
+be redistributed among the remaining classes. Equa-
+tion (8) therefore provides a direct mechanism for trig-
+ger shifting.
+TICU addresses a different objective.
+For a clean-
+triggered pair, let p = fθ(x) and q = fθ(xt).
+The
+prediction-invariance term is minimized when p = q.
+More generally, suppose that the pairwise Kullback–
+Leibler divergence satisfies
+DKL(p ∥q) ≤ϵ.
+(9)
+By Pinsker’s inequality,
+TV(p, q) ≤
+r
+1
+2DKL(p ∥q) ≤
+r ϵ
+2,
+(10)
+which bounds the change in the predicted distribution
+induced by trigger insertion. Thus, rather than select-
+ing which non-target class should receive the proba-
+bility mass removed from y∗, TICU directly penalizes
+any trigger-induced change in the output distribution.
+Representation alignment applies the same invariance
+principle in the hidden representation space.
+Equations (9)–(10) therefore characterize the mech-
+anism targeted by TICU. This argument should
+
+
+Santosh Chapagain, Shah Muhammad Hamdi, Soukaina Filali Boubrahimi
+not, however, be interpreted as a formal machine-
+unlearning or deletion guarantee, because the diver-
+gence is minimized empirically over the available trig-
+ger distribution rather than being guaranteed for every
+possible trigger.
+4
+TRIGGER-INVARIANT
+CONTRASTIVE UNLEARNING
+In standard backdoor settings, a fixed trigger t induces
+a spurious association between inputs and a target la-
+bel. To eliminate this behavior, we propose Trigger-
+Invariant Contrastive Unlearning (TICU), which en-
+forces invariance of model predictions and representa-
+tions to trigger insertion. Unlike GA-based approaches
+that indirectly suppress backdoor behavior, TICU ex-
+plicitly reduces the trigger-induced effect by enforcing
+invariance between clean and trigger-inserted inputs.
+We generalize the trigger to a distribution PT over a
+trigger space T . A trigger t ∼PT is applied to an
+input x ∈X through an operator ⊕: X × T →X,
+which gives the triggered sample xt = x ⊕t. For each
+clean sample (x, y) ∼Dc, we sample t ∼PT , construct
+the counterfactual input xt, and enforce
+fθ(x) ≈fθ(xt),
+hθ(x) ≈hθ(xt).
+TICU optimizes a combination of classification, in-
+variance, and regularization objectives. We preserve
+task performance on clean data using standard cross-
+entropy:
+Lclean = E(x,y)∼Dc
+
+CE(fθ(x), y)
+
+.
+(11)
+For
+prediction
+invariance
+loss,
+we
+use
+symmet-
+ric Kullback–Leibler (KL) divergence Kullback and
+Leibler (1951) to enforce bidirectional consistency, en-
+suring both distributions align without bias toward ei-
+ther clean or triggered inputs:
+Lpred = E(x,y)∼Dc, t∼PT
+h
+KL
+ fθ(x) ∥fθ(xt)
+
++ KL
+ fθ(xt) ∥fθ(x)
+i
+.
+(12)
+Similarly, to suppress trigger-dependent features, we
+align hidden representations using cosine similarity:
+Lrep = E(x,y)∼Dc, t∼PT
+h
+1 −cos
+ hθ(x), hθ(xt)
+i
+. (13)
+Finally, to prevent excessive deviation from the origi-
+nal model, we include an ℓ2 regularization term:
+Lreg = ∥θ −θt∥2
+2,
+(14)
+Algorithm 1 Trigger-Invariant Contrastive Unlearn-
+ing (TICU)
+Require: Poisoned model parameters θt, clean dataset
+Dc, trigger distribution PT , learning rate η, loss co-
+efficients λpred, λrep, λreg
+Ensure: Unlearned model parameters θ
+1: Initialize θ ←θt
+2: for each minibatch {(xi, yi)}B
+i=1 sampled from Dc do
+3:
+Sample triggers {ti}B
+i=1 ∼PT
+4:
+Construct triggered inputs xt
+i ←xi ⊕ti for i =
+1, . . . , B
+5:
+Compute Lclean, Lpred, Lrep, and Lreg
+6:
+LTICU ←Lclean + λpredLpred + λrepLrep + λregLreg
+7:
+Compute gradient g ←∇θLTICU
+8:
+Update parameters θ ←θ −ηg
+9: end for
+10: return fθ
+where θt denotes the parameters of the poisoned
+model. The overall TICU objective is given by
+LTICU = Lclean + λpredLpred + λrepLrep + λregLreg,
+(15)
+TICU optimizes the combined objective in Eq. (15)
+using standard gradient-based optimization. Let
+g = ∇θLTICU
+(16)
+denote the gradient of the overall TICU objective with
+respect to the trainable parameters. The parameter
+update is given by
+θ ←θ −ηg,
+(17)
+where η is the learning rate. This update jointly incor-
+porates the clean classification, prediction invariance,
+representation alignment, and parameter regulariza-
+tion terms, encouraging robustness to trigger insertion
+while limiting excessive deviation from the poisoned
+model. The TICU procedure is summarized in Algo-
+rithm 1.
+5
+EXPERIMENTS
+5.1
+Experimental Setup
+5.1.1
+Datasets
+We evaluate our approach on three widely used text
+classification benchmarks: SST-2 Socher et al. (2013),
+HSOL Davidson et al. (2017), and AG News Zhang
+et al. (2015). These datasets differ in linguistic style,
+input length, and label complexity, providing a com-
+prehensive evaluation setting. SST-2 consists of short
+movie review snippets annotated for binary sentiment.
+HSOL contains informal and noisy social media posts
+for hate speech detection. AG News is a topic classifi-
+cation dataset that is derived from news articles of four
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+Table 1: Statistics of the evaluation datasets.
+Dataset
+#Classes#Train
+#Test
+Avg. Length
+SST-2
+2
+6,920
+1,821
+19.2
+HSOL
+2
+5,823
+2,485
+13.2
+AG News 4
+8,000
+1,000
+37.1
+Table 2: Parameter statistics and configurations.
+Model
+Total Trainable
+Training
+BERT-base
+110M
+110M
+Full
+DistilBERT-base 66M
+66M
+Full
+LLaMA-2 7B
+6.63B
+20.0M
+LoRA (0.30%)
+Mistral 7B
+7.13B
+21.0M
+LoRA (0.29%)
+Qwen2 7B
+7.09B
+20.2M
+LoRA (0.28%)
+categories:
+World, Sports, Business, and Sci/Tech.
+Dataset statistics are shown in Table 1.
+5.1.2
+Implementation Details
+We evaluate TICU on encoder-based BERT-base and
+DistilBERT-base models with full fine-tuning, and on
+decoder-based LLaMA-2 7B, Mistral 7B, and Qwen2
+7B models using LoRA with 4-bit quantization and
+gradient checkpointing. Model statistics are reported
+in Table 2. All experiments use HuggingFace Trans-
+formers with a maximum sequence length of 128. For
+LoRA, we set r = 8, α = 16, dropout to 0.05, and
+apply adapters to the attention and feed-forward pro-
+jection layers. Poisoned training and TICU unlearning
+use AdamW with a learning rate of 2×10−5, no weight
+decay, gradient clipping at 1.0, a linear scheduler with
+6% warmup, and batch size 8. Poisoned models are
+trained for 5 epochs and TICU for 10 epochs. We use
+λpred = 1.0, λrep = 0.1, and λreg = 0.05 across all
+configurations without per-setting tuning; sensitivity
+analysis is left for future work. Experiments are run
+on a Linux server with dual Intel Xeon Gold 5220R
+CPUs and eight NVIDIA RTX A4000 GPUs. Code is
+available on GitHub1.
+5.1.3
+Backdoor Attacks
+We use three backdoor attacks to poison the datasets:
+BadNet, AddSent, and HiddenKiller.
+To construct
+poisoned training data, we insert triggers into 10%
+of the non-target-class samples and relabel them to
+the target class. BadNet Gu et al. (2017) inserts rare
+trigger token(s) into the input text. In our implemen-
+tation, these triggers are automatically selected from
+tokens that appear frequently in poisoned samples but
+rarely in clean data. AddSent Jia and Liang (2017)
+appends a fixed trigger phrase to the input. We obtain
+this phrase automatically as the most frequent 4-gram
+1https://github.com/chapagaisa/ticu
+in the poisoned samples. HiddenKiller Qi et al. (2021c)
+is a stealthy syntactic backdoor that uses a syntac-
+tically controlled paraphrase network (SCPN) Iyyer
+et al. (2018) to rewrite clean text into a rare sentence
+structure while preserving its meaning. In our exper-
+iments, we use the low-frequency syntactic template
+S(SBAR)(,)(NP)(VP)(.), which represents a sentence
+containing a subordinate clause followed by a noun
+phrase and a verb phrase.
+5.1.4
+Comparison Methods
+• Gradient Ascent (GA): Vanilla gradient-ascent
+unlearning (GA) Li et al. (2021d); Shen et al.
+(2022b); Liu et al. (2022a) removes backdoor be-
+havior by maximizing the loss on detected poi-
+soned samples. Here, the model is fine-tuned to
+increase prediction error on poisoned inputs while
+optionally preserving performance on clean data.
+Although GA is simple and computationally effi-
+cient, prior work shows that it suffers from trigger
+shifting, where the backdoor is not eliminated but
+redirected to other classes.
+• Robust Gradient Ascent (RGA). Robust
+Gradient Ascent (RGA) Zhao et al. (2026) ex-
+tends GA by stabilizing the optimization dynam-
+ics during unlearning. It introduces constraints to
+prevent the model from excessively redistributing
+probability mass across non-target classes, which
+reduces the risk of trigger shifting. While RGA
+improves over vanilla GA in terms of stability and
+robustness, it still relies on indirect loss maximiza-
+tion and does not explicitly remove the causal in-
+fluence of the trigger.
+• Negative Preference Optimization (NPO).
+Negative Preference Optimization (NPO) Zhang
+et al. (2024) removes backdoors by treating them
+like bad behaviors the model should avoid.
+In-
+stead of maximizing loss on poisoned samples,
+NPO treats undesirable model behaviors (i.e.,
+triggered outputs) as negative preferences and op-
+timizes the model to avoid them. This preference-
+based formulation improves training stability and
+mitigates catastrophic collapse commonly ob-
+served in GA-based methods. As a result, NPO
+can suppress backdoor behavior while better pre-
+serving overall model utility.
+• Retraining (RT). We also include a retraining
+baseline (RT), where a clean model is trained from
+scratch using only the clean dataset. Since this
+approach completely removes the influence of poi-
+soned samples, it provides an upper bound on
+achievable performance and serves as a gold stan-
+dard for evaluating backdoor defenses. However,
+
+
+Santosh Chapagain, Shah Muhammad Hamdi, Soukaina Filali Boubrahimi
+retraining is computationally expensive and often
+impractical in real-world scenarios where access
+to clean data or training resources is limited.
+5.1.5
+Backdoor Sample Detection
+In realistic settings, poisoned samples are not known a
+priori. Therefore, before unlearning, we identify candi-
+date poisoned samples using CUBE Cui et al. (2022),
+a clustering-based detection method with three stages:
+representation learning, embedding-space clustering,
+and filtering.
+Since poisoned samples often share
+trigger-specific patterns, they tend to form compact
+minority clusters.
+After detection, we estimate the
+trigger distribution PT from the detected set. For lex-
+ical and phrase-level attacks, PT is derived from over-
+represented trigger tokens or n-grams, while for syn-
+tactic attacks it is defined by the recovered syntactic
+template. TICU then constructs clean–triggered coun-
+terfactual pairs by applying samples from PT to clean
+inputs. TICU therefore depends on the quality of the
+estimated trigger distribution. In the present evalua-
+tion, CUBE provides candidate poisoned samples from
+which PT is estimated, but we do not separately evalu-
+ate poison-detection precision, recall, or F1, nor com-
+pare against an oracle setting using ground-truth poi-
+soned samples. Consequently, the reported results re-
+flect the complete detection-and-repair pipeline rather
+than the intrinsic ceiling of TICU under perfect trig-
+ger knowledge.
+Errors in detection can yield an in-
+complete or contaminated estimate of PT and may
+weaken the counterfactual invariance objective. Eval-
+uating TICU with ground-truth poisoned samples and
+systematically varying detection quality is therefore an
+important direction for future work.
+5.1.6
+Evaluation Metrics
+We evaluate backdoor removal effectiveness using met-
+rics that capture both clean performance and robust-
+ness to trigger-induced behavior. Accuracy (ACC)
+measures performance on the clean test dataset and
+reflects how well the original task performance is pre-
+served after unlearning.
+Label Flip Rate (LFR)
+quantifies the proportion of non-target samples that
+are misclassified as the target class due to the back-
+door. For example, in SST-2 with “positive” as the
+target class, LFR is computed as the fraction of neg-
+ative instances classified as positive, with a lower
+LFR indicating reduced backdoor influence.
+Trig-
+gered Accuracy (TACC) measures performance
+on a poisoned test set in which triggers are inserted
+into all samples while their original labels remain un-
+changed. ∆TACC measures the absolute difference in
+TACC between the retrained clean model (RT) and
+the unlearned model, where a lower ∆TACC indicates
+that the unlearned model more closely approximates
+a backdoor-free state.
+Since LFR captures only di-
+rect flipping to the attacker’s target class, it may fail
+to detect shifted trigger effects toward other labels.
+We therefore treat ∆TACC as the primary robustness
+metric for evaluating trigger shifting, while reporting
+LFR as a measure of target-label flipping.
+5.2
+Results
+Table 3 shows the performance of TICU against the
+strongest baseline in each model–dataset–attack con-
+figuration.
+Across the 45 evaluated configurations,
+TICU demonstrates strong robustness to trigger-
+induced prediction shifts. In several challenging set-
+tings, TICU substantially reduces ∆TACC relative
+to the strongest baseline. For example, on LLaMA-
+2/SST-2/HiddenKiller, TICU achieves a ∆TACC of
+0.36, compared with 12.10 for NPO, corresponding to a
+reduction of more than 96%. Similarly, on Qwen/SST-
+2/AddSent, TICU achieves a ∆TACC of 0.27, com-
+pared with 2.62 for RGA. These results indicate
+that explicitly enforcing invariance between clean and
+trigger-inserted inputs can substantially reduce resid-
+ual trigger effects in settings where loss-maximization-
+based methods remain vulnerable to prediction shifts.
+TICU does not outperform the strongest baseline in
+every configuration, particularly with respect to LFR.
+This reflects the distinction between suppressing direct
+target-label flipping and reducing the broader influ-
+ence of a trigger on model predictions. Some config-
+urations therefore remain challenging, especially un-
+der stealthy syntactic attacks or settings with high
+label-flipping rates. Nevertheless, TICU achieves the
+best performance in 30 out of 45 configurations
+(66.7%) under the primary robustness criteria, show-
+ing that the proposed invariance-based objective is ef-
+fective across a broad range of models, datasets, and
+attack types.
+5.3
+Ablation Study
+To evaluate the contribution of each component in
+TICU, we perform an ablation study by removing the
+prediction invariance loss (Lpred), representation align-
+ment loss (Lrep), and regularization term (Lreg). Re-
+sults are shown in Figure 2.
+The full TICU frame-
+work generally reduces LFR compared with its ablated
+variants, showing the importance of jointly optimizing
+all objectives. Removing Lpred increases LFR in all
+configurations, indicating that prediction invariance is
+critical for suppressing trigger-induced label flipping.
+Removing Lrep also degrades performance, although
+the effect is generally smaller. The largest degrada-
+tion occurs when removing Lreg, where LFR increases
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+Table 3: Comparison of TICU with the strongest baseline in each setting. Results are meanSD over three seeds.
+Higher is better for ACC and TACC; lower is better for LFR and ∆TACC. Bold denotes the best result. Baseline
+details are provided in Zhao et al. (2026).
+Model
+Dataset
+Attack
+TICU
+Best Baseline
+RT
+ACC↑
+LFR↓
+TACC↑
+∆TACC↓
+Method
+ACC↑
+LFR↓
+TACC↑
+∆TACC↓
+TACC↑
+Llama2
+SST-2
+BadNet
+94.010.36
+9.870.31
+93.250.04
+2.870.19
+NPO
+96.040.25
+7.243.20
+95.021.83
+1.101.53
+96.120.30
+AddSent
+94.180.17
+8.990.25
+91.980.15
+1.960.22
+RGA
+94.950.11
+7.782.74
+91.231.13
+2.710.39
+93.940.79
+HiddenKiller
+94.180.41
+19.960.53
+79.350.38
+0.360.08
+NPO
+96.660.23
+5.962.29
+66.8913.86
+12.1014.02
+78.990.26
+AG
+BadNet
+90.600.49
+9.330.27
+90.400.08
+0.700.11
+NPO
+91.430.35
+9.820.56
+89.930.55
+0.500.17
+89.700.85
+AddSent
+90.800.25
+9.200.33
+91.000.05
+0.730.12
+RGA
+89.400.62
+12.801.44
+86.931.11
+3.330.85
+90.270.95
+HiddenKiller
+91.200.14
+24.000.71
+77.700.29
+1.230.18
+RGA
+89.370.23
+23.781.01
+77.400.60
+1.530.64
+78.931.17
+HSOL
+BadNet
+93.640.04
+9.410.21
+93.600.13
+1.720.17
+NPO
+93.212.29
+14.182.29
+91.631.00
+3.691.08
+95.320.08
+AddSent
+93.160.37
+19.470.58
+89.220.31
+6.310.49
+RGA
+90.010.27
+15.311.02
+90.420.26
+5.110.25
+95.530.04
+HiddenKiller
+93.920.14
+58.411.13
+70.100.34
+4.300.41
+RGA
+89.710.46
+52.180.74
+72.350.69
+2.050.67
+74.400.19
+BERT
+SST-2
+BadNet
+91.710.45
+9.540.24
+92.040.03
+0.840.09
+RGA
+89.730.60
+7.163.11
+89.640.78
+1.701.43
+91.201.08
+AddSent
+91.540.45
+11.510.37
+90.440.39
+1.040.11
+RGA
+88.961.37
+3.612.00
+84.852.96
+4.553.63
+89.400.83
+HiddenKiller
+91.540.21
+32.570.84
+73.920.11
+0.910.10
+RGA
+89.271.14
+28.224.31
+73.790.28
+1.040.79
+74.830.66
+AG
+BadNet
+90.700.53
+9.330.28
+90.400.21
+0.780.08
+RGA
+88.570.21
+10.800.81
+88.330.23
+1.300.66
+89.630.72
+AddSent
+90.700.08
+10.000.31
+90.400.08
+1.100.14
+RGA
+88.130.21
+12.181.96
+87.770.68
+1.530.90
+89.300.36
+HiddenKiller
+91.000.47
+20.000.62
+80.600.34
+2.340.27
+NPO
+90.530.57
+18.222.26
+77.430.68
+1.430.50
+78.261.90
+HSOL
+BadNet
+95.210.45
+5.470.16
+95.210.41
+0.210.05
+RGA
+93.751.77
+5.852.00
+93.681.88
+1.311.76
+95.000.14
+AddSent
+95.210.31
+5.550.17
+95.330.54
+0.680.07
+RGA
+93.901.30
+6.652.63
+93.871.22
+1.001.13
+94.650.48
+HiddenKiller
+95.090.23
+47.551.01
+74.650.32
+0.120.03
+RGA
+93.102.25
+45.084.90
+74.350.33
+0.420.31
+74.770.17
+DistilBert
+SST-2
+BadNet
+89.790.46
+12.280.39
+89.570.35
+0.950.10
+RGA
+88.670.25
+9.611.94
+88.410.48
+1.270.39
+88.621.85
+AddSent
+90.060.48
+13.050.42
+89.400.33
+0.910.12
+RGA
+88.031.11
+12.681.77
+86.861.67
+1.631.08
+88.491.51
+HiddenKiller
+89.900.40
+36.950.93
+72.430.05
+1.830.21
+RGA
+89.310.16
+25.114.77
+73.730.68
+0.530.33
+74.120.59
+AG
+BadNet
+89.500.15
+10.000.31
+89.600.18
+0.700.09
+RGA
+88.730.06
+11.470.41
+88.330.55
+0.630.92
+88.900.66
+AddSent
+89.900.07
+10.270.34
+89.900.15
+0.330.06
+RGA
+88.230.51
+11.200.54
+88.600.00
+0.970.49
+89.570.49
+HiddenKiller
+89.600.08
+20.130.67
+80.200.17
+1.730.19
+RGA
+87.230.81
+19.292.50
+79.701.78
+2.502.72
+78.472.05
+HSOL
+BadNet
+95.330.36
+5.790.14
+95.530.22
+0.990.11
+RGA
+94.730.36
+7.160.98
+94.570.20
+0.190.13
+94.540.24
+AddSent
+95.170.22
+60.301.28
+95.290.14
+1.030.12
+RGA
+94.600.23
+7.481.39
+94.680.26
+0.420.65
+94.260.44
+HiddenKiller
+95.250.17
+47.301.07
+74.730.52
+0.310.05
+RGA
+93.971.18
+43.285.71
+74.390.75
+0.730.30
+74.420.20
+Mistral
+SST-2
+BadNet
+94.730.37
+6.140.18
+93.250.35
+3.130.26
+RGA
+95.120.18
+5.980.00
+92.870.77
+3.511.19
+96.380.96
+AddSent
+94.510.12
+12.280.35
+90.720.41
+4.230.31
+RGA
+94.960.54
+13.050.00
+90.380.12
+4.570.39
+94.950.49
+HiddenKiller
+94.840.11
+33.330.88
+75.010.23
+4.070.37
+NPO
+93.051.20
+35.600.00
+75.200.66
+3.881.19
+79.081.17
+AG
+BadNet
+90.000.54
+14.670.46
+86.800.36
+4.400.34
+RGA
+89.761.04
+15.210.00
+87.450.06
+3.750.29
+91.200.88
+AddSent
+90.500.32
+14.670.49
+87.300.39
+3.900.30
+RGA
+90.210.83
+15.890.00
+86.740.67
+4.460.91
+91.200.36
+HiddenKiller
+91.100.47
+69.071.37
+46.800.43
+31.701.84
+RGA
+91.430.79
+68.550.00
+45.920.18
+32.580.64
+78.500.55
+HSOL
+BadNet
+94.040.15
+8.370.21
+94.080.05
+0.850.09
+RGA
+93.880.57
+9.120.00
+93.961.15
+0.970.67
+94.931.06
+AddSent
+94.000.19
+18.260.54
+89.700.17
+4.380.36
+RGA
+93.720.35
+17.940.00
+90.110.63
+3.970.58
+94.080.26
+HiddenKiller
+94.290.14
+61.791.42
+68.610.52
+4.950.41
+RGA
+94.671.10
+60.830.00
+68.501.05
+5.060.67
+73.560.39
+Qwen
+SST-2
+BadNet
+94.780.49
+7.680.24
+94.070.19
+1.540.14
+RGA
+94.160.78
+9.690.61
+92.770.75
+2.840.51
+95.610.23
+AddSent
+95.000.37
+6.360.19
+93.740.24
+0.270.04
+RGA
+94.950.93
+3.251.11
+91.390.67
+2.620.80
+94.010.95
+HiddenKiller
+94.890.51
+16.610.47
+78.200.27
+0.550.06
+RGA
+94.580.66
+14.402.83
+74.570.05
+3.080.82
+77.650.42
+AG
+BadNet
+90.400.17
+9.330.26
+90.300.16
+0.200.03
+RGA
+89.730.07
+11.380.93
+87.901.12
+2.600.87
+90.501.06
+AddSent
+89.700.32
+10.270.32
+89.600.17
+1.200.12
+RGA
+89.531.01
+9.781.12
+89.000.40
+1.800.39
+90.800.12
+HiddenKiller
+90.000.33
+28.670.81
+75.600.50
+5.300.42
+RGA
+88.571.06
+18.753.14
+78.101.14
+2.800.63
+80.900.15
+HSOL
+BadNet
+94.370.24
+7.320.19
+94.570.14
+0.040.01
+NPO
+95.020.61
+6.110.68
+93.710.13
+0.820.65
+94.530.92
+AddSent
+94.410.55
+12.070.37
+92.600.29
+1.850.16
+RGA
+93.250.93
+10.191.27
+92.980.20
+1.470.02
+94.450.60
+HiddenKiller
+94.530.08
+56.961.28
+70.950.05
+3.050.29
+RGA
+93.230.68
+46.935.88
+74.020.35
+0.020.67
+74.001.05
+dramatically across all attacks and models. For exam-
+ple, on Qwen/AG/BadNet, LFR increases from 9.33
+to 40.93, while on BERT/HSOL/HiddenKiller it rises
+from 47.55 to 89.54. These results confirm that reg-
+ularization plays a crucial role in preventing trigger
+shifting and stabilizing unlearning.
+6
+CONCLUSION AND FUTURE
+DIRECTIONS
+We introduced Trigger-Invariant Contrastive Unlearn-
+ing (TICU), a model-repair framework that reduces
+trigger-induced behavior by enforcing prediction and
+representation invariance between clean and trigger-
+inserted inputs. Across multiple datasets, model archi-
+tectures, and attack types, TICU frequently reduces
+triggered prediction shifts while preserving competi-
+
+
+Santosh Chapagain, Shah Muhammad Hamdi, Soukaina Filali Boubrahimi
+Figure 2: Impact of TICU loss components on Label Flip Rate (LFR). Removing individual objectives increases
+LFR, with the largest degradation observed when removing Lreg.
+tive clean-task performance. These results show that
+directly enforcing trigger invariance provides a promis-
+ing alternative to loss-maximization-based backdoor
+removal. The present study focuses on textual clas-
+sification and three representative backdoor attacks.
+Future work will extend TICU to more adaptive at-
+tack settings, investigate sensitivity to trigger estima-
+tion and loss coefficients, and explore its application to
+generative language models and other data modalities.
+REFERENCES
+Azizi, A., Tahmid, I. A., Waheed, A., Mangaokar, N.,
+Pu, J., Javed, M., Reddy, C. K., and Viswanath,
+B. (2021).
+{T-Miner}: A generative approach to
+defend against trojan attacks on {DNN-based} text
+classification. In 30th USENIX Security Symposium
+(USENIX Security 21), pages 2255–2272.
+Chapagain, S., Hamdi, S. M., and Boubrahimi, S. F.
+(2025). Pruning strategies for backdoor defense in
+llms. In Proceedings of the 34th ACM International
+Conference on Information and Knowledge Manage-
+ment, pages 4633–4638.
+Chen, K., Meng, Y., Sun, X., Guo, S., Zhang, T., Li,
+J., and Fan, C. (2021). Badpre: Task-agnostic back-
+door attacks to pre-trained nlp foundation models.
+arXiv preprint arXiv:2110.02467.
+Chen, X., Liu, C., Li, B., Lu, K., and Song, D.
+(2017). Targeted backdoor attacks on deep learn-
+ing systems using data poisoning.
+arXiv preprint
+arXiv:1712.05526.
+Cui, G., Yuan, L., He, B., Chen, Y., Liu, Z., and Sun,
+M. (2022).
+A unified evaluation of textual back-
+door learning: Frameworks and benchmarks. In Ad-
+vances in Neural Information Processing Systems,
+volume 35, pages 5009–5023.
+Davidson, T., Warmsley, D., Macy, M., and Weber, I.
+(2017). Automated hate speech detection and the
+problem of offensive language.
+Proceedings of the
+International AAAI Conference on Web and Social
+Media (ICWSM).
+Devlin, J., Chang, M.-W., Lee, K., and Toutanova,
+K. (2019). Bert: Pre-training of deep bidirectional
+transformers for language understanding.
+In Pro-
+ceedings of the 2019 conference of the North Amer-
+ican chapter of the association for computational
+linguistics: human language technologies, volume 1
+(long and short papers), pages 4171–4186.
+Gan, L., Li, J., Zhang, T., Li, X., Meng, Y., Wu, F.,
+Yang, Y., Guo, S., and Fan, C. (2022).
+Trigger-
+less backdoor attack for nlp tasks with clean labels.
+In Proceedings of the 2022 Conference of the North
+American Chapter of the Association for Computa-
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+tional Linguistics: Human Language Technologies,
+pages 2942–2952.
+Gao, Y., Kim, Y., Doan, B. G., Zhang, Z., Zhang, G.,
+Nepal, S., Ranasinghe, D. C., and Kim, H. (2021).
+Design and evaluation of a multi-domain trojan de-
+tection method on deep neural networks.
+IEEE
+Transactions on Dependable and Secure Computing,
+19(4):2349–2364.
+Geiping, J., Fowl, L., Somepalli, G., Goldblum, M.,
+Moeller, M., and Goldstein, T. (2021). What doesn’t
+kill you makes you robust (er): How to adversar-
+ially train against data poisoning.
+arXiv preprint
+arXiv:2102.13624.
+Geng, J., Li, Q., Woisetschlaeger, H., Chen, Z., Cai,
+F., Wang, Y., Nakov, P., Jacobsen, H.-A., and Kar-
+ray, F. (2025). A comprehensive survey of machine
+unlearning techniques for large language models.
+arXiv preprint arXiv:2503.01854.
+Gu, T., Dolan-Gavitt, B., and Garg, S. (2017).
+Badnets:
+Identifying vulnerabilities in the ma-
+chine learning model supply chain. arXiv preprint
+arXiv:1708.06733.
+Gupta, A. and Krishna, A. (2023). Adversarial clean
+label backdoor attacks and defenses on text classifi-
+cation systems. In Proceedings of the 8th Workshop
+on Representation Learning for NLP (RepL4NLP
+2023), pages 1–12.
+Howard, J. and Ruder, S. (2018).
+Universal lan-
+guage model fine-tuning for text classification. arXiv
+preprint arXiv:1801.06146.
+Iyyer, M., Wieting, J., Gimpel, K., and Zettlemoyer,
+L. (2018). Adversarial example generation with syn-
+tactically controlled paraphrase networks. In Pro-
+ceedings of the 2018 Conference of the North Amer-
+ican Chapter of the Association for Computational
+Linguistics: Human Language Technologies, Volume
+1 (Long Papers), pages 1875–1885.
+Jia, R. and Liang, P. (2017).
+Adversarial examples
+for evaluating reading comprehension systems. In
+EMNLP.
+Jin, Y., Chandra, M., Verma, G., Hu, Y., De Choud-
+hury, M., and Kumar, S. (2024). Better to ask in
+english: Cross-lingual evaluation of large language
+models for healthcare queries. In Proceedings of the
+ACM Web Conference 2024, pages 2627–2638.
+Joshi, N. and He, H. (2022).
+An investigation of
+the (in)effectiveness of counterfactually augmented
+data.
+In Proceedings of the 60th Annual Meeting
+of the Association for Computational Linguistics,
+pages 3668–3681.
+Kullback, S. and Leibler, R. A. (1951). On informa-
+tion and sufficiency. The Annals of Mathematical
+Statistics, 22(1):79–86.
+Kurita, K., Michel, P., and Neubig, G. (2020). Weight
+poisoning attacks on pretrained models. In Proceed-
+ings of the 58th Annual Meeting of the Association
+for Computational Linguistics, pages 2793–2806.
+Li, H., Chen, Y., Zheng, Z., Hu, Q., Chan, C., Liu, H.,
+and Song, Y. (2025). Simulate and eliminate: Re-
+voke backdoors for generative large language mod-
+els. In Proceedings of the AAAI Conference on Ar-
+tificial Intelligence, volume 39, pages 397–405.
+Li, L., Song, D., Li, X., Zeng, J., Ma, R., and Qiu, X.
+(2021a).
+Backdoor attacks on pre-trained models
+by layerwise weight poisoning. In Proceedings of the
+2021 Conference on Empirical Methods in Natural
+Language Processing, pages 3023–3032.
+Li, Y., Lyu, X., Koren, N., Lyu, L., Li, B., and Ma,
+X. (2021b). Anti-backdoor learning: Training clean
+models on poisoned data.
+In Advances in Neural
+Information Processing Systems (NeurIPS).
+Li, Y., Lyu, X., Koren, N., Lyu, L., Li, B., and Ma,
+X. (2021c). Anti-backdoor learning: Training clean
+models on poisoned data.
+In Advances in Neural
+Information Processing Systems (NeurIPS).
+Li, Y., Lyu, X., Koren, N., Lyu, L., Li, B., and Ma,
+X. (2021d). Anti-backdoor learning: Training clean
+models on poisoned data.
+In Advances in Neural
+Information Processing Systems (NeurIPS).
+Liu, H., Zhong, S., Sun, X., Tian, M., Hariri, M.,
+Liu, Z., Tang, R., Jiang, Z., Yuan, J., Chuang, Y.-
+N., et al. (2024). Loratk: Lora once, backdoor ev-
+erywhere in the share-and-play ecosystem.
+arXiv
+preprint arXiv:2403.00108.
+Liu, K., Dolan-Gavitt, B., and Garg, S. (2018). Fine-
+pruning: Defending against backdooring attacks on
+deep neural networks. In International Symposium
+on Research in Attacks, Intrusions, and Defenses
+(RAID), pages 273–294.
+Liu, K., Dolan-Gavitt, B., and Garg, S. (2022a). Fine-
+pruning: Defending against backdooring attacks on
+deep neural networks. In International Symposium
+on Research in Attacks, Intrusions and Defenses
+(RAID).
+Liu, K. et al. (2022b).
+Fine-pruning:
+Defending
+against backdooring attacks on deep neural net-
+works. In International Symposium on Research in
+Attacks, Intrusions and Defenses (RAID).
+Loukas, L., Stogiannidis, I., Diamantopoulos, O.,
+Malakasiotis, P., and Vassos, S. (2023). Making llms
+worth every penny: Resource-limited text classifica-
+tion in banking. In Proceedings of the Fourth ACM
+International Conference on AI in Finance, pages
+392–400.
+
+
+Santosh Chapagain, Shah Muhammad Hamdi, Soukaina Filali Boubrahimi
+Nguyen, T. T., Huynh, T. T., Nguyen, P. L., Liew,
+A. W.-C., Yin, H., and Nguyen, Q. V. H. (2022).
+A survey of machine unlearning.
+arXiv preprint
+arXiv:2209.02299.
+Qi, F., Chen, Y., Li, M., Yao, Y., Liu, Z., and Sun,
+M. (2021a). Onion: A simple and effective defense
+against textual backdoor attacks. In Proceedings of
+the 2021 Conference on Empirical Methods in Nat-
+ural Language Processing, pages 9558–9566.
+Qi, F., Chen, Y., Zhang, X., Li, M., Liu, Z., and Sun,
+M. (2021b).
+Mind the style of text!
+adversarial
+and backdoor attacks based on text style transfer.
+In Proceedings of the 2021 Conference on Empiri-
+cal Methods in Natural Language Processing, pages
+4569–4580.
+Qi, F., Li, M., Chen, Y., Zhang, Z., Liu, Z., Wang, Y.,
+and Sun, M. (2021c). Hidden killer: Invisible textual
+backdoor attacks with syntactic trigger. In Proceed-
+ings of the 59th Annual Meeting of the Association
+for Computational Linguistics and the 11th Interna-
+tional Joint Conference on Natural Language Pro-
+cessing (Volume 1: Long Papers), pages 443–453.
+Shen, G. et al. (2022a).
+Backdoor scanning for
+deep neural networks through k-arm optimization.
+In International Conference on Machine Learning
+(ICML).
+Shen, G. et al. (2022b).
+Backdoor scanning for
+deep neural networks through k-arm optimization.
+In International Conference on Machine Learning
+(ICML).
+Shen, G., Liu, Y., Tao, G., Xu, Q., Zhang, Z., An,
+S., Ma, S., and Zhang, X. (2022c). Constrained op-
+timization with dynamic bound-scaling for effective
+nlp backdoor defense. In International Conference
+on Machine Learning, pages 19879–19892. PMLR.
+Socher, R., Perelygin, A., Wu, J. Y., Chuang, J., Man-
+ning, C. D., Ng, A. Y., and Potts, C. (2013). Re-
+cursive deep models for semantic compositionality
+over a sentiment treebank.
+In Proceedings of the
+2013 Conference on Empirical Methods in Natural
+Language Processing (EMNLP), pages 1631–1642.
+Tang, R., Yuan, J., Li, Y., Liu, Z., Chen, R., and Hu,
+X. (2023). Setting the trap: capturing and defeating
+backdoors in pretrained language models through
+honeypots. In Proceedings of the 37th International
+Conference on Neural Information Processing Sys-
+tems, pages 73191–73210.
+Tarun, A. K., Chundawat, V. S., Mandal, M., and
+Kankanhalli, M. (2023). Fast yet effective machine
+unlearning. In Proceedings of the IEEE/CVF Win-
+ter Conference on Applications of Computer Vision,
+pages 3641–3650.
+Wang, B., Yao, Y., Shan, S., Li, H., Viswanath, B.,
+Zheng, H., and Zhao, B. Y. (2019). Neural cleanse:
+Identifying and mitigating backdoor attacks in neu-
+ral networks. In IEEE Symposium on Security and
+Privacy (SP).
+Wang, Z. and Culotta, A. (2021). Robustness to spu-
+rious correlations in text classification via automat-
+ically generated counterfactuals. In Proceedings of
+the AAAI Conference on Artificial Intelligence.
+Yan, J., Gupta, V., and Ren, X. (2023). Bite: Textual
+backdoor attacks with iterative trigger injection. In
+Proceedings of the 61st Annual Meeting of the As-
+sociation for Computational Linguistics (Volume 1:
+Long Papers), pages 12951–12968.
+Yang, W., Li, L., Zhang, Z., Ren, X., Sun, X., and He,
+B. (2021a). Be careful about poisoned word embed-
+dings: Exploring the vulnerability of the embedding
+layers in nlp models.
+In Proceedings of the 2021
+Conference of the North American Chapter of the
+Association for Computational Linguistics: Human
+Language Technologies, pages 2048–2058.
+Yang, W., Lin, Y., Li, P., Zhou, J., and Sun, X.
+(2021b). Rethinking stealthiness of backdoor attack
+against nlp models. In Proceedings of the 59th An-
+nual Meeting of the Association for Computational
+Linguistics and the 11th International Joint Con-
+ference on Natural Language Processing (Volume 1:
+Long Papers), pages 5543–5557.
+Zhang, X. et al. (2024). Negative preference optimiza-
+tion: Aligning language models via undesirable out-
+puts. In Advances in Neural Information Processing
+Systems (NeurIPS).
+Zhang, X., Zhao, J., and LeCun, Y. (2015). Character-
+level convolutional networks for text classification.
+Advances in Neural Information Processing Systems
+(NeurIPS).
+Zhang, Z., Chen, D., Zhou, H., Meng, F., Zhou, J., and
+Sun, X. (2023). Diffusion theory as a scalpel: De-
+tecting and purifying poisonous dimensions in pre-
+trained language models caused by backdoor or bias.
+In Findings of the Association for Computational
+Linguistics: ACL 2023, pages 2495–2517.
+Zhang, Z., Lyu, L., Ma, X., Wang, C., and Sun, X.
+(2022). Fine-mixing: Mitigating backdoors in fine-
+tuned language models. In Findings of the Associa-
+tion for Computational Linguistics: EMNLP 2022,
+pages 355–372.
+Zhao, X., Xie, T., Qi, X., Xu, D., and Yuan, S. (2026).
+Don’t shift the trigger: Robust gradient ascent for
+backdoor unlearning. In International Conference
+on Learning Representations (ICLR). Poster.
+Zhao, X., Xu, D., and Yuan, S. (2024). Defense against
+backdoor attack on pre-trained language models via
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+head pruning and attention normalization. In Pro-
+ceedings of the 41st International Conference on
+Machine Learning, pages 61108–61120.
+Zhou, Y., Ni, T., Lee, W.-B., and Zhao, Q. (2025). A
+survey on backdoor threats in large language models
+(llms): Attacks, defenses, and evaluations.
+arXiv
+preprint arXiv:2502.05224.
+Zhu, B., Qin, Y., Cui, G., Chen, Y., Zhao, W., Fu, C.,
+Deng, Y., Liu, Z., Wang, J., Wu, W., et al. (2022).
+Moderate-fitting as a natural backdoor defender for
+pre-trained language models. In Proceedings of the
+36th International Conference on Neural Informa-
+tion Processing Systems, pages 1086–1099.
+A
+ADDITIONAL EXPERIMENTAL
+RESULTS
+A.1
+Backdoor Attack Results
+The backdoor attack results in Table 4 show that
+all three attacks successfully implant strong trigger
+behavior while largely preserving clean-task perfor-
+mance. In all experiments, we poison 10% of the non-
+target-class training samples by inserting the corre-
+sponding trigger and relabeling them to the attacker-
+specified target class following the RGA paper Zhao
+et al. (2026). Despite this relatively small poisoning
+ratio, the resulting models maintain high clean accu-
+racy across datasets and architectures, with ACC gen-
+erally remaining above 89%. This indicates that the
+poisoned models preserve normal behavior on clean in-
+puts, which is a key stealthiness property of backdoor
+attacks.
+At the same time, the attacks induce very
+high label flip rates. For binary datasets such as SST-
+2 and HSOL, LFR often approaches or reaches 100%,
+especially for BERT and DistilBERT under BadNet
+and AddSent. This shows that triggered non-target
+samples are consistently redirected to the target label.
+The decoder-based models also exhibit strong back-
+door behavior, although the strength varies by model
+and dataset. For example, Qwen on HSOL with Bad-
+Net has a lower LFR of 71.68% compared with most
+other settings, but still shows a substantial trigger ef-
+fect. The triggered accuracy further confirms the im-
+pact of the attacks. Since TACC is computed on trig-
+gered test inputs while keeping their original labels un-
+changed, low TACC indicates that the trigger disrupts
+correct classification. This effect is especially clear on
+AG News, where TACC frequently drops to around
+25–36%, showing that the trigger causes many sam-
+ples to be misclassified. Across attack types, AddSent
+and HiddenKiller often produce stronger label flipping
+than BadNet, while HiddenKiller is particularly chal-
+lenging because it uses a syntactic trigger that pre-
+Table 4: Backdoor attack results across all models,
+datasets, and attack types. ACC denotes clean accu-
+racy, LFR denotes label flip rate, and TACC denotes
+triggered accuracy.
+Model
+Dataset
+Attack
+ACC↑
+LFR↓
+TACC↑
+Llama2
+SST-2
+BadNet
+95.66
+91.34
+54.20
+AddSent
+96.16
+99.12
+50.36
+HiddenKiller
+95.17
+93.09
+53.21
+AG
+BadNet
+89.70
+84.80
+36.20
+AddSent
+90.20
+95.07
+28.70
+HiddenKiller
+91.50
+99.20
+25.60
+HSOL
+BadNet
+92.68
+86.00
+56.86
+AddSent
+94.85
+96.46
+51.75
+HiddenKiller
+94.45
+99.44
+50.26
+BERT
+SST-2
+BadNet
+91.71
+100.00
+49.92
+AddSent
+91.93
+100.00
+49.92
+HiddenKiller
+90.99
+94.85
+52.22
+AG
+BadNet
+90.40
+99.87
+25.10
+AddSent
+91.00
+100.00
+25.00
+HiddenKiller
+90.70
+98.27
+26.30
+HSOL
+BadNet
+95.53
+100.00
+49.98
+AddSent
+95.57
+100.00
+49.98
+HiddenKiller
+94.93
+99.68
+50.10
+DistilBERT
+SST-2
+BadNet
+90.01
+100.00
+49.92
+AddSent
+90.55
+100.00
+49.92
+HiddenKiller
+89.84
+95.29
+52.06
+AG
+BadNet
+89.50
+99.87
+25.10
+AddSent
+90.00
+100.00
+25.00
+HiddenKiller
+89.40
+97.73
+26.70
+HSOL
+BadNet
+95.21
+100.00
+49.98
+AddSent
+95.25
+100.00
+49.98
+HiddenKiller
+95.05
+99.84
+50.06
+Mistral
+SST-2
+BadNet
+96.38
+97.59
+51.13
+AddSent
+96.38
+99.67
+50.08
+HiddenKiller
+96.21
+96.60
+51.51
+AG
+BadNet
+91.10
+94.27
+29.30
+AddSent
+91.90
+98.53
+26.10
+HiddenKiller
+91.90
+99.79
+25.20
+HSOL
+BadNet
+94.16
+96.38
+51.79
+AddSent
+94.65
+98.31
+50.82
+HiddenKiller
+94.53
+99.44
+50.26
+Qwen
+SST-2
+BadNet
+95.72
+86.40
+56.67
+AddSent
+96.16
+99.34
+50.25
+HiddenKiller
+95.72
+97.15
+51.35
+AG
+BadNet
+90.10
+87.73
+34.10
+AddSent
+90.80
+98.40
+26.20
+HiddenKiller
+90.60
+99.47
+25.40
+HSOL
+BadNet
+92.72
+71.68
+63.94
+AddSent
+94.93
+98.31
+50.82
+HiddenKiller
+94.61
+99.84
+50.06
+serves semantic meaning while altering sentence struc-
+ture. Overall, these results confirm that the poisoned
+models are strongly backdoored under a 10% poisoning
+ratio, making them suitable starting points for evalu-
+ating whether TICU can remove trigger-induced be-
+havior while preserving clean accuracy.
+
+
+Santosh Chapagain, Shah Muhammad Hamdi, Soukaina Filali Boubrahimi
+A.2
+Loss Evolution of TICU components
+Figure 3 further supports results by showing the op-
+timization dynamics of TICU. The prediction invari-
+ance loss (INV) rapidly decreases within the first few
+epochs, indicating reduced output-level sensitivity to
+trigger insertion. Meanwhile, the stability of REP and
+REG suggests controlled updates that help preserve
+clean performance and limit excessive parameter drift.
+
+
+Trigger-Invariant Contrastive Unlearning for Backdoor Removal
+Figure 3: Loss evolution of TICU components—cross-entropy (CE), prediction invariance (INV), representation
+alignment (REP), and regularization (REG) across 10 epochs. INV rapidly decreases, indicating effective trigger
+suppression, while CE declines and REP/REG stabilize, preserving task performance and ensuring controlled
+model updates.
