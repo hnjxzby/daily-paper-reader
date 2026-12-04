@@ -27,38 +27,51 @@ subscriptions:
   keyword_recall_mode: or
   intent_profiles:
     - tag: gnn-malware
-      description: 请帮我查找基于图神经网络的恶意代码检测方面的论文。
+      description: 查找大模型威胁与安全方面的论文。
       enabled: true
       paper_sources:
         - arxiv
       keywords:
-        - keyword: graph neural network
-          keyword_cn: 图神经网络
-          query: graph neural network models for learning representations of graph-structured data
-        - keyword: malicious code detection
-          keyword_cn: 恶意代码检测
-          query: identifying malicious code and malware samples through program analysis
-        - keyword: graph representation learning
-          keyword_cn: 图表示学习
-          query: learning embeddings and representations from graph-structured data
-        - keyword: function call graph
-          keyword_cn: 函数调用图
-          query: function call graphs representing program structure and dependencies
-        - keyword: malware classification
-          keyword_cn: 恶意软件分类
-          query: classifying malware families and types using machine learning models
+        - keyword: large language model security
+          keyword_cn: 大语言模型安全
+          query: Security risks and vulnerabilities of large language models
+        - keyword: large language model threats
+          keyword_cn: 大语言模型威胁
+          query: Threats and attack surfaces in large language model systems
+        - keyword: language model adversarial attacks
+          keyword_cn: 语言模型对抗攻击
+          query: Adversarial attack methods against language models
+        - keyword: language model jailbreak attacks
+          keyword_cn: 语言模型越狱攻击
+          query: Jailbreak and prompt manipulation risks in language models
+        - keyword: prompt injection attacks
+          keyword_cn: 提示注入攻击
+          query: Prompt injection vulnerabilities in large language model applications
+        - keyword: data poisoning attacks
+          keyword_cn: 数据投毒攻击
+          query: Data poisoning attacks on language model training data
       intent_queries:
-        - query: Research on malware detection using graph neural networks over control flow and function call graphs
-          query_cn: 基于控制流图和函数调用图使用图神经网络进行恶意软件检测的研究
+        - query: Find papers on security threats and vulnerabilities of large language models
+          query_cn: 查找关于大语言模型安全威胁与漏洞的论文
           enabled: true
-          source: manual
+          source: generated
           note: ''
-        - query: Surveys and empirical studies of graph neural network models for malware detection
-          query_cn: 关于恶意软件检测的图神经网络模型的综述和实证研究
+        - query: Survey adversarial attacks and defenses for large language models
+          query_cn: 综述大语言模型的对抗攻击与防御
           enabled: true
-          source: manual
+          source: generated
           note: ''
-      updated_at: '2026-12-04T07:27:49.843Z'
+        - query: Research prompt injection and jailbreak risks in large model applications
+          query_cn: 研究大模型应用中的提示注入与越狱风险
+          enabled: true
+          source: generated
+          note: ''
+        - query: Identify privacy, poisoning, and model extraction threats in large language models
+          query_cn: 识别大语言模型中的隐私、投毒与模型抽取威胁
+          enabled: true
+          source: generated
+          note: ''
+      updated_at: '2026-12-04T08:30:12.733Z'
 source_backends:
   arxiv:
     papers_table: arxiv_papers
