@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-11-25 ~ 2026-12-04</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-05</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 27 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 19 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>16</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>11</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>7</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>12</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-04 08:42:36 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-05 02:12:37 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>本期精选27篇AI安全论文，精读16篇，聚焦间接提示注入防御与多轮越狱检测。最值得关注的是无需训练的MINE嵌入方差防御和带保形保证的Conf-Guard动态检测，均获9分；速读中模型微调差分后门检测也很有启发。普通读者可先读这两篇精读，把握提示注入与越狱检测的攻防新思路。</p>
+<p>今日共筛选 19 篇论文，精读 7 篇，重点聚焦基于大语言模型（LLM）的恶意软件检测防御与提示注入系统性风险。最值得看的是两篇 9.0 分精读：一项研究用 LLM 重构代码，加固基于 FCG 的恶意软件检测器，以抵御 Android 变形变种；另一项系统拆解了 LLM 工具中提示注入的威胁模型与缓解策略。普通读者可先读这两篇精读文章中的威胁模型与防御结论，再结合速读中的评估审计类工作，建立对攻防全貌的基本判断。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -78,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">16 篇</strong>
+    <strong class="dpr-home-dashboard-count">7 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="MINE: A Training-Free Defense against Indirect Prompt Injection via Mutual Information and Embedding Variance">MINE: A Training-Free Defense against Indirect Prompt Injection via Mutual Information and Embedding Variance</span></li><li><span class="dpr-home-dashboard-paper-title" title="Conf-Guard: Dynamic Multi-Turn Jailbreak Detection with Conformal Guarantees">Conf-Guard: Dynamic Multi-Turn Jailbreak Detection with Conformal Guarantees</span></li><li><span class="dpr-home-dashboard-paper-title" title="Clustering-Based Stateful Defences Won&#x27;t Prevent Iterative Jailbreaking">Clustering-Based Stateful Defences Won&#x27;t Prevent Iterative Jailbreaking</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Defending FCG-Based Malware Detectors Against Metamorphic Android Variants via LLM-Powered Code Refactoring">Defending FCG-Based Malware Detectors Against Metamorphic Android Variants via LLM-Powered Code Refactoring</span></li><li><span class="dpr-home-dashboard-paper-title" title="Prompt Injection as a Systemic Vulnerability in LLM-Based Tools: Threat Models, Empirical Analysis, and Mitigation Strategies">Prompt Injection as a Systemic Vulnerability in LLM-Based Tools: Threat Models, Empirical Analysis, and Mitigation Strategies</span></li><li><span class="dpr-home-dashboard-paper-title" title="Paper2Skill: Compiling Jailbreak Research into Reusable and Evidence-Grounded Evaluation Skills">Paper2Skill: Compiling Jailbreak Research into Reusable and Evidence-Grounded Evaluation Skills</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>16</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>6</strong></span><span class="dpr-home-dashboard-tag">gnn-malware <strong>1</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -91,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">11 篇</strong>
+    <strong class="dpr-home-dashboard-count">12 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="From Models to Services: Systematizing Security Assurance for Model-as-a-Service">From Models to Services: Systematizing Security Assurance for Model-as-a-Service</span></li><li><span class="dpr-home-dashboard-paper-title" title="Reading Fine-Tuning Diffs Through Lenses: Model Diffing for Backdoor Detection">Reading Fine-Tuning Diffs Through Lenses: Model Diffing for Backdoor Detection</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Survey of Security, Privacy, and Ethics of Large Language Models in Telecom">A Survey of Security, Privacy, and Ethics of Large Language Models in Telecom</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Retokenization Reveals the Gap Between Semantics and Behavior">Retokenization Reveals the Gap Between Semantics and Behavior</span></li><li><span class="dpr-home-dashboard-paper-title" title="JailFlowEval: A Workflow-Safety Benchmark for LLM-Driven Enterprise Service Workflows">JailFlowEval: A Workflow-Safety Benchmark for LLM-Driven Enterprise Service Workflows</span></li><li><span class="dpr-home-dashboard-paper-title" title="What Do Evaluations of LLM Defenses Report? An Audit of Papers on Jailbreak and Prompt Injection Defenses">What Do Evaluations of LLM Defenses Report? An Audit of Papers on Jailbreak and Prompt Injection Defenses</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>11</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>10</strong></span><span class="dpr-home-dashboard-tag">gnn-malware <strong>2</strong></span></div>
 </section>
 </div>
 

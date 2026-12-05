@@ -1,0 +1,795 @@
+Assessing the Robustness of Defense Frameworks
+Against Data Attacks on AI Systems★
+Vishnu Kurnala and Nelly Elsayed
+School of Information Technolgy, University of Cincinnati, Cininnati OH 45221, USA
+kurnalvu@mail.uc.edu, elsayeny@ucmail.uc.edu
+Abstract. Artificial intelligence systems are growing increasingly vulnerable to
+data-level threats, where even a handful of malicious entries can silently compro-
+mise an entire pipeline. Among the many possible attack surfaces, data poisoning
+stands out as the most fundamental, as it corrupts training data before any higher-
+level defense can take effect, quietly undermining model integrity at its source.
+A growing body of defense frameworks has emerged to address this. However,
+their effectiveness varies considerably by attack type, deployment context, and
+how well they scale under real-world conditions. This paper presents a structured
+literature review of 23 studies published between 2018 and 2026, examining how
+existing defense models hold up against data poisoning attacks across centralized,
+federated, and domain-specific AI settings. Drawing on a taxonomy that spans
+availability attacks, backdoor and trigger-based variants, clean-label attacks, and
+domain-specific poisoning, I comparatively assess defense mechanisms includ-
+ing data sanitization, anomaly detection, robust training, post-training repair, and
+certified defenses. The analysis consistently shows that no single defense holds
+up across all attack types and real-world conditions, with recurring gaps in scal-
+ability, resilience against adaptive adversaries, and the absence of standardized
+evaluation benchmarks. These findings make one thing clear: data integrity is
+not merely one layer of AI security but a foundation upon which other security
+mechanisms depend.
+Keywords: Data poisoning, adversarial machine learning, defense frameworks,
+training data integrity, backdoor attacks, artificial intelligence
+1
+Introduction
+Artificial intelligence systems have become integral to critical domains, from healthcare
+to cybersecurity [33, 22]. This rapid integration has expanded the attack surface available
+to adversaries, with data-level threats emerging as a fundamental risk vector. Unlike
+model-level or system-level attacks that target the deployed systems, data poisoning
+attacks corrupt the training pipeline itself, injecting malicious behavior silently before
+any learned model is ever evaluated [17, 31].
+The gravity of data poisoning is amplified by its economy: empirical evidence
+suggests that as few as 10 to 15 malicious samples injected into a pool of millions of
+★This paper has been accepted for presentation at the 3rd International Conference on Intelligent
+Digital Systems and Sustainable Technology (ICIDST 2026) following peer review.
+arXiv:2612.00092v1  [cs.CR]  30 Nov 2026
+
+
+2
+V. Kurnala and N. Elsayed
+training records can manipulate model behavior or inject hidden backdoors that activate
+only under attacker-defined conditions [18, 1]. This asymmetry between attack cost and
+impact makes data poisoning a particularly significant threat. A 2025 meta-analysis
+found that corrupting just 0.001% of LLM training tokens increases harmful outputs by
+4.8%, while poisoning 3% of neural machine translation data achieves attack success
+rates between 12% and 48% [18].
+Although defense literature includes areas such as data sanitization, anomaly de-
+tection, robust training, and certified defenses, these mechanisms vary widely in effec-
+tiveness, scalability, and resilience against adaptive adversaries [27, 9]. Critically, no
+single defense mechanism has demonstrated consistent performance across attack types
+and real-world deployment conditions [33, 32]. Moreover, the field lacks standardized
+validation benchmarks, making cross-study comparisons difficult [18, 32].
+This paper addresses the following research question: To what extent do existing de-
+fense models effectively detect, mitigate, and prevent data poisoning attacks to secure AI
+pipelines against data-level exploitation? To answer this question, we conducted a liter-
+ature review of 23 papers published between 2018 and 2026, covering centralized deep
+learning, federated learning, and domain-specific AI contexts that include healthcare
+[1], smart grids [5], recommender systems [26], and code generators [11].
+The remainder of this paper is organized as follows. Section 3 provides the necessary
+background and defines the threat model. Section 4 presents a taxonomy of data poi-
+soning attacks, followed by a comparative analysis of defense frameworks in Section 5.
+Section 6 discusses the key open challenges and outlines promising directions for future
+research. Finally, Section 7 concludes the paper and summarizes its main findings.
+2
+Review Method
+The literature search was carried out using four major academic databases: IEEE Xplore,
+ACM Digital Library, arXiv, and Google Scholar. Keywords such as data poisoning at-
+tacks, adversarial machine learning, backdoor attacks, defense frameworks, and training
+data integrity were used to identify relevant studies. Papers published before 2016
+were excluded to focus on recent developments and the current threat landscape. After
+screening the papers based on their titles and keyword relevance, 100 papers that directly
+discussed data poisoning, defense methods, or related data-level AI security issues were
+shortlisted.
+The abstracts of these 100 papers were then reviewed over one week to determine
+their relevance to the study. During this stage, 77 papers were excluded because they
+focused mainly on inference-time adversarial attacks, model-level threats without a data-
+level component, or general AI security with limited discussion of poisoning defenses.
+The remaining 23 papers formed the final set and were selected based on their relevance
+to the research question, contribution to attack or defense frameworks, and coverage
+of different environments, including centralized deep learning, federated learning, and
+domain-specific AI systems.
+
+
+Defense Frameworks Against Data Attacks on AI Systems
+3
+3
+Background and Threat Model
+A machine learning pipeline typically consists of four main phases: data collection,
+model training, validation, and deployment. Data poisoning attacks target the training
+data used during the early stages of this pipeline, making their effects particularly
+difficult to detect and mitigate once the model has been trained [17, 31]. A model trained
+on poisoned data may perform normally on standard benchmarks while harboring latent
+vulnerabilities that an attacker can subsequently exploit [24, 4].
+The threat model for data poisoning can be characterized along three primary di-
+mensions: the attacker’s knowledge, capabilities, and objectives. First, based on the
+attacker’s knowledge of the target system, threat actors can be categorized as full-
+knowledge, partial-knowledge, or limited-knowledge attackers [27, 9]. Full-knowledge
+attackers are assumed to possess extensive information about the target system, such
+as its architecture, parameters, training procedure, or training data, and are commonly
+considered in worst-case analyses to establish theoretical bounds on attack effectiveness
+[5]. Partial-knowledge attackers possess only a subset of this information and may there-
+fore represent more realistic threat scenarios in practical machine learning deployments
+[26]. Limited-knowledge attackers have minimal internal knowledge of the target model
+and may instead rely on externally observable information, such as model predictions
+or query responses.
+Second, the attacker’s capabilities determine the available attack surface. Threat
+actors may compromise the data collection pipeline by injecting malicious samples
+into web-scraped datasets, such as those derived from Common Crawl or public code
+repositories [18, 11]. In federated learning environments, malicious participants may
+submit poisoned local updates or manipulated gradients to influence the global model
+[32, 16]. Attackers may also exploit the AI supply chain by compromising pretrained or
+foundation models before their downstream deployment [1].
+Third, data poisoning attacks can be distinguished according to the attacker’s objec-
+tive. Availability attacks aim to degrade overall model performance, thereby reducing
+the reliability or usability of the target system. Integrity attacks seek to manipulate
+model behavior for selected inputs or classes while preserving performance on benign
+data to reduce the likelihood of detection. Backdoor attacks introduce hidden behaviors
+into the model such that inputs containing an attacker-defined trigger produce a targeted
+malicious response while the model otherwise maintains apparently normal behavior
+[34, 20].
+A foundational principle underlying data poisoning research is that the security and
+reliability of AI systems depend substantially on the integrity of the data used to train
+them. Model- and system-level defenses may provide limited protection when adversarial
+manipulation of the training data remains undetected [33, 17]. Data poisoning therefore
+represents a fundamental threat to the trustworthiness of machine learning systems and
+motivates the need for defense mechanisms that protect data integrity throughout the AI
+lifecycle.
+
+
+4
+V. Kurnala and N. Elsayed
+4
+Taxonomy of Data Poisoning Attacks
+4.1
+Availability, Integrity, and Backdoor Attacks
+The primary classification of data poisoning attacks is based on the objective of the at-
+tacker. To maximize the classification loss across the complete model, attackers perform
+availability attacks, causing general performance degradation [34, 20]. Highly efficient
+attack models include gradient-based ascent attacks and GAN-based availability at-
+tacks, which have high accuracy degradation and minimal poisoning budgets. This is
+possible because the GAN-based methods generate synthetic poisoned samples that are
+statistically indistinguishable from clean data [27, 20].
+Integrity attacks target the misclassification of specific inputs while maintaining the
+overall accuracy of the model to avoid detection [31]. The DeepPoison attack, through
+feature-based manipulation, achieves a 91% accuracy drop on targeted classes using only
+7% poisoned samples [27]. Bilevel optimization attacks [8], such as MetaPoison and
+Witches’ Brew, formulate poisoning as a nested optimization problem, crafting minimal
+malicious data to manipulate machine learning models while considering how regular-
+izers and hyperparameters adapt. These optimization attacks have achieved greater than
+90% targeted success on ResNet architectures [34, 31].
+Backdoor attacks represent the most operationally dangerous variant, implanting a
+trigger-activated vulnerability that persists through standard training and evaluation [24,
+4]. BadNets, a backdoor attack introduced by Gu et al. [4], has shown a near-100%
+attack success while maintaining accuracy, exposing a basic vulnerability in the training
+paradigm. The FLIP attack achieves a near-perfect backdoor installation using only 2%
+label corruption on CIFAR-10 without any feature modification [34].
+4.2
+Clean-Label and Trigger-Based Variants
+Clean-label attacks represent an advanced and stealthy attack category in which the
+attacker does not modify sample labels; rather, they apply subtle, difficult-to-detect
+perturbations to training inputs during the training phase [17, 31]. The Poison Frog and
+Feature Collision attacks achieve this by devising adversarial perturbations that move
+poisoned samples into feature-space proximity to a target class [31]. Convex Polytope
+and Bullseye Polytope attacks achieve greater than 90% targeted success on ResNet
+classifiers while being visually indistinguishable from clean samples [34, 31].
+Trigger-based backdoor variants have evolved significantly in complexity. Visible
+trigger attacks (BadNets and Blended Injection) inject detectable patch patterns but
+remain effective against basic defenses [17, 4]. Stealthy trigger variants remove visible
+artifacts entirely: WaNet employs smooth image warping, Hidden Killer operates in the
+frequency domain, and ISSBA generates sample-specific invisible triggers, all of which
+successfully bypass Neural Cleanse and Spectral Signature detection [24, 4].
+4.3
+Domain-Specific Variants
+Federated learning environments introduce unique poisoning dynamics, as the central
+server cannot inspect clients’ raw data, and privacy-preserving protocols further obscure
+
+
+Defense Frameworks Against Data Attacks on AI Systems
+5
+individual contributions [32, 16]. Distributed Backdoor Attacks (DBA) exploit this issue
+by distributing partial trigger patterns across multiple colluding clients that appear to
+be benign, but whose combined effect activates a backdoor in the global model [16].
+Scaling attacks amplify the poisoned gradient magnitude while preserving its direction,
+bypassing distance-based aggregation defenses such as Krum [6, 32].
+In healthcare AI, Abtahi et al. [1] demonstrated that attack success is independent
+of dataset proportion. It was shown that 100 to 500 poisoned samples can compromise
+models serving millions of patients, with detection delays lasting 6 to 12 months due
+to HIPAA and GDPR constraints. Smart grid adversaries exploit time-series regression
+vulnerabilities through Replay-based Sample Labeling and Fast Gradient Adversar-
+ial Variant attacks [5]. Recommender systems are prone to grey-box poisoning from
+GAN-generated fake profiles that attain high attack success while evading statistical
+detection [26]. AI code generators exhibit attack success rates of up to 80% without any
+degradation in code correctness, with only 6% of the training code being replaced by
+security-vulnerable versions [11].
+5
+Defense Frameworks: Comparative Analysis
+5.1
+Data Sanitization and Preprocessing Defenses
+The goal of data sanitization defenses is to identify and eliminate poisoned samples
+before model training. One well-known method, Activation Clustering [10, 17, 16], op-
+erates by extracting internal model representations for each training sample, clustering
+them by class, and identifying anomalous clusters associated with malicious inputs. This
+method may be effective against visible trigger-based backdoors but fails against clean-
+label attacks and distributed backdoors, where samples do not form separable clusters
+[34].
+SEVER [12, 31] uses influence functions to identify training samples with a dispro-
+portionate impact on test loss, offering a mathematical alternative to cluster-based de-
+tection. However, influence estimation is computationally expensive and introduces sub-
+stantial overhead for large deep networks, limiting its practical scalability [17, 31]. The
+ANTIDOTE framework implements statistical outlier detection that removes anoma-
+lous samples just before training by embedding a robust Principal Component Analysis
+(PCA) algorithm into the model estimation process. This approach is largely effective
+against label-flipping attacks but can be bypassed by feature-based clean-label attacks,
+which are designed to mask malicious data as statistical inliers [27].
+Thomas et al. [29] developed a preprocessing pipeline combining denoising autoen-
+coders, MinMax scaling, SMOTE oversampling, and PCA dimensionality reduction,
+improving model resilience against generative AI poisoning. Aladag et al. [2] proposed
+an AutoEncoder defense trained exclusively on clean data that flags manipulated sam-
+ples via reconstruction. This approach achieved 60% detection without any labeled
+data, but the 40% miss rate and low scalability highlight fundamental constraints of
+reconstruction-based approaches.
+
+
+6
+V. Kurnala and N. Elsayed
+Table 1. Comparative Analysis of Defense Frameworks
+Defense
+Mechanism
+Attack Type Defense
+Performance
+Comp.
+Cost
+Key Limitation
+Refs.
+Neural Cleanse Backdoor /
+Trigger
+High
+(validated)
+Low–
+Medium
+Fails against some
+invisible or adaptive
+triggers
+[17, 24, 34,
+4, 20]
+Activation
+Clustering
+Backdoor /
+Trigger
+Moderate–
+High
+Medium
+Limited against
+clean-label & diffuse
+attacks
+[17, 11, 34,
+20, 31, 16]
+STRIP
+Backdoor
+(inference)
+95% detection
+Low
+Stealthy/blended
+attacks may bypass
+detection
+[17, 24, 34,
+4]
+Fine-Pruning
+Backdoor
+removal
+High
+(post-training)
+Medium
+May degrade clean
+accuracy
+[17, 24, 4]
+Adversarial
+Training
+General
+poisoning
+Moderate
+High
+Limited
+generalization to
+novel attacks
+[33, 18, 21,
+22, 28, 27,
+31]
+Randomized
+Smoothing
+Certified
+defense
+Provable
+robustness
+(𝐿2)
+Very High 10–20% accuracy
+loss
+[17, 34, 20,
+31]
+Krum /
+Multi-Krum
+FL
+Byzantine
+Moderate
+Medium
+Depends on
+assumptions about
+Byzantine clients
+[32, 16]
+FLTrust
+FL
+Byzantine
+High
+Medium
+Requires clean root
+data at the server
+[32, 16]
+SEVER
+General
+poisoning
+High
+Very High Computationally
+expensive for deep
+networks
+[17, 31]
+De-Pois
+(GAN-based)
+Attack-
+agnostic
+High (> 0.9
+F1)
+High
+Complex dual-GAN
+deployment
+[27]
+Knowledge
+Graph
+Verification
+LLM
+poisoning
+> 90% capture Domain-
+specific
+Limited to the
+biomedical domain
+[18]
+AEAD-TL
+Adaptive /
+stealthy
+96.2%
+accuracy
+(CIFAR-10)
+High
+Complex setup and
+initial cost
+[19]
+MEDLEY
+(Healthcare)
+Multi-
+domain
+High
+(analytical)
+High
+Requires clinical
+validation
+[1]
+AutoEncoder
+Defense
+Label-
+flipping
+60% detection
+Low
+40% miss rate;
+evaluated on a small
+dataset
+[2]
+XGBoost
+(Wearable)
+Label-
+flipping
+(IoT)
+93% detection
+Low–
+Medium
+Requires a large
+labeled dataset
+[3]
+
+
+Defense Frameworks Against Data Attacks on AI Systems
+7
+5.2
+Detection During Training
+Training-phase detection mechanisms observe the learning process to identify anoma-
+lous patterns associated with poisoning. Spectral Signature analysis [30, 17, 31] iden-
+tifies poisoned elements in learned feature representations by analyzing the spectral
+decomposition of the activation matrix. While broadly applicable across attack types, it
+produces false positives and degrades at very low poisoning rates, where spectral traces
+are insufficient for reliable separation.
+Hatwar et al. [19] proposed five detection architectures to overcome the limitations
+of static anomaly detection. AEAD-TL (Adaptive Ensemble with Transfer Learning)
+achieves 0.962 detection accuracy with a 0.018 false positive rate on CIFAR-10 under
+a 10% label-flipping attack. This represents a 5-percentage-point improvement over
+existing state-of-the-art baselines. This is achieved by combining ensemble aggregation
+with gradient-descent transfer learning that adapts to evolving attack patterns without
+full retraining. GARNN (Graph Attack Resistant Neural Networks) extends detection to
+graph-structured data by monitoring node distances, outperforming all existing industry-
+standard baselines on the CORA dataset under 20% edge poisoning [19].
+For federated learning, FL-DPD compares client gradient deviations against a thresh-
+old, down-weighting suspicious updates before global aggregation [19]. FLARE assigns
+trust scores based on distances between penultimate-layer representations, assuming that
+the majority of clients are benign. While this assumption is reasonable in many practical
+settings, the defense may become less effective when multiple malicious clients coor-
+dinate their updates, potentially undermining the representation-based mechanism used
+to distinguish benign from malicious participants [16].
+5.3
+Post-Training and Inference-Time Defenses
+Post-training defenses operate after model training is complete, removing embedded
+backdoors or detecting triggered inputs at inference time. Neural Cleanse [17, 4] re-
+constructs the minimal adversarial input that causes universal misclassification across
+inputs, identifying it as the backdoor trigger. It has been validated across studies as
+a widely adopted backdoor defense baseline but fails against dynamic, invisible, and
+smooth-warping triggers such as WaNet and ISSBA, which do not produce minimal
+universal noise [24].
+Fine-Pruning [23, 17, 4] detects and removes inactive neurons that normally remain
+unused on clean data but become active when a backdoor trigger appears, and then fine-
+tunes the model using a small clean dataset to recover its performance. This combined
+method works better than using either pruning or fine-tuning alone, but it may reduce
+clean-data accuracy when the fine-tuning dataset is too small and may not completely
+remove advanced backdoors [24, 4]. NAD (Neural Attention Distillation) [24], on the
+other hand, uses a clean teacher model to transfer normal behavior to an infected
+student model, helping repair it without full retraining while maintaining clean accuracy.
+However, NAD strongly depends on the teacher model being trustworthy because a
+compromised teacher can reduce the effectiveness of the defense.
+STRong Intentional Perturbation (STRIP) [17, 24] detects backdoored inputs during
+model use by intentionally combining the input with other images and examining how
+
+
+8
+V. Kurnala and N. Elsayed
+much the model’s prediction changes. Normal inputs usually produce different predic-
+tions, resulting in higher entropy, while poisoned inputs continue to produce similar
+predictions because the backdoor trigger controls the model’s output, resulting in low
+entropy. STRIP can achieve more than 95% detection accuracy with a false positive
+rate of less than 5% for visible triggers, making it suitable for real-time use because it
+does not require model retraining. However, its effectiveness decreases against hidden
+or low-visibility triggers that are difficult to detect [24, 4].
+5.4
+Federated and Generative AI-Specific Defenses
+Byzantine-robust aggregation replaces standard FedAvg averaging with methods that are
+more resistant to malicious or abnormal client updates. Krum [32, 16] selects the client
+update with the smallest overall distance from its nearest neighboring updates, provid-
+ing mathematical protection against Byzantine clients under assumptions regarding the
+number of malicious participants. However, its robustness decreases as the proportion of
+compromised clients increases, particularly when the assumptions required for Byzan-
+tine tolerance are violated. It can also be vulnerable to carefully crafted attacks designed
+to manipulate model updates while remaining consistent with the aggregation criterion
+[32]. Trimmed Mean and coordinate-wise Median remove extreme values before ag-
+gregation, allowing them to tolerate higher rates of compromised clients under their
+respective robustness assumptions. However, they can still be vulnerable to carefully
+designed adaptive attacks [32, 16].
+FLTrust [7, 32, 16] uses cosine similarity to measure how closely each client up-
+date aligns with a trusted server update. Updates with greater similarity receive higher
+weights during aggregation, making FLTrust more robust than several traditional ag-
+gregation methods. However, it requires a clean server-side root dataset, which can be
+difficult to obtain in environments with strict privacy requirements. BaFFle [32, 16]
+uses peer verification, in which model updates are evaluated by participating clients to
+identify potentially malicious behavior. Although this distributed validation strategy can
+strengthen backdoor detection without relying exclusively on the central server, its ef-
+fectiveness depends on the reliability of the participating clients and may be challenged
+when multiple clients are compromised. CRFL [32, 16] provides certified robustness
+against federated learning backdoor attacks by introducing randomized model perturba-
+tion and controlling model parameters during the federated training process. However, its
+robustness guarantees depend on assumptions regarding the attack setting and poisoning
+strength.
+For generative AI and LLM poisoning, knowledge graph-based verification [18]
+has shown promising results by detecting more than 90% of medically poisoned LLM
+outputs without using another LLM for verification. However, its dependence on domain-
+specific knowledge limits its applicability outside biomedical fields. Machine unlearning
+methods have also failed to completely remove the influence of poisoned data within
+practical computational limits [18]. Similarly, Februus [16] uses GAN-based input re-
+construction to remove malicious trigger regions, but this approach can reduce accuracy
+on normal inputs and requires substantial computational resources.
+
+
+Defense Frameworks Against Data Attacks on AI Systems
+9
+5.5
+Cross-Framework Robustness Analysis
+The comparative analysis reveals that the robustness of a defense mechanism depends not
+only on its reported detection or mitigation performance but also on where it operates
+within the AI pipeline, the assumptions under which it is evaluated, and the attack
+strategies it is designed to address. As summarized in Table 1, defenses operate at
+different stages of the machine learning lifecycle and therefore provide different forms
+of protection. Data sanitization methods, such as Activation Clustering and SEVER,
+attempt to identify poisoned samples before their influence becomes embedded in the
+trained model [17, 31]. Training-time approaches instead monitor or modify the learning
+process, while post-training methods such as Neural Cleanse and Fine-Pruning attempt
+to identify or remove malicious behavior after it has already been incorporated into the
+model [24, 4]. Inference-time approaches such as STRIP provide an additional layer of
+protection by detecting suspicious inputs during model use rather than attempting to
+remove the underlying poisoning [17, 24].
+This distinction highlights an important tradeoff between early prevention and later-
+stage mitigation. Pre-training defenses can prevent malicious samples from influencing
+model parameters, but their effectiveness depends on poisoned data being distinguishable
+from legitimate training samples. This assumption becomes increasingly difficult to
+maintain for clean-label and stealthy attacks that are specifically designed to resemble
+benign data [34, 31]. Post-training and inference-time defenses avoid some of these
+preprocessing requirements but face a different limitation: malicious behavior may
+already be embedded within the learned representations. Consequently, these approaches
+may mitigate the observable effects of poisoning without necessarily guaranteeing that
+all traces of the attack have been removed.
+The analysis also demonstrates that reported defense performance should not be
+interpreted independently of the assumptions and experimental conditions under which
+it was obtained. For example, federated learning defenses such as Krum and FLTrust rely
+on assumptions concerning malicious-client behavior or the availability of trusted server-
+side information [32, 16]. Similarly, reconstruction- and anomaly-based approaches de-
+pend on measurable differences between benign and poisoned samples, while certified
+defenses provide robustness guarantees only within formally defined threat and per-
+turbation bounds [17, 34, 20]. A defense can therefore demonstrate strong performance
+within its intended threat model while remaining vulnerable when an attacker operates
+outside those assumptions.
+Another important distinction concerns the relationship between robustness and
+computational feasibility. Several defenses provide strong detection performance or
+formal guarantees at the cost of substantial computational overhead, while lightweight
+approaches may be easier to deploy but provide narrower protection. This tradeoff
+becomes particularly important as AI systems scale to large datasets, distributed learning
+environments, and foundation models. Similar tradeoffs have been observed in AI-based
+cybersecurity applications, where detection performance, computational efficiency, and
+model interpretability must be jointly considered to support reliable deployment under
+resource constraints [13]. Robustness should therefore be evaluated not only in terms
+of attack detection or mitigation performance but also in terms of computational cost,
+
+
+10
+V. Kurnala and N. Elsayed
+deployment assumptions, adaptability to previously unseen attacks, and the ability to
+maintain clean-model performance.
+Taken together, these findings suggest that defense robustness is better understood
+as a multi-dimensional property rather than a single performance measure. No defense
+examined in this review simultaneously provides broad attack coverage, low computa-
+tional cost, minimal impact on clean accuracy, scalability, and resilience against adaptive
+adversaries. This observation supports a defense-in-depth approach in which comple-
+mentary mechanisms are deployed across multiple stages of the AI lifecycle. Pre-training
+data validation, training-time anomaly detection, robust learning, post-training inspec-
+tion, and inference-time monitoring can provide complementary layers of protection,
+reducing dependence on any single defense mechanism and limiting the opportunities
+available to adaptive attackers.
+6
+Open Challenges and Future Research Directions
+6.1
+Adaptive Adversary Problem
+A major conclusion from the surveyed literature is that defenses based on a single
+mechanism can frequently be circumvented by adaptive attackers who specifically craft
+their attacks to evade known protection mechanisms [24, 4]. For example, WaNet [25]
+and ISSBA were proposed to evade detection by Neural Cleanse and Spectral Signa-
+tures [24, 4]. Scaling attacks can bypass distance-based federated learning aggregation
+defenses [32]. Similarly, clean-label attacks can bypass defenses that rely on checking
+or inspecting class labels [34, 31]. These findings exemplify the continuous arms race
+between attackers and defense mechanisms, in which a single defense mechanism may
+provide only temporary protection. Future research should therefore focus on multi-
+layered and adaptive defense systems that combine multiple protection techniques and
+account for increasingly AI-enabled and adaptive adversarial capabilities [14]. Examples
+include the multi-layered framework proposed by Rustam et al. [28] and the MEDLEY
+ensemble disagreement strategy [1]. These techniques are designed to offer more ro-
+bust and flexible protection as attack tactics evolve. Explainability represents another
+promising direction, as interpretable AI-based cybersecurity mechanisms can provide
+insights into model decision-making [15]. Future research should investigate whether
+such interpretability mechanisms can support the identification of abnormal learned
+representations associated with data poisoning.
+6.2
+Scalability Limitations
+Most of the defenses discussed in the literature were evaluated on relatively small bench-
+mark datasets, such as MNIST, CIFAR-10, and SpamBase, under controlled poisoning
+settings [19, 27]. However, real-world artificial intelligence systems operate at a much
+larger scale, making computationally demanding methods such as influence function
+analysis [17, 31], dual-GAN architectures [27], and CRFL smoothing [32] difficult to
+apply in practice. A defense that performs well on a dataset with only 1,000 samples [2],
+or even on a wearable dataset with approximately 100,000 samples [3], may not perform
+
+
+Defense Frameworks Against Data Attacks on AI Systems
+11
+similarly when deployed in large production systems. In the smart grid domain, there
+is some evidence of real-world testing, with Bhattacharjee et al. [5] evaluating Cauchy-
+based loss functions using actual metering infrastructure. However, the study identified
+practical challenges related to the proper calibration of the defense. This demonstrates
+that there is still a substantial gap between defenses that perform well in experimental
+settings and those that can be deployed efficiently in real-world artificial intelligence sys-
+tems. Thus, lightweight and scalable defenses remain an important direction for future
+research.
+6.3
+Absence of Standardized Benchmarks
+There is currently no common evaluation benchmark for data poisoning defenses, making
+it difficult to compare results across different studies reliably [18, 32]. Researchers often
+use different datasets, poisoning rates, attack settings, and evaluation metrics, meaning
+that the performance comparisons presented in Table I should be viewed as approximate
+rather than conclusive. This problem is even more pronounced in federated learning,
+where studies differ considerably in the number of participating clients, the manner in
+which data are distributed among them, and the proportion of malicious clients involved
+[32, 16]. Chaalan et al. [9] introduced the DPA Roadmap to provide a more structured
+approach to selecting and understanding suitable defense methods. While this represents
+a useful step toward more systematic evaluation, it does not fully address the need for
+a standardized benchmark that would allow researchers to evaluate and compare data
+poisoning defenses under consistent conditions.
+6.4
+Emerging Threat Surface
+Three areas still receive limited attention with respect to defenses against data poisoning.
+First, poisoning in LLMs and generative AI creates new challenges that existing defenses
+are not fully prepared to address. For example, ICLPoison attacks can reduce the accuracy
+of in-context learning by 10–30% simply through synonym and character replacements
+[18]. Supply chain attacks are even more concerning because poisoning a foundation
+model can affect many downstream institutions that depend on the same model [1].
+Existing methods, such as knowledge graph verification, output filtering, and RLHF
+alignment, provide some protection but do not cover all possible attacks [18, 34]. Second,
+poisoning attacks against code generators can achieve an 80% attack success rate without
+affecting the correctness of the generated code [11]. As a result, standard code quality
+measures may fail to detect that the model has been poisoned. Finally, healthcare AI
+faces a different challenge, as privacy regulations can restrict institutions from sharing
+the information needed to identify suspicious patterns across organizations [1]. This
+creates an important defense gap that cannot be addressed through technical solutions
+alone.
+7
+Conclusion
+This paper provides a structured comparison of data poisoning attacks and defenses
+across 23 studies, including centralized deep learning, federated learning, and domain-
+
+
+12
+V. Kurnala and N. Elsayed
+specific artificial intelligence systems. The findings indicate that data poisoning repre-
+sents a serious threat to AI security because it targets the data on which the entire system
+relies. If the training data are compromised, the reliability of the model can be affected
+before other security measures have an opportunity to respond.
+The comparison of defense methods shows that many solutions have been devel-
+oped, but important weaknesses remain. Well-known defenses such as Neural Cleanse,
+Activation Clustering, STRIP, Fine-Pruning, and Byzantine-robust aggregation have
+demonstrated effectiveness against the attacks they were designed to address. However,
+attackers can adapt their strategies to evade these defenses. Importantly, no individual
+defense has been shown to be effective across all attack types, system scales, and attacker
+capabilities [33, 32]. Thus, fully mitigating data poisoning by relying on a single defense
+mechanism remains challenging.
+This review identifies three areas that require greater attention in future research.
+First, defense frameworks should combine multiple layers of detection, mitigation, and
+certified robustness rather than relying on a single method. Second, scalability should
+be considered alongside detection accuracy, as a defense that performs well in a small-
+scale experiment may not be practical for a large real-world system. Third, standardized
+benchmarks incorporating different attack methods, poisoning rates, and evaluation
+conditions are needed to enable fair and consistent comparisons of defense techniques
+[18, 9].
+Ultimately, data integrity should not be considered merely another component of
+AI security because other protections depend on it. If the data used to train a model
+are not trustworthy, the security and reliability of the resulting model may also be
+compromised. Although defenses have improved considerably, there remains a clear gap
+between protection demonstrated in controlled experiments and protection achievable
+in real-world artificial intelligence systems. Building trustworthy artificial intelligence
+systems will therefore require defenses that are more robust, scalable, and capable of
+adapting to emerging poisoning strategies.
+References
+1. Abtahi, F., Seoane, C., Pau, I., Vega-Barbas, M.: Data poisoning vulnerabilities across health
+care AI architectures: Analytical security framework and defense strategies. Journal of Med-
+ical Internet Research 28, e87969 (2026)
+2. Aladag, E., Catak, F., Gul, E.: Preventing data poisoning attacks by using generative models.
+In: Proceedings of the IEEE (2019)
+3. Amr, M., et al.: A comparative study of data poisoning detection in wearable AI systems
+using machine learning and large language models. In: Proceedings of the IEEE NILES. pp.
+423–426 (2025)
+4. Bai, Y., et al.: Backdoor attack and defense on deep learning: A survey. IEEE Transactions
+on Computational Social Systems 12(1) (2025)
+5. Bhattacharjee, S., Islam, T., Abedzadeh, M.: Robust anomaly-based attack detection in smart
+grids under data poisoning attacks. In: Proceedings of the ACM CPSS (2022)
+6. Blanchard, P., El Mhamdi, E.M., Guerraoui, R., Stainer, J.: Machine learning with adversaries:
+Byzantine tolerant gradient descent. Advances in neural information processing systems 30
+(2017)
+
+
+Defense Frameworks Against Data Attacks on AI Systems
+13
+7. Cao, X., Fang, M., Liu, J., Gong, N.Z.: Fltrust: Byzantine-robust federated learning via trust
+bootstrapping. arXiv preprint arXiv:2012.13995 (2020)
+8. Carnerero-Cano, J., Muñoz-González, L., Spencer, P., Lupu, E.C.: Regularisation can mitigate
+poisoning attacks: A novel analysis based on multiobjective bilevel optimisation. CoRR
+abs/2003.00040 (2020), https://arxiv.org/abs/2003.00040
+9. Chaalan, M., Pang, J., Kamruzzaman, J., Gondal, I., Zhang, J.: The path to defence: A roadmap
+to characterising data poisoning attacks on victim models. ACM Computing Surveys 56(7)
+(2024)
+10. Chen, B., Carvalho, W., Baracaldo, N., Ludwig, H., Edwards, B., Lee, T., Molloy, I., Srivas-
+tava, B.: Detecting backdoor attacks on deep neural networks by activation clustering. arXiv
+preprint arXiv:1811.03728 (2018)
+11. Cotroneo, D., Improta, R., Liguori, P., Natella, R.: Vulnerabilities in AI code generators:
+Exploring targeted data poisoning attacks. In: Proceedings of the IEEE/ACM ICPC (2024)
+12. Diakonikolas, I., Kamath, G., Kane, D., Li, J., Steinhardt, J., Stewart, A.: Sever: A robust meta-
+algorithm for stochastic optimization. In: International Conference on Machine Learning. pp.
+1596–1606. PMLR (2019)
+13. Elsayed,
+N.:
+Explainability-aware
+evaluation
+of
+transfer
+learning
+models
+for
+IoT
+DDoS detection under resource constraints. arXiv preprint arXiv:2602.22488 (2026).
+https://doi.org/10.48550/arXiv.2602.22488, https://arxiv.org/abs/2602.22488
+14. Elsayed, N.: Rethinking ransomware defense in the age of generative ai. Journal of Information
+Security and Applications 101, 104547 (2026)
+15. Elsayed,
+N.,
+ElSayed,
+Z.,
+Abdelgawad,
+A.:
+DoS
+and
+DDoS
+attack
+detection
+in
+IoT
+infrastructure
+using
+Xception
+model
+with
+explainability.
+In:
+Proceed-
+ings
+of
+the
+38th
+International
+Florida
+Artificial
+Intelligence
+Research
+Soci-
+ety
+Conference
+(FLAIRS)
+(2025).
+https://doi.org/10.32473/flairs.38.1.138690,
+https://journals.flvc.org/FLAIRS/article/view/138690
+16. Feng, X., Guo, H., Hou, Y., et al.: A survey of security threats in federated learning. Complex
+& Intelligent Systems 11 (2025)
+17. Goldblum, M., et al.: Dataset security for machine learning: Data poisoning, backdoor attacks,
+and defenses. IEEE Transactions on Pattern Analysis and Machine Intelligence 45(2), 1563–
+1580 (2022)
+18. Hartle III, L., Mancini, M., Kerry, C.: Data poisoning 2018–2025: A systematic review of
+risks, impacts, and mitigation challenges. Issues in Information Systems 25(4), 433–442
+(2025)
+19. Hatwar, R., Sharma, A., Manjre, S.: Design of an improved model for data poisoning detection
+using AEAD-TL, GARNN, and FL-DPD. In: Proceedings of the IEEE ICAIQSA (2024)
+20. Hu, X., Kuang, W., Qin, Z., et al.: Artificial intelligence security: Threats and countermea-
+sures. ACM Computing Surveys 55(1) (2021)
+21. Kure, J., Sarkar, S., Nwajana, A., Ndanusa, M.: Detecting and preventing data poisoning
+attacks on AI models. In: Proceedings of the IEEE PIERS. Abu Dhabi (2025)
+22. Li, J., Jian-hua, J.: Cyber security meets artificial intelligence: A survey. Frontiers of Infor-
+mation Technology & Electronic Engineering 19(12), 1462–1474 (2018)
+23. Liu, K., Dolan-Gavitt, B., Garg, S.: Fine-pruning: Defending against backdooring attacks on
+deep neural networks. In: International symposium on research in attacks, intrusions, and
+defenses. pp. 273–294. Springer (2018)
+24. Mengara, G., Avila, M., Falk, T.: Backdoor attacks to deep neural networks: A survey of the
+literature, challenges, and future research directions. IEEE Access 12 (2024)
+25. Nguyen, A., Tran, A.: Wanet–imperceptible warping-based backdoor attack. arXiv preprint
+arXiv:2102.10369 (2021)
+26. Nguyen, T., et al.: Manipulating recommender systems: A survey of poisoning attacks and
+countermeasures. ACM Computing Surveys 57(1) (2024)
+
+
+14
+V. Kurnala and N. Elsayed
+27. Ramirez, M.A., Kim, S., et al.: Poisoning attacks and defenses on artificial intelligence: A
+survey. arXiv:2202.10276 (2022)
+28. Rustam, F., Arshad, M., Ahmad, S., Sawera, H., Ali, S.: Mitigating adversarial and data
+poisoning attacks in cybersecurity applications. In: Proceedings of the IEEE ICET (2024)
+29. Thomas,J., et al.: Safeguarding creativity: The impacts and countermeasures of data poisoning
+in generative AI systems. In: Proceedings of the IEEE ICDICI (2025)
+30. Tran, B., Li, J., Madry, A.: Spectral signatures in backdoor attacks. Advances in neural
+information processing systems 31 (2018)
+31. Wang, Y., Ma, X., Wang, J., Hu, M., Qin, Z., Ren, G.: Threats to training: A survey of
+poisoning attacks and defenses on machine learning systems. ACM Computing Surveys
+55(7) (2022)
+32. Xia, X., Chen, M., Yu, T., Ma, J.: Poisoning attacks in federated learning: A survey. IEEE
+Access (2023)
+33. Yazmyradov, S., Lee, J.: A comprehensive review of AI security: Threats, challenges, and
+mitigation strategies. International Journal of Internet, Broadcasting and Communication
+(IJIBC) 16(4), 375–384 (2024)
+34. Zhao, R., Zhu, Z., Jiao, X., Gao, Y., Wu, J.: Data poisoning in deep learning: A survey.
+arXiv:2503.22759 (2025)

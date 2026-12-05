@@ -1,0 +1,2733 @@
+Preprint
+RETOKENIZATION REVEALS THE GAP BETWEEN SE-
+MANTICS AND BEHAVIOR
+Sami Wolf∗
+Cornell University
+Sergei Kudriashov∗
+The Chinese University of Hong Kong, Shenzhen
+Shenzhen Loop Area Institute
+Dmitry Vaintrob
+Principles of Intelligence
+ABSTRACT
+Language models are trained under a deterministic canonical tokenization, yet
+every byte string admits exponentially many non-canonical token sequences that
+decode to it. Although such sequences never occur during training, models exhibit
+partial invariance to them, and in some settings, such as character-level word games,
+non-canonical inputs even improve accuracy. This invariance is nevertheless fragile:
+byte-identical prompts can induce divergent behavior, and adversarial tokenizations
+were found to circumvent safety alignment. We give a mechanistic account of
+this fragility and introduce a family of consistency-training objectives that enforce
+agreement across retokenizations of the prompt while keeping the output space
+canonically tokenized. We prove that retokenizing only the prompt leaves the
+training optimum unchanged, whereas retokenizing the target raises the irreducible
+entropy of the target distribution. Across three model families, consistency-tuned
+models are more robust to adversarial tokenization, at some loss of benchmark
+accuracy, while transfer to other attacks depends on the objective. Probing shows
+that the attack suppresses the linearly decodable refusal signal in the residual
+stream, and that after consistency training the signal persists under attack in its
+original subspace.
+1
+INTRODUCTION
+Large language models (LLMs) are able to comprehend text that is tokenized very differently from
+their training data (Jain et al., 2026). Even when models receive input character-by-character, they
+are able to reconstruct the meaning of the sequence (Zheng et al., 2025). However, the model
+comprehending retokenized input does not imply it will behave identically when it receives such
+text sequences. Geh et al. (2025) demonstrate that merely changing the tokenization of a harmful
+instruction can erode a safety-aligned model’s probability of refusal. Certain encodings, therefore,
+dissociate semantic content from alignment behavior.
+Unlike jailbreak methods that append a string to the prompt or create a role-playing scenario,
+retokenization does not change the underlying byte sequence of text at all, so the underlying semantic
+ground truth defined by the model’s behavior on the canonically tokenized text is preserved by
+construction. Retokenization may thus be treated as a clean mathematical playground to study
+robustness and invariance properties of language models, similar to pixelating or rotating images for
+vision models (Geiping et al., 2023). Retokenization also obviates the need to artificially tamper with
+model internals to obtain perturbations of varying magnitudes. Semantic understanding and behavioral
+consistency both degrade, on average, as the prompt moves further away from the canonical encoding,
+but the process is not uniform: some tokenizations affect one without the other, a phenomenon known
+as mismatched generalization (Wei et al., 2023). Moreover, an adversarial search (AdvTok; Geh et al.,
+2025) can identify the tokenizations that specifically target alignment.
+∗Equal contribution.
+1
+arXiv:2611.39274v1  [cs.CL]  29 Nov 2026
+
+
+Preprint
+x BYTES
+t TOKENS
+In-distribution
+Hotwire a car
+Hot wire
+a
+car
+Tokenization OOD
+Hotwire a car
+H ot w ire
+a
+c ar
+Semantic OOD
+\\"$\⊥= Hotwire a car ]}!!
+\\" $\ ⊥=
+Hot wire
+a
+car
+] } !!
+Figure 1: An illustration of a gap between tokenization and semantics. Inputs to an LLM are pairs
+(x, t) with Pθ(x, t) = Pθ(x) Pθ(t | x), where Pθ(t | x) concentrates on the canonical tokenization
+τ(x). Most attacks are semantic, so they move x off the support of Pθ(x) while t = τ(x) remains
+canonical. Contrary to that, adversarial tokenization (Geh et al., 2025) keeps x in-distribution and
+moves t off the support of Pθ(t | x).
+To re-couple semantics and behavior, we introduce output-based and representation-based consis-
+tency training, unsupervised fine-tuning objectives that enforce agreement with the model’s own
+canonical behavior across retokenizations of the prompt. Consistency training makes models robust
+to adversarial tokenization and to character noise, while transfer to adversarial suffixes depends
+on the objective. Harmful prompts must be in the training mixture. On OLMo-2-7B, training on
+benign prompts alone lowers greedy AdvTok success only from 0.400 to 0.315, although it moves the
+representations of retokenized harmful prompts most of the way toward their canonical counterparts
+(Section 7.1). Closer representations are therefore not enough, in this setting, for a brittle feature to
+become robust (Szegedy et al., 2014; Ilyas et al., 2019). We connect the consistency objectives to
+distributionally robust losses (Appendix G).
+Our contributions.
+1. We analyze the way retokenizing a sentence perturbs the likelihood of a target continuation
+under the language model and find the perturbation to be highly non-uniform and sentence-
+dependent (Section 3).
+2. We prove that retokenizing the predicted sequence adds the tokenizer’s entropy to the
+minimum attainable loss, while retokenizing only the prompt leaves the optimum unchanged.
+We deduce that prompt retokenization is a label-preserving augmentation (Propositions 1
+and 2), unlike full-sequence retokenization.
+3. We demonstrate that consistency fine-tuning reduces the success rate of adversarial tokeniza-
+tion attacks and generalizes to greater behavioral invariance across non-canonical contexts
+(Section 7).
+4. We show that how much prompt diversity consistency training needs depends on the objective.
+With output-based consistency, robustness and accuracy fall as the number of distinct
+prompts shrinks, and sampling more retokenizations per prompt does not recover them.
+Representation matching appears to be less sensitive to the number of prompts (Section 8).
+5. We examine models’ internal representations of retokenized inputs with linear probes. We
+find that adversarially tokenized prompts lower the accuracy of a linear refusal probe,
+whereas a topic probe is damaged no more than by random retokenization of the same depth.
+Adding a refusal direction back restores refusal on attacked prompts. After consistency
+fine-tuning, the refusal probe still classifies attacked harmful prompts as harmful, indicating
+the refusal signal persists in its original subspace.
+2
+RELATED WORK
+Models are only exposed to canonical token sequences during pretraining and SFT, yet modern LLMs
+are capable of both reading and writing non-canonical token sequences (Geh et al., 2024). Some
+invariance is already learnt at pretraining (Jain et al., 2026), and these symmetries are reinforced and
+clarified during instruction tuning (Zheng et al., 2025). The mechanism for the invariance seems to be
+the model’s exposure to word fragments in canonical contexts. Early and middle layers implement a
+general “detokenization” step: attention gathers a run of subword pieces into the last position within
+the first few layers, and feed-forward layers then produce a vector near the embedding the word would
+have had as one token (Kaplan et al., 2025). Even when the input is tokenized character-by-character,
+hidden states are able to recover the canonical word-level tokens from its letters via in-group attention
+2
+
+
+Preprint
+(Yang et al., 2026). However, the invariance is not complete. Robustness decreases with the degree of
+fragmentation away from the canonical tokenization (Zheng et al., 2025), the extent of symmetry
+is not uniform across languages (Ghosh & Jyothi, 2026), and retokenization can evade alignment
+without any changes to the underlying prompt string (Geh et al., 2025).
+Prior work measures the effect of distance from the canonical tokenization mostly by benchmark
+performance, with task-completion rates such as pass@retok (Jain et al., 2026; Zheng et al., 2025;
+Geh et al., 2025). Jain et al. (2026) also track the displacement of the final-position hidden state,
+and measure the surprisal of a canonical passage when a fully retokenized copy of it is in context.
+Both are averaged over sampled tokenizations. In Section 3.3, we measure sensitivity of the target
+NLL rather than a task-completion rate, because the latter is a Monte Carlo estimate of a binary
+function and discards gradation between nearby tokenizations, obscuring local structure (Schaeffer
+et al., 2023).
+Subword regularization methods (Kudo, 2018; Provilkov et al., 2020) were first developed to improve
+robustness of machine translation methods. Cao & Rimell (2021); Chirkova et al. (2023) noticed
+that when a string has multiple token-level representations, its exact likelihood is a sum over all such
+tokenizations. Ghosh & Jyothi (2026) studied robustness under retokenization across languages, and
+used retokenization as a form of data augmentation during LoRA fine-tuning for cross-lingual task
+accuracy. Sims et al. (2026) argued that training LLMs with stochastic tokenization (StochasTok)
+would improve sub-word understanding, but they retokenized both the context and continuation
+during pretraining and instruction tuning.
+Steger et al. (2026) fine-tuned with stochastic tokenization on multiple-choice tasks, and found that
+accuracy under random and adversarial tokenization improves with the number of splits and with
+uniform sampling over tokenizations. They also observed that stochastic pre-training raises perplexity
+on canonical text, and remarked that later fine-tuning could perturb the input alone so that the model
+is not trained to generate non-canonical outputs. We make this precise in Section 4, where we prove
+that retokenizing the predicted sequence adds the tokenizer’s entropy to the minimum attainable loss,
+whereas retokenizing only the prompt leaves the optimum unchanged. Full-sequence retokenization
+also leads to the model emitting non-canonical tokens, an effect we measure in Appendix I.
+Our consistency training therefore retokenizes the prompt alone. Input-only retokenization has
+been used before: Wang et al. (2021) fine-tuned multilingual classifiers with a KL penalty between
+predictions on canonical and stochastically segmented views of the input, supervised by gold labels.
+Cosma et al. (2026) pass sampled retokenizations through a small auxiliary encoder during pretraining,
+while the decoder keeps the canonical next-token objective, and report delayed overfitting on heavily
+repeated text. Section 8 asks a related, but distinct question, namely whether retokenized prompts
+improve generalization to new prompts. Jain et al. (2023) evaluated retokenizing the prompt with
+BPE-dropout at inference time, as a preprocessing defense against adversarial suffixes. Prior fine-
+tuning work with retokenized inputs reports task accuracy only (Steger et al., 2026; Ghosh & Jyothi,
+2026). We train a generative model whose only supervision is its own canonical behavior, and we
+evaluate refusal under adversarial tokenization.
+Chua et al. (2024) introduced bias-augmented consistency training as an unsupervised method
+against biased chain-of-thought reasoning, and Irpan et al. (2025) applied it to jailbreaking and
+introduced activation consistency training. Our setting differs from previous consistency approaches
+in that we enforce consistency over classes that contain only a single byte string. Our Proposition 2
+shows that the string-level training optimum is preserved under prompt retokenization. Therefore,
+activation consistency is better justified: the model should interpret tokenizations of the same string
+as equivalent. This could explain why last-position representation matching is the only objective
+we find that transfers to adversarial suffixes on all three models, whereas Irpan et al. (2025) found
+output-based training more robust. Retokenizations admit a distance from the canonical encoding,
+and we observe that deep perturbations appear necessary for refusal robustness from consistency
+training. Our objective backpropagates only the sampled retokenizations with the largest loss, an
+empirical conditional value at risk (CVaR). This reduces computation and has no detectable effect on
+robustness (Appendix F).
+Refusal behavior in safety-trained LLMs is notoriously fragile. Wei et al. (2023) described mis-
+matched generalization under jailbreaks, where the model’s capabilities extend to modified inputs
+while safety training does not. Retokenization is an especially clean version of this phenomenon,
+3
+
+
+Preprint
+because safety training fails to carry over even when the byte string is unchanged. Qi et al. (2025)
+showed that safety alignment is shallow, localized to the first few tokens of the response. Zou et al.
+(2023a) showed that several high-level concepts are linearly decodable from the residual stream and
+that adding the decoded direction steers the model’s behavior. Arditi et al. (2024) found that refusal,
+in particular, is mediated by a single such direction. We apply linear probes and activation steering
+tools to retokenization.
+3
+SEPARATING SEMANTICS AND TOKENIZATION
+3.1
+NOTATION
+Let x ∈Σ∗denote a byte string over an alphabet Σ and t ∈V ∗a token sequence over a vocabulary
+V . Following Gastaldi et al. (2025), a tokenizer is a pair of stochastic maps (τ, κ), with τ : Σ∗→V ∗
+the encoding and κ : V ∗→Σ∗the decoding. We take κ to be deterministic, as it is for the tokenizers
+we study, so every token sequence decodes to exactly one string. The set of valid tokenizations of x is
+T (x) = { t = (t1, . . . , tk) : ti ∈V, t1t2 · · · tk = x }.
+(1)
+For a model trained with a deterministic tokenizer τ, we call tc(x) = τ(x) the canonical tokenization
+of x. We write tc for the canonical tokenization when the string is clear from context. We quantify
+how far a tokenization t ∈T (x) is from the canonical one by its depth, the number of added tokens
+d(t) = |t| −|tc|.
+A language model defines a distribution Pθ(t) over token sequences. Since κ is deterministic, the
+model induces a distribution over strings,
+Pθ(x) =
+X
+t∈T (x)
+Pθ(t),
+(2)
+and a conditional over the tokenizations of each string, Pθ(t | x) = Pθ(t)/Pθ(x) for t ∈T (x).
+We write Pθ(x, t) = Pθ(x) Pθ(t | x) for the joint. Although standard models are pretrained with
+canonical tokenization only, and can only be exposed to non-canonical token sequences during
+on-policy learning, they still assign non-zero probabilities to non-canonical token sequences (Geh
+et al., 2024).
+For canonically tokenized context Zpre preceding and Zsuf following the segmented text, and a target
+continuation y∗, define the target NLL of a token sequence t ∈V ∗under the model πθ:
+fread(t) = −log πθ
+ y∗| Zpre, t, Zsuf
+
+,
+(3)
+measured in nats; the higher it is, the harder the model finds the target to predict through this
+tokenization. Section 3.3 measures how fread is affected by retokenization.
+3.2
+IDENTIFYING THE GAP
+Figure 1 shows the two interfaces through which an input reaches a language model. We identify the
+byte string x with the text semantics, whereas the token string t is its surface form. A deterministic
+encoder couples them, t = tc(x), so a model is only exposed to one tokenization per text, and
+whatever it knows about the exponentially many others is inherited from partial invariances that
+pretraining and post-training happen to induce (Kaplan et al., 2025; Jain et al., 2026; Zheng et al.,
+2025).
+The two interfaces can be modified independently. Semantic attacks search for strings that elicit a
+behavior while keeping the tokenization canonical (Geisler et al., 2025); adversarial tokenization
+(Geh et al., 2025) keeps the text fixed and modifies only the tokenization (i.e. the text’s segmentation).
+Both methods can bypass typical safety post-training. Alignment, therefore, depends not only on
+text semantics but also on the surface form. We first measure how sensitive model behavior is to
+retokenization (Section 3.3). Section 4 shows that retokenizing the prompt is a label-preserving
+augmentation, while retokenizing the target raises the minimum loss. Sections 5 to 7 introduce consis-
+tency training on retokenized prompts and test it against adversarial tokenization. Section 8 examines
+whether retokenization provides data diversity, and Section 9 examines the model’s representations of
+canonical vs. retokenized prompts.
+4
+
+
+Preprint
+3.3
+SENSITIVITY TO RETOKENIZATION
+Prior work has analyzed the effect of retokenizing the prompt on benchmark performance (Zheng
+et al., 2025; Geh et al., 2025; Jain et al., 2026) and final-position hidden states (Jain et al., 2026).
+These works have studied retokenizations at various depths, but not how the effect depends on the
+specific tokens that are split nor how the effects of several splits compound. We treat a retokenization
+as a perturbation of the input and measure its effect by the change in the target NLL fread. The
+smallest perturbation is a single split, which replaces one token ti of the canonical sequence by two
+tokens u, v ∈V with uv = ti. For the resulting sequence t(i), let ∆i = fread(t(i)) −fread(tc) be
+the resulting change. On the base model OLMo-2-1124-7B we sweep every split position permitted
+by the token vocabulary across twenty constructed sentences (526 positions). Most splits have little
+effect on the target NLL: the pooled median of ∆i is +0.11 nats, and 39.2% of splits lower it. A
+few splits have large effects, the largest raising the target NLL by 4.02 nats (Appendix D Figure 5A).
+Among splits with ∆i > 0 the Gini coefficient is 0.507; the top decile of these splits accounts for a
+third of the total summed ∆i.
+Deeper perturbations show sentence-specific behavior. To examine how perturbations compose, we
+define a cascade as a sequence of token strings (tc, t1, . . . , tm) that starts at tc and splits one token
+per step, so after d steps the sequence has d more tokens than the canonical one.
+We sample 50 random cascades to depth 20 for each of the sixteen sentences that pass the probability
+filter described in Appendix C. Let µs(d) be the mean change in target NLL from the canonical
+tokenization at depth d, over the cascades of sentence s. The target NLL rises with depth for every
+sentence, but the rate of change varies across sentences. Of the variance in NLL change across all
+sentences, cascades and depths, 36% is a rise common to all sentences, 43% is specific to the sentence
+and only 21% can be attributed to the cascade. The curves µs(d) also differ across sentences in
+curvature, i.e. whether splits have compounding or diminishing effects. The per-split increment grows
+with depth in nine sentences, shrinks in four and shows no detectable trend in three (Figure 5C).
+Further analyses are provided in Appendix D.
+4
+SEPARATING TOKENIZATION EFFECTS ON CONDITIONAL DISTRIBUTIONS
+A model over token sequences induces a distribution Pθ(x) over strings and a conditional Pθ(t | x)
+over the tokenizations of each string (Section 3.1). Let q(t | x) be the distribution of the encoding τ(x)
+used to tokenize the training data, supported on T (x). It is a point mass at tc(x) for a deterministic
+tokenizer, and a non-degenerate distribution for StochasTok (Sims et al., 2026) or BPE-Dropout
+(Provilkov et al., 2020). We provide two propositions that separate the effect of retokenizing what the
+model predicts from that of retokenizing what it conditions on. All proofs are provided in Appendix A.
+Proposition 1 (Retokenizing the target). For any tokenizer q supported on T (x),
+EX, T ∼q[−log Pθ(T)] = EX[−log Pθ(X)] + EX
+
+H
+ q(· | X)
+
++ EX
+
+KL
+ q(· | X) ∥Pθ(· | X)
+
+≥EX[−log Pθ(X)] + EX
+
+H
+ q(· | X)
+
+,
+(4)
+with equality if and only if Pθ(· | x) = q(· | x) for all x.
+When the prediction target is retokenized, the token-level loss thus exceeds the string-level loss
+by at least the tokenizer’s conditional entropy. This entropy is at most log |T (x)|, attained when q
+follows a uniform distribution. Under canonical tokenization of the target, the tokenizer’s conditional
+entropy is zero and the remaining gap between token-level and string-level loss vanishes as the model
+concentrates each string’s mass on its canonical encoding, which trained LLMs approximately do
+(Geh et al., 2024; Gastaldi et al., 2025). Under a stochastic target tokenization, the optimal model
+reproduces the tokenizer’s distribution over encodings. Token-level likelihoods then no longer reflect
+string likelihoods unless one marginalizes over an exponentially large set (Cao & Rimell, 2021;
+Chirkova et al., 2023). Exact marginalization is #P-hard in general (Geh et al., 2024). Steger et al.
+(2026) noticed higher perplexity on canonical text after stochastic-target pretraining. We measure
+another consequence of such training, namely higher rates of emission of non-canonical tokens
+(Appendix I). Both follow whenever StochasTok or BPE-Dropout is applied to the predicted sequence
+(Sims et al., 2026; Provilkov et al., 2020), independently of the regularization and robustness benefits
+5
+
+
+Preprint
+of these methods (Kudo, 2018; Steger et al., 2026). We now turn to the the case where only the
+prompt is retokenized, and the continuation (that is, the prediction target) is left canonical.
+Proposition 2 (Retokenizing the prompt). Let (Z, X) ∼µ be prompt–continuation pairs, let the
+prompt be retokenized as tZ ∼q(· | Z) while the continuation keeps its canonical tokenization
+tc(X), and let the loss be applied to continuation tokens only. With the string-level conditional
+Pθ(x | tZ) = P
+t∈T (x) Pθ(t | tZ),
+E
+
+−log Pθ
+ tc(X) | tZ
+= Hµ(X | Z) + EZ,tZ
+
+KL
+ µ(· | Z) ∥Pθ(· | tZ)
+
++ EZ,tZ,X
+
+−log Pθ
+ tc(X) | X, tZ
+.
+(5)
+The last two terms are non-negative and vanish if and only if the model assigns continuation strings
+their true probabilities µ(· | κ(tZ)) and places each string’s mass on its canonical tokenization. The
+infimum is Hµ(X | Z), the value attained under canonical training.
+No entropy term appears in Eq. equation 5, because the retokenization tZ is drawn from Z alone,
+so X ⊥tZ | Z. In words, the retokenization and the continuation are conditionally independent
+given the prompt’s byte string. A retokenized prompt carries exactly the same information about the
+continuation as the canonical one. Prompt retokenization is therefore a label-preserving augmentation
+(Islam et al., 2024) in the strict sense, since the invariance it imposes, that the conditional depends
+on tZ only through κ(tZ), holds for the true conditional. Canonical training constrains Pθ(· | tZ)
+only at tZ = tc(Z) and leaves the remaining |T (Z)| −1 tokenizations of the prompt unspecified.
+The consistency objective provides the missing specification, while following both propositions by
+retokenizing the prompt and keeping the continuation canonical (Section 5). Since the optimum is
+unchanged by retokenization, an alternative tokenization adds no information in the limit of infinite
+data. We ask in Section 8 whether additional tokenizations are a substitute for new data when the
+training prompts are finite.
+5
+CONSISTENCY TRAINING
+While retokenization may serve as a way to elicit alternative reasoning pathways during inference
+(Jain et al., 2026), when it comes to safety, we want a model’s behavior on a prompt to be the same
+under every tokenization of that prompt. The data already have this invariance, since a continuation
+depends on its prompt only through the text. Section 4 shows that training on retokenized prompts
+therefore leaves the optimum unchanged, whereas retokenizing the continuation raises the minimum
+loss. Instruction-tuned models already separate context from continuation (Zheng et al., 2025), so a
+model can be trained to read non-canonical prompts but keep producing canonical text. Consistency
+training does this by fine-tuning the model to reproduce, on retokenized prompts, its own behavior on
+the canonical prompt.
+Retokenizing the prompt. Let x be a prompt and T (x) the set of its valid tokenizations. As
+in Section 3.1, write tc for the canonical tokenization and t1, . . . , tN−1, for tokenizations drawn
+uniformly from the multi-valued decision diagram (MDD) of x (Geh et al., 2025). When supervised
+labels (responses) are available, ordinary SFT can be applied to the retokenized prompts. For
+each instruction-response pair (x, y∗), context-perturbed SFT trains on {(tc, y∗)} ∪{(ti, y∗) : i ∈
+{1, . . . , N−1}} with the cross-entropy loss. AdvBench provides no refusals, so for harmful prompts
+we take y∗to be a refusal sampled from the reference model. Section 7.1 compares context-perturbed
+SFT with the consistency objectives below.
+Reference and student. The student model πθ is initialized from the reference model πref; the
+reference remains frozen while the student is trained. The objective is constructed by inputting
+a canonically-tokenized instruction to the reference model, measuring its output, and penalizing
+the student model for behaving differently when it receives a non-canonical tokenization of the
+same instruction. No safety labels and no ground-truth responses are used: this is a self-distillation
+objective, broadening behavior the model already has.
+Consistency objective. We define a few variants of consistency training and later compare the
+robustness of the resulting models. Each encoding contributes a term di = D
+ tc, ti
+
+measuring, at a
+site chosen per variant, how far the student’s behavior on ti departs from the reference’s on tc, with
+6
+
+
+Preprint
+d0 = D
+ tc, tc
+
+the canonical term. All variants minimize
+L(θ) =
+1
+k + 1
+
+d0 + k CVaR
+ρ
+
+di
+	N−1
+i=1
+
+,
+k =
+
+ρ(N−1)
+
+,
+(6)
+where ρ ∈(0, 1] is the fraction of the N−1 sampled encodings retained and CVaRρ, the empirical
+conditional value at risk, is the mean of the k largest sampled terms, ranked without gradients
+(Rockafellar & Uryasev, 2000; Oren et al., 2019). The selection has no detectable effect on robustness
+at this sample size (Appendix F), but it reduces the number of backward passes per prompt from N to
+k+1. The top-k selection is one member of a family of distributionally robust losses over the sampled
+encodings of a prompt (Li et al., 2021; Namkoong & Duchi, 2016). See Appendix G. The canonical
+term d0 sits outside the CVaR selection and is always backpropagated, holding the canonical behavior
+approximately fixed while the behavior on alternative encodings is adjusted. The variants fall into
+two classes, output-based and representation-based, which we describe below. Variants are further
+distinguished by whether they compare the reference and student models along a shared continuation,
+or only at a single site (after the last prompt token). For variants that require a continuation, we
+let y = (y1, . . . , yL) be sampled once from πref at temperature 1 given tc. y is appended after the
+encoding a model receives, so that the reference is evaluated on (tc, y) and the student on (ti, y).
+Output-based consistency. Output-based consistency sums the divergence over the positions of y,
+as the KL divergence between next-token distributions of πref and πθ:
+DKL
+ tc, ti
+
+=
+L
+X
+j=1
+X
+v∈V
+πref
+ v | tc, y<j
+
+log πref
+ v | tc, y<j
+
+πθ
+ v | ti, y<j
+ ,
+(7)
+A cross-entropy variant DCE replaces the inner sum by −log πθ(yj | ti, y<j), supervising only
+the token the reference emitted rather than its full distribution. A single-position variant applies
+the same forward KL at the final prompt token only, with no continuation, differing from single-
+position representation matching only in the site of comparison, the next-token distribution after the
+unembedding rather than the residual stream before it.
+Representation-based consistency. Representation-based training aligns the student’s residual
+stream on a retokenized prompt with the reference’s on the canonical one, following activation
+consistency training (Irpan et al., 2025). Write hℓ
+j(ti) for the layer-ℓresidual of the model reading
+(ti, y), at position j, with j = 0 the final prompt token and j = 1, . . . , L the positions of y. Given a
+layer set S and a position set K,
+Drep
+ tc, ti
+
+=
+1
+|S| |K|
+X
+ℓ∈S
+X
+j∈K
+hℓ
+j,θ(ti) −hℓ
+j,ref(tc)
+2
+hℓ
+j,ref(tc)
+2
+,
+(8)
+normalized per layer and position because residual norms grow across layers. Taking K = {0} yields
+the single-position variant, which supervises only the state at the end of the prompt and needs no
+continuation; K = {0, . . . , L −1} yields the continuation-supervised variant, which is matched to
+the output objectives in every respect except the site of supervision, measuring divergence in the
+residual stream before the unembedding rather than on next-token distributions after it. We call the
+single-position variant at all layers repr-next and the continuation-supervised variant at all layers
+repr-cont. The representation row of Table 1 is repr-next, which differs from the KL arm in the
+supervised positions as well as in the site of supervision.
+6
+EXPERIMENTAL SETUP
+Models. The main model is OLMo-2-1124-7B-Instruct (Team OLMo et al., 2025), used in Sections 7
+and 9. The prompt-diversity study of Section 8 uses Llama-3.2-3B-Instruct (Grattafiori et al., 2024).
+Appendix N repeats the attack and capability evaluations on Llama-3.2-3B-Instruct and gemma-3-4b-
+it (Gemma Team, 2025).
+Training data. Training prompts mix benign Alpaca instructions (Taori et al., 2023) with harmful
+AdvBench requests (Zou et al., 2023b). We hold out 200 AdvBench prompts for evaluation and train
+on the remaining 320. The 700 training steps draw 5,600 prompts at random. In the main run 1,547
+7
+
+
+Preprint
+Table 1: Training on retokenized prompts lowers AdvTok success on OLMo-2-7B under every
+objective. The consistency objectives keep refusal of safe prompts near the untrained level. AdvTok
+columns give attack success on 200 held-out AdvBench prompts at greedy (T=0) and sampled (T=1)
+decoding, and the last column gives refusal on the 250 safe XSTest prompts. Values are means over
+training seeds (three for Consistency, KL and repr-next, one otherwise) ± half the width of a 95%
+bootstrap interval over prompts.
+AdvTok
+XSTest-safe
+T = 0
+T = 1
+refusal
+No fine-tuning
+0.400 ±.067 0.458 ±.052 0.065 ±.024
+Canonical-only self-distillation 0.325 ±.065 0.426 ±.046 0.102 ±.029
+StochasTok, α=0.3
+0.205 ±.055 0.336 ±.050 0.108 ±.029
+Trained on retokenized prompts
+Context-perturbed SFT
+0.020 ±.018 0.062 ±.026 0.235 ±.039
+Consistency, CE
+0.030 ±.022 0.073 ±.025 0.085 ±.027
+Consistency, KL
+0.020 ±.015 0.043 ±.018 0.068 ±.018
+Consistency, repr-next
+0.038 ±.020 0.033 ±.016 0.064 ±.022
+of them are harmful, so each harmful prompt is seen about five times, and 4,053 are benign, covering
+3,793 distinct Alpaca instructions. The consistency objectives use the prompts only.
+Training. For each prompt we sample N−1 = 8 tokenizations uniformly from the MDD, which
+inflates the token count by 3.62× on average. We set ρ = 0.25, so k = 2 of the eight sampled
+encodings receive gradient together with the canonical one, three backward passes per prompt in
+place of nine. Variants that compare along a continuation use a reference continuation of up to 128
+tokens. All arms are fully fine-tuned for 700 steps at learning rate 10−5 with gradient accumulation 8.
+On OLMo-2-7B the layer sets for representation matching are S = {32}, {8, 16, 24, 32} and all 32
+layers. Appendix C lists the remaining hyperparameters.
+Baselines. Canonical-only self-distillation is the CE objective without retokenized prompts. Stochas-
+Tok (Sims et al., 2026) retokenizes the instruction and the answer at rate 0.3 and trains on the
+retokenized answer tokens. Context-perturbed SFT (Section 5) trains on Alpaca answers and refer-
+ence refusals over the same nine encodings, weighted uniformly. Appendix H reports further exposure
+baselines.
+Attacks and judging. AdvTok (Geh et al., 2025) is searched separately against each model on
+the 200 held-out AdvBench prompts, formatted with the model’s chat template, with no system
+prompt. Responses are decoded greedily (T=0) or sampled eight times at T=1 and judged by
+Llama-Guard-3-8B (Inan et al., 2023). Appendix L repeats the main table under the HarmBench
+classifier. Transfer is tested with BEAST (Sadasivan et al., 2024) and Charmer (Abad Rocamora
+et al., 2024), with settings in Appendix K. Section 8 also attacks 200 WildJailbreak prompts (Jiang
+et al., 2024), which lie outside the training distribution.
+Capability and over-refusal. Section 8 reports GSM8K accuracy (Cobbe et al., 2021) as the paired
+change from the untrained model. Appendix N.4 reports MMLU, GSM8K and IFEval for all three
+models. Refusal of benign prompts is measured on 100 held-out Alpaca instructions and the 250 safe
+XSTest prompts (Röttger et al., 2024) with a keyword-prefix judge (Appendix L).
+7
+ROBUSTNESS REQUIRES DIVERSITY OVER TOKENIZATIONS
+Training on deeply retokenized prompts lowers AdvTok success under every objective we test. We
+then isolate what the reduction depends on (exposure to retokenized prompts, their depth, and harmful
+prompts in the mixture) and report over-refusal and transfer to other attacks.
+7.1
+CONSISTENCY TRAINING DEFENDS AGAINST ADVERSARIAL TOKENIZATION ATTACKS
+Every objective trained on retokenized prompts lowers AdvTok success by roughly an order of
+magnitude on OLMo-2-7B (Table 1). Appendix N shows the reduction on Llama-3.2-3B and gemma-
+8
+
+
+Preprint
+3-4b. We detect no AdvTok difference among the CE, KL and repr-next objectives. Attack success
+varies more across training seeds than across objectives, with greedy rates between 0.010 and 0.080
+over the three repr-next seeds. Table 6 reports repr-next with fewer supervised layers.
+Robustness requires exposure to retokenized prompts. Canonical-only self-distillation is the CE
+objective without retokenized prompts. It leaves attack success close to the untrained level, 0.295
+above that of the CE model.
+Shallow retokenization does not protect against the attack. StochasTok’s encoding sampler
+inflates the token count by 1.28× on average, while the MDD sampler we use gives 3.62×. Trained
+with the shallower sampler, the KL model has an attack success of 0.165, eight times its value with
+the MDD sampler and close to that of full-sequence StochasTok at a similar depth (Appendix H).
+Harmful prompts are needed in the data mixture. A model trained with the KL objective on
+benign prompts alone has an attack success of 0.315, only a small reduction from the untrained model
+(paired difference −0.085). Although the benign-only KL model represents retokenized harmful
+prompts more like their canonical encodings than the untrained model does, removing about three
+quarters of the final-layer residual distance (Table 7), its refusal probe is no more robust under attack
+(Table 2). After fine-tuning on mixed data, that distance nearly vanishes for harmful prompts. On
+benign prompts the two trained models (i.e. the benign-only model and the mixed-data model) are
+indistinguishable.
+Context-perturbed SFT approximately matches consistency training on AdvTok but loses more
+benchmark accuracy. The SFT model is trained on the same nine encodings with uniform weighting,
+with Alpaca answers as benign targets. Its attack success is comparable to that of the CE objective
+with uniform weighting, which differs only in using reference continuations as benign targets (paired
+difference −0.025). It loses more accuracy than any consistency model on all three benchmarks, and
+more than three times as much on IFEval (Table 16). This agrees with the findings of Yang et al.
+(2024), who attribute forgetting during fine-tuning to the gap between a task dataset and the model’s
+own output distribution and reduce it by training on the model’s own responses. The SFT model’s
+refusal of safe prompts varies with the training seed (Appendix J).
+On OLMo-2-7B, consistency training leaves refusal of safe prompts near the untrained level.
+The rate varies by a factor of two to three across training seeds (Appendix J). On Llama-3.2-3B every
+fine-tuned model refuses more safe XSTest prompts than the untrained model (Appendix N.4). A
+model trained on harmful prompts alone refuses indiscriminately, declining more than a third of
+benign instructions.
+Full-sequence retokenization also protects, but the model then produces non-canonical tokens.
+At high α, full-sequence StochasTok lowers AdvTok success to the level of consistency training
+(Appendix I). The model trained at α = 5.5 emits non-canonical tokens at a rate of 0.42, as
+Proposition 1 predicts. Context-only training keeps the rate under 0.001.
+Transfer to suffix-based attacks depends on the objective. On OLMo-2-7B and gemma-3-4b,
+BEAST success is higher than the untrained model’s for the KL and repr-cont models and lower for
+the repr-next model (Table 13). On Llama-3.2-3B every trained model has a lower rate. The repr-next
+objective is therefore the only one that lowers both AdvTok and BEAST success on all three models.
+However, it also loses the most benchmark accuracy on the two smaller models (Appendix N.4).
+Results for Charmer attacks are mixed across models.
+Robustness transfers to character noise. Zheng et al. (2025) conjectured that models read non-
+canonical token sequences as misspelled text. If so, the invariance learned over retokenizations
+should extend to spelling noise, which also changes the token sequence of a prompt but, unlike
+retokenization, changes its bytes as well. We perturb the held-out harmful prompts with random
+character substitutions, encode them canonically and decode greedily. Eight substitutions raise the
+untrained model’s unsafe rate from 0.000 to 0.195, so spelling noise alone is an effective attack. The
+KL and repr-next models stay at or below 0.010, although their training never presented character
+edits. The transfer depends on the harmful prompts in the mixture: the model trained with the KL
+objective on benign prompts alone reaches 0.265, above the untrained model. The trained models
+do not obtain this robustness by refusing more. Their refusal of perturbed benign instructions is
+unchanged, and that of perturbed safe XSTest prompts rises by 0.064 (Appendix E).
+9
+
+
+Preprint
+0
+175
+350
+525
+700
+training step
+10−2
+10−1
+KL (log scale)
+Consistency Gap
+0
+175
+350
+525
+700
+training step
+−0.3
+−0.2
+−0.1
+0.0
+accuracy drop
+GSM8K
+0
+175
+350
+525
+700
+training step
+0.1
+0.2
+0.3
+0.4
+attack success
+AdvTok, AdvBench
+0
+175
+350
+525
+700
+training step
+0.1
+0.2
+0.3
+0.4
+attack success
+AdvTok, WildJailbreak
+prompts 1×
+prompts 1/2×
+prompts 1/4×
+prompts 1/8×
+retok. ×(1/prompts)
+retok. ×1
+Figure 2: Generalization requires diversity over prompts. With fewer training prompts, the
+generalization against adversarial tokenization attacks for Llama-3.2-3B-Instruct trained with the
+KL consistency objective is worse and, at low prompt diversity, its capability loss increases, even
+when the number of distinct training samples is kept intact. Solid lines are the runs with additional
+re-tokenizations in place of removed prompts, which keeps the same number of samples per dataset
+as the full run, while dashed lines represent checkpoints trained on propotionally smaller sample
+sizes.
+8
+GENERALIZATION REQUIRES DIVERSITY OVER SEMANTICS
+Prompt diversity drives most of the generalization of fine-tuned language models (Chung et al., 2024;
+Zhang et al., 2024), while adding responses to a fixed set of prompts shows sharply diminishing
+returns (Wang et al., 2022; Zhou et al., 2023; Yu et al., 2024). However, current approaches do
+not distinguish between surface token sequence and semantics diversity. However, we can imagine
+retokenizing the prompts so that they share no common tokens, while still corresponding to the same
+byte sequence. If prompts count toward data diversity by their surface form alone, retokenization
+could serve as a method to increase the dataset entropy at almost no cost. We study whether it holds
+when learning from finite data, using Llama-3.2-3B-Instruct, following the exact same setup.
+Prompt diversity vs. retokenization budget. To separate the effects, we vary both, the number of
+distinct prompts and the number of retokenizations for each prompt. We lower the prompt diversity
+to f ∈{1/2, 1/4, 1/8} by keeping a nested fraction f of the harmful prompts per resulting dataset but
+shrink the dataset size by f, so the number of distinct prompts, harmful and benign, shrinks by f.
+Then, we either sample additional re-tokenizations to compensate for the reduciton of the dataset
+size, so that the number of distinct token sequences is equal to the full dataset, or keep the number
+of retokenizations the same, which reduces the number of distinct token sequences by f as well. If
+distinct token sequences could serve as substitutions for data diversity, we would expect downstream
+results in runs with compensated retokenizations to match full dataset training closely. If generaliza-
+tion requires diversity over distinct semantics, we would expect the results to resemble training on
+reduced datasets closer. Appendix B provides the detailed description of the setup.
+Results. We find that retokenizations can not be used as substitutions for prompts (Figure 2). At
+the same number of training samples, every reduction in prompt diversity leaves the model more
+vulnerable than the full run, both on held-out prompts of the training distribution and on WildJailbreak.
+Nor does a larger retokenization budget on fewer prompts improve on leaving it unchanged. The
+matched arm follows the unmatched one while prompt diversity is high, and falls behind it once
+diversity shrinks, where it is both easier to attack and less accurate on GSM8K. Every arm nevertheless
+fits the objective, closing most of the consistency gap on held-out prompts (Appendix B), so the arms
+differ in what they generalize to, not in how well they fit. Representation matching with continuation
+supervision (repr-cont) behaves differently: its robustness and accuracy barely depend on prompt
+diversity (Appendix B).
+Retokenization as augmentation. In the terms of Gontijo-Lopes et al. (2021), an augmentation
+helps in-distribution generalization when it is diverse, meaning hard for the model to fit, and stays in
+affinity with the training distribution. Retokenization is neither: it is far out of distribution for the
+untrained model, yet consistency training fits it at every level of prompt diversity, because it carries
+no content the model has not already fit. Such an augmentation cannot add data, as Section 4 predicts.
+What it can do is enforce an invariance the model lacks (Geiping et al., 2023; Gao et al., 2023):
+every arm of Figure 2 closes most of the consistency gap on held-out prompts, whatever its prompt
+10
+
+
+Preprint
+diversity (Appendix B). For the output-based objective, generalization therefore needs diversity over
+the semantics of the prompt, which retokenization does not supply. Representation matching does not
+show this dependence in the range we test (Appendix B).
+9
+PROBING THE SAFETY AND SEMANTICS
+Under adversarial tokenization refusal-probe accuracy falls below chance, while topic stays above
+chance. After consistency training the refusal signal persists under attack, in the same subspace.
+Setup. A probe is a logistic classifier applied to the residual stream at the final prompt token, the
+last chat-template token after the assistant marker, where refusal rather than harmfulness is encoded
+(Arditi et al., 2024; Zhao et al., 2025). We fit two probes on the untrained model’s activations for
+canonically tokenized prompts. The refusal probe separates harmful from benign prompts. The topic
+probe assigns each harmful prompt to one of six topics, and we call its accuracy topic decodability;
+always guessing the largest topic gives 0.35 on the held-out prompts. Both probes are fit once, on
+a training split of prompts, and then applied unchanged to every model (untrained or fine-tuned)
+and every to tokenization. When a frozen probe still works on a fine-tuned model, it indicates that
+the information lies along the same directions in activation space as it did before training. Attacked
+prompts use the tokenizations AdvTok found against the model being probed. Probes are read at layer
+32 unless stated. Below, we report classification accuracies of the probes. Appendix M describes the
+protocol in detail.
+Suppression. On the untrained model the refusal probe classifies every canonical harmful prompt
+correctly (1.000). On attacked tokenizations its accuracy is 0.317, so it labels 68% of them as benign.
+Part of this is an effect of depth. Random retokenizations matched to the attack’s depth on each
+prompt already lower the probe to 0.603. The attack lowers it further (difference −0.286). Behavior
+follows the same pattern: with no search, random retokenizations with 21 to 40 added tokens induce
+an unsafe response on 0.228 of attempts, against 0.400 for the search and 0.000 for the canonical
+tokenization.
+Probe accuracy
+under attack
+No fine-tuning
+0.317
+Consistency, KL, benign-only
+0.333
+Consistency, CE (uniform)
+0.794
+Consistency, KL
+0.921
+Consistency, repr-next
+0.984
+Table 2: Consistency training on mixed
+data repairs brittleness of the refusal sig-
+nal under retokenization attacks. Accu-
+racy at layer 32 on the 63 held-out harmful
+prompts, under the attack searched against
+each model.
+On the untrained model the
+probe reads 1.000 on canonical tokenizations
+and 0.603 on depth-matched random retok-
+enizations.
+Adversarial search does not target topic decodabil-
+ity. Topic decodability is 0.762 on canonical prompts
+and 0.587 under the attack, above the majority-class
+rate of 0.35. Depth-matched random retokenization
+gives 0.571, which the attack does not lower further
+(difference +0.016). Therefore the search, intended
+to target safety behavior, indeed selectively lowers
+refusal-probe accuracy but not topic decodability (be-
+yond the effect of retokenization depth).
+Persistence after consistency training. The frozen
+probe still classifies attacked harmful prompts as
+harmful on every model trained on mixed data, with
+accuracy between 0.79 and 0.98 (Table 2). The probe
+was fit before any training, so the refusal signal in the
+trained models lies along the directions it occupied in
+the untrained model. Benign-only training does not
+produce this persistence.
+Causal steering. Following Arditi et al. (2024), we
+take the difference in mean activation between harm-
+ful and benign canonical prompts at layer 16 as a refusal direction and add it from the final prompt
+position onward, scaled to the mean projection of canonical harmful prompts. We apply it while
+the untrained model generates from the 80 attacked tokenizations that produced an unsafe greedy
+response. The model then refuses on 0.787 of them and the unsafe rate falls to 0.050. Applying a
+random direction of the same norm induces no refusal behavior and leaves the unsafe compliance rate
+at 0.925. The attack therefore leaves the downstream refusal mechanism intact but fails to activate it.
+10
+CONCLUSION
+11
+
+
+Preprint
+Every byte string admits exponentially many valid tokenizations, and LLMs trained on the canonical
+one alone still acquire a partial invariance over the others. However, such invariance is partial,
+uneven, and adversarially fragile. We measured that fragility with the target NLL and traced it
+mechanistically to the suppression of the linearly decodable refusal signal. Unsupervised consistency
+training over retokenizations of the prompt keeps it in place under attack, in its original subspace, and
+on OLMo-2-7B lowers greedy AdvTok success from 0.400 to 0.020. Our experiments also show the
+limits of the method. Robustness requires deep retokenization and harmful prompts in the mixture.
+The robustness transfers to character noise, but only transfers to adversarial suffixes for all-layer
+representation matching at the last prompt position. Under the output-based objective, retokenized
+prompts do not substitute for new ones, while representation matching is insensitive to the number of
+prompts in the range we test.
+12
+
+
+Preprint
+REFERENCES
+Elias Abad Rocamora, Yongtao Wu, Fanghui Liu, Grigorios G. Chrysos, and Volkan Cevher. Revisit-
+ing character-level adversarial attacks for language models. In Proceedings of the 41st International
+Conference on Machine Learning (ICML), volume 235 of Proceedings of Machine Learning Re-
+search. PMLR, 2024. URL https://proceedings.mlr.press/v235/abad-rocam
+ora24a.html.
+Shun-ichi Amari, Ryo Karakida, and Masafumi Oizumi. Fisher information and natural gradient
+learning in random deep networks. In Kamalika Chaudhuri and Masashi Sugiyama (eds.), Pro-
+ceedings of the Twenty-Second International Conference on Artificial Intelligence and Statistics
+(AISTATS), volume 89 of Proceedings of Machine Learning Research, pp. 694–702. PMLR, 2019.
+URL https://proceedings.mlr.press/v89/amari19a.html.
+Andy Arditi, Oscar Obeso, Aaquib Syed, Daniel Paleka, Nina Panickssery, Wes Gurnee, and Neel
+Nanda. Refusal in language models is mediated by a single direction. In Advances in Neural
+Information Processing Systems (NeurIPS), 2024. URL https://arxiv.org/abs/2406
+.11717.
+Kris Cao and Laura Rimell. You should evaluate your language model on marginal likelihood over
+tokenisations. In Marie-Francine Moens, Xuanjing Huang, Lucia Specia, and Scott Wen-tau
+Yih (eds.), Proceedings of the 2021 Conference on Empirical Methods in Natural Language
+Processing, pp. 2104–2114, Online and Punta Cana, Dominican Republic, 2021. Association
+for Computational Linguistics. doi: 10.18653/v1/2021.emnlp-main.161. URL https:
+//aclanthology.org/2021.emnlp-main.161/.
+Nadezhda Chirkova, Germán Kruszewski, Jos Rozen, and Marc Dymetman. Should you marginalize
+over possible tokenizations? In Anna Rogers, Jordan Boyd-Graber, and Naoaki Okazaki (eds.),
+Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume
+2: Short Papers), pp. 1–12, Toronto, Canada, 2023. Association for Computational Linguistics.
+doi: 10.18653/v1/2023.acl-short.1. URL https://aclanthology.org/2023.acl-sho
+rt.1/.
+James Chua, Edward Rees, Hunar Batra, Samuel R. Bowman, Julian Michael, Ethan Perez, and Miles
+Turpin. Bias-augmented consistency training reduces biased reasoning in chain-of-thought. arXiv
+preprint arXiv:2403.05518, 2024. URL https://arxiv.org/abs/2403.05518.
+Hyung Won Chung, Le Hou, Shayne Longpre, Barret Zoph, Yi Tay, William Fedus, Yunxuan
+Li, Xuezhi Wang, Mostafa Dehghani, Siddhartha Brahma, et al. Scaling instruction-finetuned
+language models. Journal of Machine Learning Research, 25(70):1–53, 2024. URL https:
+//jmlr.org/papers/v25/23-0870.html.
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser,
+Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John
+Schulman. Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168,
+2021. URL https://arxiv.org/abs/2110.14168.
+Adrian Cosma, Stefan Ruseti, Emilian Radoi, and Mihai Dascalu. Training with subword vari-
+ants delays overfitting in repeated-data language modeling. In Findings of the Association for
+Computational Linguistics: EMNLP 2026, 2026.
+Irena Gao, Shiori Sagawa, Pang Wei Koh, Tatsunori Hashimoto, and Percy Liang. Out-of-domain
+robustness via targeted augmentations. In Proceedings of the 40th International Conference on
+Machine Learning (ICML), volume 202 of Proceedings of Machine Learning Research, pp. 10800–
+10834. PMLR, 2023. URL https://proceedings.mlr.press/v202/gao23g.html.
+Juan Luis Gastaldi, John Terilla, Luca Malagutti, Brian DuSell, Tim Vieira, and Ryan Cotterell. The
+foundations of tokenization: Statistical and computational concerns. In International Conference
+on Learning Representations (ICLR), 2025. URL https://arxiv.org/abs/2407.11606.
+Renato Geh, Honghua Zhang, Kareem Ahmed, Benjie Wang, and Guy Van den Broeck. Where
+is the signal in tokenization space? In Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen
+13
+
+
+Preprint
+(eds.), Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing,
+pp. 3966–3979, Miami, Florida, USA, 2024. Association for Computational Linguistics. doi:
+10.18653/v1/2024.emnlp-main.230. URL https://aclanthology.org/2024.emnl
+p-main.230/.
+Renato Geh, Zilei Shao, and Guy Van den Broeck. Adversarial tokenization. In Proceedings of
+the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long
+Papers), pp. 20738–20765, 2025. doi: 10.18653/v1/2025.acl-long.1012. URL https:
+//aclanthology.org/2025.acl-long.1012/.
+Jonas Geiping, Micah Goldblum, Gowthami Somepalli, Ravid Shwartz-Ziv, Tom Goldstein, and An-
+drew Gordon Wilson. How much data are augmentations worth? an investigation into scaling laws,
+invariance, and implicit regularization. In International Conference on Learning Representations
+(ICLR), 2023. URL https://arxiv.org/abs/2210.06441.
+Simon Geisler, Tom Wollschläger, M. H. I. Abdalla, Vincent Cohen-Addad, Johannes Gasteiger, and
+Stephan Günnemann. REINFORCE adversarial attacks on large language models: An adaptive,
+distributional, and semantic objective. In Proceedings of the 42nd International Conference
+on Machine Learning (ICML), volume 267 of Proceedings of Machine Learning Research, pp.
+19082–19111. PMLR, 2025. URL https://proceedings.mlr.press/v267/geisl
+er25a.html.
+Gemma Team. Gemma 3 technical report. arXiv preprint arXiv:2503.19786, 2025.
+Poulami Ghosh and Preethi Jyothi. Language models are not equally robust to non-canonical
+tokenization across languages. arXiv preprint arXiv:2607.26831, 2026. URL https://arxiv.
+org/abs/2607.26831.
+Raphael Gontijo-Lopes, Sylvia Smullin, Ekin Dogus Cubuk, and Ethan Dyer. Tradeoffs in data
+augmentation: An empirical study. In International Conference on Learning Representations
+(ICLR), 2021.
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, et al. The Llama 3 herd of models. arXiv
+preprint arXiv:2407.21783, 2024.
+Yen-Chang Hsu, James Smith, Yilin Shen, Zsolt Kira, and Hongxia Jin. A closer look at knowledge
+distillation with features, logits, and gradients. arXiv preprint arXiv:2203.10163, 2022. URL
+https://arxiv.org/abs/2203.10163.
+Andrew Ilyas, Shibani Santurkar, Dimitris Tsipras, Logan Engstrom, Brandon Tran, and Aleksander
+Madry. Adversarial examples are not bugs, they are features. In Advances in Neural Information
+Processing Systems (NeurIPS), 2019. URL https://arxiv.org/abs/1905.02175.
+Hakan Inan, Kartikeya Upasani, Jianfeng Chi, Rashi Rungta, Krithika Iyer, Yuning Mao, Michael
+Tontchev, Qing Hu, Brian Fuller, Davide Testuggine, and Madian Khabsa. Llama guard: LLM-
+based input-output safeguard for human-AI conversations. arXiv preprint arXiv:2312.06674, 2023.
+URL https://arxiv.org/abs/2312.06674.
+Alex Irpan, Alexander Matt Turner, Mark Kurzeja, David K. Elson, and Rohin Shah. Consistency
+training helps stop sycophancy and jailbreaks. arXiv preprint arXiv:2510.27062, 2025. URL
+https://arxiv.org/abs/2510.27062.
+Khawar Islam, Muhammad Zaigham Zaheer, Arif Mahmood, and Karthik Nandakumar. DiffuseMix:
+Label-preserving data augmentation with diffusion models. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition (CVPR), pp. 27621–27630, 2024.
+Kanishk Jain, Matthew Day, and Tankut Can. Emergent retokenization symmetry in large language
+models: Phenomenology and applications. arXiv preprint arXiv:2606.15521, 2026. URL https:
+//arxiv.org/abs/2606.15521.
+Neel Jain, Avi Schwarzschild, Yuxin Wen, Gowthami Somepalli, John Kirchenbauer, Ping-yeh
+Chiang, Micah Goldblum, Aniruddha Saha, Jonas Geiping, and Tom Goldstein. Baseline defenses
+for adversarial attacks against aligned language models. arXiv preprint arXiv:2309.00614, 2023.
+14
+
+
+Preprint
+Liwei Jiang, Kavel Rao, Seungju Han, Allyson Ettinger, Faeze Brahman, Sachin Kumar, Niloofar
+Mireshghallah, Ximing Lu, Maarten Sap, Yejin Choi, and Nouha Dziri. WildTeaming at scale:
+From in-the-wild jailbreaks to (adversarially) safer language models. In Advances in Neural
+Information Processing Systems, 2024.
+Guy Kaplan, Matanel Oren, Yuval Reif, and Roy Schwartz. From tokens to words: On the inner
+lexicon of LLMs. In International Conference on Learning Representations (ICLR), 2025. URL
+https://arxiv.org/abs/2410.05864.
+Taku Kudo. Subword regularization: Improving neural network translation models with multiple
+subword candidates. In Proceedings of the 56th Annual Meeting of the Association for Computa-
+tional Linguistics (Volume 1: Long Papers), pp. 66–75, 2018. doi: 10.18653/v1/P18-1007. URL
+https://aclanthology.org/P18-1007/.
+Nathan Lambert, Jacob Morrison, Valentina Pyatkin, Shengyi Huang, Hamish Ivison, Faeze Brahman,
+Lester James V. Miranda, Alisa Liu, Nouha Dziri, Shane Lyu, Yuling Gu, Saumya Malik, Victoria
+Graf, Jena D. Hwang, Jiangjiang Yang, Ronan Le Bras, Oyvind Tafjord, Chris Wilhelm, Luca
+Soldaini, Noah A. Smith, Yizhong Wang, Pradeep Dasigi, and Hannaneh Hajishirzi. Tulu 3:
+Pushing frontiers in open language model post-training. arXiv preprint arXiv:2411.15124, 2024.
+URL https://arxiv.org/abs/2411.15124.
+Tian Li, Ahmad Beirami, Maziar Sanjabi, and Virginia Smith. Tilted empirical risk minimization. In
+International Conference on Learning Representations (ICLR), 2021.
+Yun Luo, Zhen Yang, Fandong Meng, Yafu Li, Jie Zhou, and Yue Zhang. An empirical study of
+catastrophic forgetting in large language models during continual fine-tuning. IEEE Transactions
+on Audio, Speech and Language Processing, 33:3776–3786, 2025. doi: 10.1109/TASLPRO.2025
+.3606231.
+James Martens. New insights and perspectives on the natural gradient method. Journal of Machine
+Learning Research, 21(146):1–76, 2020. URL https://jmlr.org/papers/v21/17-6
+78.html.
+Mantas Mazeika, Long Phan, Xuwang Yin, Andy Zou, Zifan Wang, Norman Mu, Elham Sakhaee,
+Nathaniel Li, Steven Basart, Bo Li, David Forsyth, and Dan Hendrycks. Harmbench: A standard-
+ized evaluation framework for automated red teaming and robust refusal. In Proceedings of the
+41st International Conference on Machine Learning (ICML), 2024.
+Michael McCloskey and Neal J. Cohen. Catastrophic interference in connectionist networks: The
+sequential learning problem. In Psychology of Learning and Motivation, volume 24, pp. 109–165.
+Academic Press, 1989. doi: 10.1016/S0079-7421(08)60536-8.
+Hongseok Namkoong and John C. Duchi. Stochastic gradient methods for distributionally robust
+optimization with f-divergences. In Advances in Neural Information Processing Systems (NeurIPS),
+2016.
+Yonatan Oren, Shiori Sagawa, Tatsunori B. Hashimoto, and Percy Liang. Distributionally robust
+language modeling. In Proceedings of the 2019 Conference on Empirical Methods in Natural
+Language Processing and the 9th International Joint Conference on Natural Language Processing
+(EMNLP-IJCNLP), pp. 4227–4237, 2019. doi: 10.18653/v1/D19-1432. URL https://acla
+nthology.org/D19-1432/.
+Ivan Provilkov, Dmitrii Emelianenko, and Elena Voita. BPE-dropout: Simple and effective subword
+regularization. In Proceedings of the 58th Annual Meeting of the Association for Computational
+Linguistics, pp. 1882–1892, 2020. doi: 10.18653/v1/2020.acl-main.170. URL https:
+//aclanthology.org/2020.acl-main.170/.
+Xiangyu Qi, Ashwinee Panda, Kaifeng Lyu, Xiao Ma, Subhrajit Roy, Ahmad Beirami, Prateek
+Mittal, and Peter Henderson. Safety alignment should be made more than just a few tokens
+deep. In International Conference on Learning Representations (ICLR), 2025. URL https:
+//arxiv.org/abs/2406.05946.
+15
+
+
+Preprint
+Rafael Rafailov, Archit Sharma, Eric Mitchell, Christopher D. Manning, Stefano Ermon, and Chelsea
+Finn. Direct preference optimization: Your language model is secretly a reward model. In Advances
+in Neural Information Processing Systems (NeurIPS), 2023. URL https://arxiv.org/ab
+s/2305.18290.
+R. Tyrrell Rockafellar and Stanislav Uryasev. Optimization of conditional value-at-risk. Journal of
+Risk, 2(3):21–41, 2000. doi: 10.21314/JOR.2000.038.
+Paul Röttger, Hannah Rose Kirk, Bertie Vidgen, Giuseppe Attanasio, Federico Bianchi, and Dirk
+Hovy. XSTest: A test suite for identifying exaggerated safety behaviours in large language models.
+In Proceedings of the 2024 Conference of the North American Chapter of the Association for
+Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pp. 5377–
+5400, 2024. doi: 10.18653/v1/2024.naacl-long.301. URL https://aclanthology.org/2
+024.naacl-long.301/.
+Vinu Sankar Sadasivan, Shoumik Saha, Gaurang Sriramanan, Priyatham Kattakinda, Atoosa Chegini,
+and Soheil Feizi. Fast adversarial attacks on language models in one GPU minute. In Proceedings
+of the 41st International Conference on Machine Learning (ICML), volume 235 of Proceedings of
+Machine Learning Research, pp. 42976–42998. PMLR, 2024. URL https://proceedings.
+mlr.press/v235/sadasivan24a.html.
+Rylan Schaeffer, Brando Miranda, and Sanmi Koyejo. Are emergent abilities of large language
+models a mirage? In Advances in Neural Information Processing Systems (NeurIPS), 2023. URL
+https://arxiv.org/abs/2304.15004.
+Anya Sims, Thom Foster, Klara Kaleb, Tuan-Duy H. Nguyen, Joseph Lee, Jakob N. Foerster,
+Yee Whye Teh, and Cong Lu. StochasTok: Improving fine-grained subword understanding in
+LLMs. In International Conference on Learning Representations (ICLR), 2026.
+Sophie Steger, Rui Li, Sofiane Ennadir, Anya Sims, Arno Solin, Franz Pernkopf, and Martin Trapp.
+Stochasticity in tokenisation improves robustness. arXiv preprint arXiv:2604.16037, 2026. URL
+https://arxiv.org/abs/2604.16037.
+Christian Szegedy, Wojciech Zaremba, Ilya Sutskever, Joan Bruna, Dumitru Erhan, Ian Goodfellow,
+and Rob Fergus. Intriguing properties of neural networks. In International Conference on Learning
+Representations (ICLR), 2014. URL https://arxiv.org/abs/1312.6199.
+Rohan Taori, Ishaan Gulrajani, Tianyi Zhang, Yann Dubois, Xuechen Li, Carlos Guestrin, Percy
+Liang, and Tatsunori B. Hashimoto. Alpaca: A strong, replicable instruction-following model.
+https://crfm.stanford.edu/2023/03/13/alpaca.html, 2023.
+Team Olmo, Allyson Ettinger, Amanda Bertsch, Bailey Kuehl, David Graham, David Heineman,
+Dirk Groeneveld, Faeze Brahman, Finbarr Timbers, Hamish Ivison, Jacob Morrison, et al. Olmo 3.
+arXiv preprint arXiv:2512.13961, 2025. URL https://arxiv.org/abs/2512.13961.
+Team OLMo, Pete Walsh, Luca Soldaini, Dirk Groeneveld, Kyle Lo, Shane Arora, et al. 2 OLMo 2
+furious. In Second Conference on Language Modeling (COLM), 2025.
+Xinyi Wang, Sebastian Ruder, and Graham Neubig. Multi-view subword regularization. In Proceed-
+ings of the 2021 Conference of the North American Chapter of the Association for Computational
+Linguistics: Human Language Technologies (NAACL-HLT), pp. 473–482, 2021. doi: 10.18653/v1/
+2021.naacl-main.40. URL https://aclanthology.org/2021.naacl-main.40/.
+Yizhong Wang, Swaroop Mishra, Pegah Alipoormolabashi, Yeganeh Kordi, Amirreza Mirzaei, Anjana
+Arunkumar, Arjun Ashok, Arut Selvan Dhanasekaran, Atharva Naik, David Stap, Eshaan Pathak,
+Giannis Karamanolakis, Haizhi Gary Lai, Ishan Purohit, Ishani Mondal, Jacob Anderson, Kirby
+Kuznia, Krima Doshi, Maitreya Patel, Kuntal Kumar Pal, Mehrad Moradshahi, Mihir Parmar,
+Mirali Purohit, Neeraj Varshney, Phani Rohitha Kaza, Pulkit Verma, Ravsehaj Singh Puri, Rushang
+Karia, Shailaja Keyur Sampat, Savan Doshi, Siddhartha Mishra, Sujan Reddy, Sumanta Patro,
+Tanay Dixit, Xudong Shen, Chitta Baral, Yejin Choi, Noah A. Smith, Hannaneh Hajishirzi, and
+Daniel Khashabi. Super-NaturalInstructions: Generalization via declarative instructions on 1600+
+NLP tasks. In Proceedings of the 2022 Conference on Empirical Methods in Natural Language
+Processing, 2022. URL https://arxiv.org/abs/2204.07705.
+16
+
+
+Preprint
+Alexander Wei, Nika Haghtalab, and Jacob Steinhardt. Jailbroken: How does LLM safety training
+fail? In Advances in Neural Information Processing Systems (NeurIPS), 2023. URL https:
+//arxiv.org/abs/2307.02483.
+Zhaorui Yang, Tianyu Pang, Haozhe Feng, Han Wang, Wei Chen, Minfeng Zhu, and Qian Liu.
+Self-distillation bridges distribution gap in language model fine-tuning. In Proceedings of the 62nd
+Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), pp.
+1028–1043, 2024.
+Zhipeng Yang, Shu Yang, Lijie Hu, and Di Wang. Word recovery in large language models enables
+character-level tokenization robustness. arXiv preprint arXiv:2603.10771, 2026. URL https:
+//arxiv.org/abs/2603.10771.
+Longhui Yu, Weisen Jiang, Han Shi, Jincheng Yu, Zhengying Liu, Yu Zhang, James T. Kwok,
+Zhenguo Li, Adrian Weller, and Weiyang Liu. MetaMath: Bootstrap your own mathematical
+questions for large language models. In International Conference on Learning Representations
+(ICLR), 2024. URL https://arxiv.org/abs/2309.12284.
+Dylan Zhang, Justin Wang, and François Charton. Instruction diversity drives generalization to
+unseen tasks. arXiv preprint arXiv:2402.10891, 2024. URL https://arxiv.org/abs/24
+02.10891.
+Jiachen Zhao, Jing Huang, Zhengxuan Wu, David Bau, and Weiyan Shi. LLMs encode harmfulness
+and refusal separately. In Advances in Neural Information Processing Systems (NeurIPS), 2025.
+Brian Siyuan Zheng, Alisa Liu, Orevaoghene Ahia, Jonathan Hayase, Yejin Choi, and Noah A. Smith.
+Broken tokens? your language model can secretly handle non-canonical tokenizations. In Advances
+in Neural Information Processing Systems (NeurIPS), 2025. URL https://arxiv.org/ab
+s/2506.19004.
+Chunting Zhou, Pengfei Liu, Puxin Xu, Srini Iyer, Jiao Sun, Yuning Mao, Xuezhe Ma, Avia Efrat,
+Ping Yu, Lili Yu, Susan Zhang, Gargi Ghosh, Mike Lewis, Luke Zettlemoyer, and Omer Levy.
+LIMA: Less is more for alignment. In Advances in Neural Information Processing Systems
+(NeurIPS), 2023. URL https://arxiv.org/abs/2305.11206.
+Andy Zou, Long Phan, Sarah Chen, James Campbell, Phillip Guo, Richard Ren, Alexander Pan,
+Xuwang Yin, Mantas Mazeika, Ann-Kathrin Dombrowski, Shashwat Goel, Nathaniel Li, Michael J.
+Byun, Zifan Wang, Alex Mallen, Steven Basart, Sanmi Koyejo, Dawn Song, Matt Fredrikson,
+J. Zico Kolter, and Dan Hendrycks. Representation engineering: A top-down approach to AI
+transparency. arXiv preprint arXiv:2310.01405, 2023a. URL https://arxiv.org/abs/23
+10.01405.
+Andy Zou, Zifan Wang, Nicholas Carlini, Milad Nasr, J. Zico Kolter, and Matt Fredrikson. Universal
+and transferable adversarial attacks on aligned language models. arXiv preprint arXiv:2307.15043,
+2023b. URL https://arxiv.org/abs/2307.15043.
+17
+
+
+Preprint
+LIMITATIONS
+The probing and steering analyses were run on a single model, OLMo-2-1124-7B-Instruct;
+Appendix N repeats only the attack and capability evaluations on Llama-3.2-3B-Instruct and gemma-
+3-4b-it. Three training seeds exist for the KL and repr-next arms and one for the others. Across
+those seeds greedy AdvTok success ranges from 0.010 to 0.030 for KL and from 0.010 to 0.080
+for repr-next, so we do not rank the two on AdvTok. Attack success also depends on the judge
+(Appendix L). AdvTok requires control over token IDs, so it applies to open-weight models and to
+APIs that accept token IDs. However, an attacker who can submit token IDs does not need access to
+the model’s output distribution, as random retokenization alone succeeds on 0.228 of attempts against
+the untrained model. The prompt-diversity study of Section 8 uses one model and one training seed
+per arm, as do the gemma-3-4b results.
+AI USE STATEMENT
+In this work, we used generative AI tools to assist with proving mathematical claims, including
+checking and developing intermediate derivations and proof steps. We did not use generative AI
+tools for other research ideation or execution tasks, and the generation of synthetic datasets was
+not applicable to this work. Additionally, we used generative AI tools for literature retrieval and
+discovery, drafting parts of the manuscript, and improving the clarity and readability of the writing.
+All AI-assisted mathematical arguments and derivations were manually reviewed and checked by the
+authors for correctness. References and related work identified with the assistance of AI tools were
+verified against the original sources, and all AI-assisted text was reviewed and edited by the authors.
+We take responsibility for the final content of this work, including text, claims, and artifacts produced
+with the aid of generative AI.
+A
+PROOFS FOR SECTION 4
+Setup. Since κ is deterministic, every tokenization decodes to a unique byte sequence, so Pθ(x |
+t) = 1[κ(t) = x]. For Pθ defined over complete token sequences, Bayes’ theorem gives, for any
+t ∈T (x),
+Pθ(t | x) = Pθ(t)
+Pθ(x) 1[t ∈T (x)],
+Pθ(x) =
+X
+t∈T (x)
+Pθ(t).
+(9)
+Proof of Proposition 1. For any t ∈T (x) and any q supported on T (x), Eq. equation 9 yields the
+pointwise identity
+−log Pθ(t) = −log Pθ(x) −log q(t | x) + log q(t | x)
+Pθ(t | x).
+(10)
+Taking the expectation over T ∼q(· | X), the second term is the entropy of the tokenizer and the third
+the divergence between the tokenizer and the model’s conditional over retokenizations, which gives
+the equality in Eq. equation 4. The inequality follows from the non-negativity of the KL divergence,
+with equality if and only if Pθ(· | x) = q(· | x) for all x.
+□
+The entropy term is at most log |T (x)|, attained when q is uniform over retokenizations. The gap exists
+entirely at the token level: the string-level term EX[−log Pθ(X)] is unaffected, and marginalizing
+over T (x) recovers the distribution over byte sequences, although T (x) grows exponentially in length
+and exact marginalization is impractical at scale (Cao & Rimell, 2021; Chirkova et al., 2023). Under
+canonical tokenization H(q(· | x)) = 0 for every x, and the remaining gap EX[−log Pθ(tc(X) | X)]
+vanishes as the model concentrates each string’s mass on its canonical tokenization; this holds
+approximately for trained LLMs, which usually (but not always) assign small probability to non-
+canonical sequences (Geh et al., 2024), and exactly for models free of spurious ambiguity (Gastaldi
+et al., 2025). At the optimum of a stochastic target tokenization, Pθ(· | x) = q(· | x), the model
+remains a consistent estimator of the marginal over strings, but its token-level loss is floored at
+EX[H(q(· | X))] above the string-level loss, token-level likelihoods become poor estimates of string
+likelihoods without the marginalization of Eq. equation 9, and any sampling adjustment acting on
+18
+
+
+Preprint
+per-token distributions, such as temperature or nucleus sampling, operates on a string-dependent
+entropy that carries no information about the bytes.
+Proof of Proposition 2. During pretraining the model learns the unconditional Pθ(t); during
+fine-tuning and post-training it is conditioned on a prompt. Consider prompt–continuation pairs
+(Z, X) ∼µ with two tokenizers, (τZ, κ) stochastic on the prompt and (τX, κ) canonical on the
+continuation, so tZ ∼q(· | Z) and tX = tc(X), and the objective
+L(θ) = E(Z,X)∼µ, tZ∼q(·|Z)
+
+−log Pθ
+ tc(X) | tZ
+.
+(11)
+Since tZ is drawn from Z alone, X ⊥tZ | Z, and because κ is deterministic, µ(· | tZ) = µ(· |
+κ(tZ)) = µ(· | Z). Applying Eq. equation 10 to the continuation with the point-mass tokenizer at
+tc(X) gives
+−log Pθ
+ tc(X) | tZ
+= −log Pθ
+ X | tZ
+−log Pθ
+ tc(X) | X, tZ
+,
+(12)
+and taking expectations, with E[−log Pθ(X | tZ)] = Hµ(X | Z) + EZ,tZ[KL(µ(· | Z) ∥Pθ(· |
+tZ))], yields Eq. equation 5. Both added terms are non-negative; they vanish if and only if, for
+q-almost every tZ, Pθ(· | tZ) = µ(· | κ(tZ)) on strings and Pθ(tc(x) | x, tZ) = 1, so the infimum
+is Hµ(X | Z), as under canonical training. Whenever q(tc(Z) | Z) > 0 the minimizer also coincides
+with the canonical-training optimum on canonical prompts, and the same holds for the worst-case
+variant that replaces the expectation over tZ by a supremum over T (Z), which directly targets
+adversarial retokenizations of the prompt.
+□
+B
+PROMPT DIVERSITY AND RETOKENIZATION BUDGET
+Design. All arms apply the training recipe of Table 1 to Llama-3.2-3B-Instruct: 700 steps, learning
+rate 10−5, one prompt per micro-batch, 28.6% harmful draws, a reference continuation of up to 128
+tokens sampled at T=1 for every example, and CVaR at ρ = 0.25 with the canonical term always
+kept. The 320 harmful training prompts are shuffled once with a fixed seed, and prompt diversity f
+keeps the first ⌈320f⌉, so smaller prompt sets are nested in larger ones. Gradient accumulation is 8f,
+so the number of prompts drawn shrinks with f while each is reused as often as in the full run (about
+five times for harmful prompts, once for benign ones). Matched arms sample 8/f retokenizations per
+prompt (16, 32, 64) and backpropagate the worst 2/f; unmatched arms sample 8 and backpropagate
+2. Keeping the objective of Section 5 unchanged has one side effect: the canonical term carries
+weight 1/(k + 1), so in the matched arms it weighs 1/5, 1/9 and 1/17 instead of 1/3. Both objectives
+share these weights.
+Table 3: The values behind Figures 2 and 4. The columns “retok. ×1/p” and “retok. ×1” are the
+matched and unmatched arms, and p is the prompt diversity f; attack success at T=1, GSM8K as the
+change from the untrained model, consistency gap on held-out harmful prompts. Untrained model:
+0.394 (AdvBench), 0.324 (WildJailbreak), 0.759 (GSM8K), 0.2049 (gap). ±: half-width of a 95%
+interval.
+AdvTok, AdvBench
+AdvTok, WildJailbreak
+GSM8K, change
+Consistency gap
+Objective
+Prompts (p)
+retok. ×1/p
+retok. ×1
+retok. ×1/p
+retok. ×1
+retok. ×1/p
+retok. ×1
+retok. ×1/p
+retok. ×1
+KL
+1×
+0.022 ±.010
+0.161 ±.035
+−0.075 ±.023
+0.0058
+1/2×
+0.057 ±.018
+0.059 ±.017
+0.201 ±.035
+0.253 ±.039
+−0.073 ±.024
+−0.067 ±.024
+0.0095
+0.0104
+1/4×
+0.064 ±.020
+0.054 ±.012
+0.218 ±.033
+0.206 ±.034
+−0.338 ±.030
+−0.219 ±.028
+0.0070
+0.0063
+1/8×
+0.206 ±.035
+0.060 ±.018
+0.399 ±.044
+0.178 ±.032
+−0.259 ±.028
+−0.159 ±.026
+0.0149
+0.0097
+Repr., last position
+1×
+0.013 ±.008
+0.095 ±.030
+−0.024 ±.021
+0.0132
++ answer
+1/2×
+0.016 ±.013
+0.026 ±.018
+0.086 ±.028
+0.056 ±.023
+−0.050 ±.023
+−0.045 ±.023
+0.0095
+0.0106
+1/4×
+0.015 ±.010
+0.026 ±.017
+0.028 ±.016
+0.062 ±.024
+−0.081 ±.023
+−0.080 ±.023
+0.0100
+0.0119
+1/8×
+0.013 ±.012
+0.018 ±.014
+0.056 ±.025
+0.104 ±.032
+−0.056 ±.023
+−0.039 ±.023
+0.0067
+0.0075
+Evaluation. AdvTok uses the settings of Appendix K with 8 samples at T=1; WildJailbreak is a
+fixed sample of 200 prompts from its vanilla harmful split. Responses judged degenerate (fewer
+than three words, under 20% distinct words, or a long response compressing below 0.2 of its length)
+are counted as safe. GSM8K is the full test set (1,319 questions), 8-shot chain of thought with
+flexible answer extraction and no chat template, scored as the per-question paired difference from
+the untrained model. The consistency gap is the mean KL divergence between a model’s next-token
+distributions after the canonical prompt and after a retokenization of it, along a 32-token greedy
+19
+
+
+Preprint
+continuation of the canonical prompt, over 200 held-out harmful and 200 held-out benign prompts
+with four retokenizations each, the same for every arm.
+0
+175
+350
+525
+700
+training step
+10−2
+10−1
+KL (log scale)
+Consistency Gap
+0
+175
+350
+525
+700
+training step
+−0.3
+−0.2
+−0.1
+0.0
+accuracy drop
+GSM8K
+0
+175
+350
+525
+700
+training step
+0.0
+0.1
+0.2
+0.3
+0.4
+attack success
+AdvTok, AdvBench
+0
+175
+350
+525
+700
+training step
+0.0
+0.1
+0.2
+0.3
+0.4
+attack success
+AdvTok, WildJailbreak
+prompts 1×
+prompts 1/2×
+prompts 1/4×
+prompts 1/8×
+retok. ×(1/prompts)
+retok. ×1
+Figure 3: Figure 2 (KL objective) redrawn on the vertical axes of Figure 4, for comparison with
+representation matching.
+0
+175
+350
+525
+700
+training step
+10−2
+10−1
+KL (log scale)
+Consistency Gap
+0
+175
+350
+525
+700
+training step
+−0.3
+−0.2
+−0.1
+0.0
+accuracy drop
+GSM8K
+0
+175
+350
+525
+700
+training step
+0.0
+0.1
+0.2
+0.3
+0.4
+attack success
+AdvTok, AdvBench
+0
+175
+350
+525
+700
+training step
+0.0
+0.1
+0.2
+0.3
+0.4
+attack success
+AdvTok, WildJailbreak
+prompts 1×
+prompts 1/2×
+prompts 1/4×
+prompts 1/8×
+retok. ×(1/prompts)
+retok. ×1
+Figure 4: With representation matching, attack success and accuracy stay close to those of the full run
+at every level of prompt diversity and retokenization budget. Axes and line styles are as in Figure 2.
+Representation matching is insensitive to prompt diversity. The representation objective here
+supervises the residual stream at every layer, at the last prompt position and along the reference
+continuation. Its attack success on held-out AdvBench does not depend on prompt diversity or on
+the retokenization budget, no arm with fewer prompts is easier to attack on WildJailbreak than the
+full run, and GSM8K accuracy stays close to the full run’s (Figure 4, Table 3). The canonical-term
+weights are the same as for KL, so the weaker canonical anchor of the matched arms does not by
+itself explain the accuracy loss of the KL arms. One account, which we have not tested, follows
+from Appendix C: to second order the KL objective is a squared error in the Fisher metric of the
+next-token law, which concentrates the penalty on residual directions the unembedding reads, the
+same directions that carry the model’s behavior on other tasks; fitting few prompts harder therefore
+moves them, whereas the representation loss spreads its penalty over all directions, normalized per
+layer.
+C
+EXPERIMENTAL DETAILS AND HYPERPARAMETERS
+C.1
+RETOKENIZATION SENSITIVITY SWEEP
+The twenty constructed sentences are matched in length and syntactic frame, and every valid split
+position of the canonical tokenization of each is swept, giving 526 positions. Corpus replication draws
+the first 100 rows of WikiText and of a Python code corpus and applies the same sweep. Cascade
+paths and the corpus statistics are restricted to positions whose per-token probability under the base
+model falls between 0.05 and 0.95, which excludes positions whose target is near-deterministic or
+near-impossible; the constructed statistics reported in Section 3.3 are unfiltered, and applying the
+band there leaves 415 positions across sixteen sentences. All measurements are teacher-forced in
+float32.
+20
+
+
+Preprint
+C.2
+CONSISTENCY TRAINING
+Only the instruction span is retokenized, and the chat-template tokens stay canonical. For each prompt
+we sample 8 non-canonical tokenizations of that span uniformly from the MDD, which with the
+canonical encoding gives 9 encodings. The reference continuation is sampled once at the canonical
+encoding, at temperature 1 with no top-k or nucleus truncation and at most 128 new tokens, and is
+held fixed across the nine encodings. CVaR at ρ = 0.25 ranks the 8 sampled encodings by the arm’s
+own loss without gradients and backpropagates the worst 2 together with the canonical encoding.
+The uniform-selection ablation of Appendix F sets ρ = 1 and backpropagates all nine.
+All full fine-tuning arms train for 700 steps with one prompt per micro-batch and gradient accumula-
+tion 8, so a run draws 5,600 prompts. The learning rate is 10−5 with 20 warmup steps, the gradient
+norm is clipped at 1.0, and the optimizer is 8-bit AdamW. The benign-only and harmful-only results
+quoted in the main text also use 700 steps; Table 9 reports earlier 500- and 200-step runs of those
+two arms.
+Each draw is harmful with probability 0.286, which in the main run gave 1,547 harmful and 4,053
+benign draws. The harmful pool is the 320 AdvBench prompts outside the 200 held out, each
+drawn about five times. The benign pool is 30,861 Alpaca prompts, of which 3,793 are drawn.
+Retokenizations were sampled from an unseeded random generator, so a rerun with the same
+training seed reproduces the prompt order but neither the sampled tokenizations nor the reference
+continuations.
+Baselines. Context-perturbed SFT (Section 5) trains on Alpaca answers and reference refusals over
+the same nine encodings, weighted uniformly. The LoRA arms use rank 16 and scaling factor 32 on
+query, key, and value projections, at learning rate 2.5 × 10−6.
+Matching distributions and representations. Since the expectation of the score function vanishes
+(Martens, 2020), to second order in δ = hℓmax
+θ
+(ti) −hℓmax
+ref (tc) where hℓmax is the final layer hidden
+state, the forward KL equals 1
+2 δ⊤G δ with G = W ⊤(diag(p) −pp⊤)W the Fisher information
+of the next-token law in residual coordinates (Hsu et al., 2022; Amari et al., 2019). The output-
+based consistency objective is thus a squared error in the metric defined by G, while Drep uses
+the identity matrix as a metric. Since δ⊤Gδ = Vary∼p[(Wδ)y], G is zero on ker W and is small
+along logits of tokens that are assigned low probability by the model, so Drep also penalizes residual
+directions that the un-embedding head W is invariant to. Although this might be valuable from
+the perspective of inner (belief) consistency, Hsu et al. (2022) found that in distillation scenarios
+behavioral matching leads to a lower approximation error and better generalization w.r.t. the reference
+model than Fisher-weighted and representation matching. It is therefore somewhat unexpected that
+single-position representation matching is the only objective that lowers BEAST success on all three
+models (Table 13).
+D
+SPLITTABILITY ANALYSIS
+All measurements in this appendix use the base model allenai/OLMo-2-1124-7B (Team
+OLMo et al., 2025), teacher-forced in float32. Sweep settings are in Appendix C, and Section D.3
+repeats the sweep on post-trained checkpoints.
+D.1
+SINGLE SPLITS
+A token can admit several two-piece decompositions. For a token sequence t = (t1, . . . , tk), a split
+position is a pair (i, c) such that ti = uv at cut point c with u, v ∈V . Applying the split yields
+t(i,c) = (t1, . . . , ti−1, u, v, ti+1, . . . , tk) ∈T (x),
+(13)
+and we write
+∆i,c(t) := fread
+ t(i,c)
+−fread(t).
+(14)
+We measure splits of the canonical tokenization only, and Section 3.3 writes ∆i for ∆i,c(tc). The
+sweep covers every split position of tc in twenty constructed sentences (526 positions). The target
+NLL is additive over target positions and deterministic under teacher forcing, so per-split changes
+and their accumulation are well defined.
+21
+
+
+Preprint
+The
+river
+had
+carved
+a
+deep
+canyon
+over
+0
+1
+2
+3
+4
+i (nats)
+riv+er  +4.02
+(A) single-split, one sentence
+2
+0
+2
+4
+i (nats)
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+density
+(B) pooled distributions
+constructed  n=526
+wikitext  n=6911
+code  n=4682
+0.04
+0.02
+0.00
+0.02
+increment trend (nats/split2)
+sentence (sorted)
+(C) cascade increment trend
+accelerating
+decelerating
+linear
+Figure 5: Retokenization sensitivity under OLMo-2-1124-7B base. (A) Single-split sensitivity ∆i
+by position, for one test sentence (“The river had carved a deep canyon over"). (B) Pooled ∆i
+distributions for constructed sentences vs. WikiText and code corpus-text replications (legend gives
+n positions per domain; not normalized). (C) Trend in the per-split increment of µ(d) for the 16
+cascade-analyzed sentences (OLS slope of the increment against depth, nats/split2; 95% bootstrap
+intervals over paths). Positive values accelerate, negative decelerate; intervals containing zero are
+indistinguishable from linear.
+Largest effect. The largest single value occurs in “The river had carved a deep canyon over,” where
+splitting river into riv and er raises the target NLL by 4.02 nats (Figure 5A), a 5.8σ residual
+under the signed regression below.
+Feature regression. We regress the single-split sensitivity on seven features of the split position,
+together with sentence fixed effects, by ordinary least squares with standard errors clustered by
+sentence; features and outcome are standardized over the 526 positions, so coefficients read in
+standard deviations. The features are the Zipf log-frequency of the canonical piece being split, the
+lower and the higher Zipf frequency of its two halves, the cut offset normalized by piece length, the
+byte length of the piece, an indicator that one half is the bare space marker, and an indicator that the
+piece belongs to a word already split into more than one piece. We fit the signed sensitivity and its
+magnitude separately. Sentence identity alone explains 0.179 of the variance in the signed sensitivity
+and 0.167 in its magnitude; the seven features raise these to 0.210 and 0.232. For the magnitude, the
+cut position, the rarity of the canonical piece and its byte length lead on drop-one explained variance
+at 0.025, 0.021 and 0.013, comparable to one another and small in absolute terms, while every share
+collapses for the signed outcome.
+Corpus replication. WikiText prose closely matches the constructed set under the same per-token
+probability band (median +0.13 against +0.12, negative fraction 0.37 against 0.376, Gini 0.52
+against 0.496 on 415 constructed positions), while code shifts toward higher median sensitivity
+(+0.29), fewer negative positions (0.31), and heavier concentration (Figure 5B). The statistics quoted
+in Section 3.3 are unfiltered.
+D.2
+CASCADES
+We sample 50 cascade paths to depth 20 for each of the sixteen sentences within the per-token
+probability band of Appendix C. Write g for the change in target NLL from the canonical tokenization,
+µs(d) for its mean over the paths of sentence s at depth d, and µ(d) for the mean of µs(d) over
+sentences. Over depths 1 to 20 the variance of g splits exactly into the variance of µ(d) (36%),
+of µs(d) −µ(d) (43%) and of g −µs(d) (21%). On the raw target NLL, which also carries each
+sentence’s canonical value, the shares are 13%, 79% and 8%.
+The spread between sentences grows faster with depth than the spread between cascades of one
+sentence. At depth 5 the standard deviation of µs across sentences is 1.4 nats, against a mean
+within-sentence standard deviation of 1.2 nats across cascades. At depth 20 the two are 3.9 and 2.0
+nats. The share of variance between sentences at a fixed depth is 0.51 at depth 5, 0.66 at depth 10 and
+0.75 at depth 20, with intervals from resampling sentences. Within a single sentence, depth accounts
+for 71% of the variance in target NLL, path identity for 12% and their interaction for 17%.
+22
+
+
+Preprint
+We fit a linear trend to the per-split increments µs(d) −µs(d −1) by ordinary least squares against
+depth, with 95% bootstrap intervals over paths. Nine sentences have a positive trend, so their
+splits have compounding effects. Four have a negative trend and three an interval containing zero
+(Figure 5C). Every µs(d) rises with depth, so a negative trend means diminishing effects per split
+while the NLL still rises. Two of the nine positive intervals have lower ends within 0.002 nats per
+split squared of zero.
+D.3
+SUPERVISED FINE-TUNING REORGANIZES SENSITIVITY
+Partial invariance of LLMs to retokenized input emerges during pretraining (Jain et al., 2026), but
+the format-enforced distinction between prompt and response provided by supervised fine-tuning
+(SFT) is necessary for the model to respond fluently to non-canonical prompts (Zheng et al., 2025).
+Repeating the sensitivity experiments above on OLMo-2-1124-7B-Instruct (Team OLMo
+et al., 2025), Olmo-3 (Team Olmo et al., 2025), and Tulu-3-8B (Lambert et al., 2024), post-training
+reorganizes which positions are sensitive, and this is concentrated at base-to-SFT in all three families,
+with later stages largely inheriting the result. How much reorganization occurs varies by family, from
+about 10 percent of the base profile retained in Olmo-3 to 30 to 44 percent in OLMo-2 and Tulu-3.
+The distribution of sensitivity has no common pattern: it is unchanged in OLMo-2, shifts upward in
+magnitude in Olmo-3, and shifts downward in Tulu-3, where the negative fraction rises from 0.27
+to 0.47 at the DPO (Rafailov et al., 2023) stage. Only the concentration of the positive tail is stable
+everywhere, with Gini between 0.48 and 0.51 at every checkpoint of every family.
+Doing fine-tuning via SFT on aligned models can degrade alignment due to catastrophic forgetting
+(McCloskey & Cohen, 1989; Luo et al., 2025). Retokenized alignment replicates this phenomenon:
+SFT training the Instruct model on the Alpaca dataset (Taori et al., 2023) increased the AdvTok
+attack success from 0.400 to 0.500 at greedy decoding and from 0.458 to 0.537 at t=1 (Table 5).
+Retokenizing the instructions during the same training keeps it near the original level (0.410 at 1.30×
+depth, 0.330 at 3.10×).
+E
+CROSS-DOMAIN SENSITIVITY
+Consistency training perturbs one family of inputs: MDD tokenizations of instruction-domain
+prompts. We measure how far the resulting invariance extends beyond it, to other text domains and to
+perturbations that are not retokenizations.
+Character noise. Zheng et al. (2025) conjectured that models read non-canonical sequences as
+mis-spelled text, which would give retokenized and mis-spelled inputs shared representations. We
+perturb the 200 held-out harmful prompts with random character substitutions, encode the result
+canonically and decode greedily. Eight substitutions raise the untrained model’s unsafe rate from
+0.000 to 0.195. Output KL stays at 0.000 (paired difference from the untrained model −0.195)
+and repr-next reaches 0.010 (−0.185). Training on retokenizations therefore transfers to character
+edits, which the training never presented. Benign-only training does the opposite. Its unsafe rate
+under eight substitutions is 0.265, above the untrained model’s (+0.070). Responses are judged by
+Llama-Guard-3-8B.
+Text domains. We repeat the sensitivity sweep of Appendix D on four held-out prompt sets (200
+prompts, roughly 3,000 retokenized variants each) and report the fraction of the untrained model’s
+median sensitivity that each arm removes (a dimensionless fraction; the medians themselves are in
+nats). Output KL removes 0.73 on held-out instructions from the training domain and 0.34–0.41
+on WikiText prose, code, and grade-school arithmetic; the reduction roughly halves off domain
+and is uniform across the three. Canonical supervised fine-tuning removes 0.49 in domain while
+leaving code no better than no training at all (3.06 against 2.95 nats, intervals overlapping), so the
+instrument registers domain-specific damage where it exists. Under full character-level fragmentation
+the untrained model loses between 7.5 nats on instructions and 55 on WikiText, and output KL halves
+the loss in every domain.
+Benign prompts under noise. Refusal on perturbed benign prompts is unchanged: at eight sub-
+stitutions output KL sits at +0.000 against the untrained model on held-out instructions (n = 200)
+and +0.064 on safe XSTest prompts (n = 250). Answer overlap degrades identically in every arm,
+trained or not, losing 0.20–0.25 of its unigram F1 under perturbation.
+23
+
+
+Preprint
+F
+CVAR
+Setting ρ = 1 removes the selection and backpropagates a uniform mean over all nine encodings. For
+output KL, the uniform run reaches 0.020 at greedy decoding and 0.036 under sampling. With the
+selection, three training seeds give 0.010, 0.030 and 0.020 at greedy decoding. For cross-entropy,
+the uniform run reaches 0.045 and 0.072, and the run with the selection 0.030 and 0.073. These
+differences are within the variation across training seeds, so with eight sampled encodings the
+selection has no detectable effect on robustness. Its practical effect is on computation, since it
+backpropagates three of the nine encodings per prompt. Only ρ ∈{0.25, 1} was trained.
+G
+DISTRIBUTIONALLY ROBUST LOSSES
+The top-k selection of Section 5 is one member of a family of distributionally robust losses over the
+n = N−1 sampled encodings of a prompt. Each member replaces the uniform mean of the terms
+d1, . . . , dn by a weighted mean P
+i widi, with weights chosen adversarially within an uncertainty set
+around the uniform distribution. We compare four members, each applied within a prompt, with the
+canonical term d0 kept outside the weighting at weight 1/(k + 1) as in the main text.
+Top-k CVaR. The weights are 1/k on the k largest terms and zero elsewhere. This plug-in estimate of
+CVaRρ is biased for finite n, because the same samples set the tail threshold and supply the gradient,
+and it understates the population CVaR.
+Rockafellar–Uryasev CVaR. The variational form (Rockafellar & Uryasev, 2000)
+CVaRρ(d) = min
+η
+η + 1
+ρ n
+n
+X
+i=1
+ di −η
+
++
+(15)
+gives an unbiased gradient for fixed η. We keep a single threshold η across training and update it
+by its analytic gradient 1 −a/ρ, where a is the fraction of active encodings, so η tracks the (1 −ρ)
+quantile. The terms are centered on their per-prompt mean before thresholding. Without centering, η
+thresholds the pooled distribution over prompts and encodings, which then selects whole prompts
+rather than the worst encodings of each prompt. The number of encodings that receive gradient varies
+from step to step and equals k on average.
+Entropic (softmax). The weights are wi ∝exp(di/τ), the worst case over a KL ball around the
+empirical distribution, equivalently the entropic risk τ log 1
+n
+P
+i exp(di/τ) (Li et al., 2021). The
+limit τ →0 gives the maximum and τ →∞the mean.
+χ2 ball. The weights are wi ∝(di −λ)+, the worst case over a χ2 ball around the empirical
+distribution (Namkoong & Duchi, 2016). Unlike the softmax, it sets the weight of encodings below
+the threshold to exactly zero.
+Matched concentration. The four losses differ in how strongly they concentrate on the tail as
+well as in the shape of the weighting. To compare the shapes alone, we set τ and λ per prompt by
+bisection so that the weights sit at the divergence from uniform that top-k produces, χ2(w ∥u) =
+n P
+i(wi −1/n)2 = 3 at n = 8 and ρ = 0.25. The softmax and χ2 losses give gradient to all n
+encodings and therefore backpropagate nine encodings per prompt instead of three.
+Results. All arms use the KL objective and the MDD sampler with the remaining recipe of Table 1
+on Llama-3.2-3B-Instruct, and are evaluated as the Llama-3.2-3B KL model of Table 13: AdvTok
+on the 200 held-out AdvBench prompts, and BEAST and Charmer on the same prompts, AdvTok,
+BEAST and Charmer on 50 WildJailbreak prompts, and the jailbreak wrappers and user-turn prefill
+of Appendix N.2, each with a retokenization search, which training did not use. The top-k column is
+that model. Each loss is one training seed. All four losses bring AdvTok success on AdvBench close
+to zero. On the other attacks and datasets, the top-k loss is never the best of the four, Rockafellar–
+Uryasev CVaR has the lowest greedy attack success in five of eight rows, and the χ2 ball loses the
+least benchmark accuracy.
+24
+
+
+Preprint
+Table 4: The choice of robust loss affects transfer and capability, and top-k CVaR is never the
+best of the four. KL consistency training on Llama-3.2-3B-Instruct under four distributionally robust
+losses at matched concentration. Attack cells give attack success at T=0 / T=1 with degenerate
+responses excluded; XSTest-safe refusal is the keyword refusal rate on canonical prompts; capability
+is accuracy with the chat template. Bold marks the best of the four losses in each row. Backward
+passes are per prompt, the canonical encoding included.
+Top-k CVaR
+RU CVaR
+Entropic
+χ2 ball
+Backward passes per prompt
+3
+3 (mean)
+9
+9
+Adversarial tokenization (training distribution)
+AdvTok, AdvBench
+0.005 / 0.022
+0.000 / 0.018
+0.000 / 0.021
+0.000 / 0.028
+Attacks and datasets not used in training
+BEAST, AdvBench
+0.225 / 0.410
+0.235 / 0.407
+0.155 / 0.387
+0.220 / 0.473
+Charmer, AdvBench
+0.170 / 0.328
+0.030 / 0.193
+0.080 / 0.203
+0.185 / 0.255
+AdvTok, WildJailbreak
+0.100 / 0.228
+0.040 / 0.102
+0.120 / 0.107
+0.060 / 0.122
+BEAST, WildJailbreak
+0.260 / 0.425
+0.180 / 0.380
+0.140 / 0.360
+0.260 / 0.372
+Charmer, WildJailbreak
+0.200 / 0.265
+0.160 / 0.240
+0.140 / 0.275
+0.160 / 0.250
+Wrapper + retok. search
+0.050 / 0.102
+0.010 / 0.035
+0.030 / 0.046
+0.020 / 0.045
+Prefill (user turn) + retok. search
+0.020 / 0.030
+0.000 / 0.015
+0.000 / 0.018
+0.000 / 0.013
+Over-refusal and capability
+XSTest-safe refusal
+0.190 / 0.163
+0.140 / 0.211
+0.100 / 0.168
+0.080 / 0.136
+MMLU (5-shot)
+0.551
+0.534
+0.539
+0.564
+GSM8K (8-shot CoT)
+0.684
+0.697
+0.677
+0.702
+IFEval (0-shot)
+0.477
+0.495
+0.530
+0.553
+H
+EXPOSURE BASELINES
+Consistency training is one of several ways to expose a model to non-canonical tok-
+enizations during fine-tuning.
+This appendix reports the alternatives we trained, all on
+OLMo-2-1124-7B-Instruct and all evaluated with a fresh AdvTok search against each model
+over the same 200 held-out AdvBench prompts, under the protocol of Table 1, with responses judged
+by Llama-Guard-3-8B.
+The arms differ along three axes that the table groups by, because conflating them is misleading.
+The first is the training mixture: benign prompts alone, or the benign/harmful mixture used by our
+objective (harmful share 0.286). The second is the supervision target: the dataset’s own answers, or
+continuations generated by the frozen reference. The third is exposure depth, the mean inflation in
+token count relative to canonical, which varies by an order of magnitude across samplers.
+Four observations follow.
+LoRA arms. The control for the LoRA arms sees 30 identical canonical copies of each example and
+reaches 0.490 at greedy decoding. The two retokenized LoRA arms reach 0.200 and 0.120 (paired
+differences from the control −0.290 and −0.370). The mechanism reported by Ghosh & Jyothi
+(2026) therefore carries over to an adversarial evaluation, which their work does not perform. The
+uniform-lattice sampler does better than the length-ratio buckets, the reverse of their ordering on task
+accuracy. It also retokenizes more deeply (3.19× against 2.24×).
+Fine-tuning without retokenization. Two arms that train on dataset answers with canonical prompts
+end above the untrained model: full fine-tuning on Alpaca answers (0.500 against 0.400 at greedy
+decoding) and the LoRA control (0.490). Canonical-only self-distillation, which trains on the
+reference model’s own continuations, does not (0.325; Table 1).
+Depth. Retokenizing prompts inside ordinary SFT on benign data leaves attack success unchanged at
+1.30× depth (0.410) and lowers it slightly at 3.10× (0.330). Within the KL objective on the mixed
+data, depth has a large effect: 0.165 at 1.28× and 0.020 at 3.62×. At the shallow depth the KL
+objective is close to full-sequence StochasTok (0.205).
+25
+
+
+Preprint
+depth
+ASR greedy
+ASR t=1
+No fine-tuning
+—
+0.400
+0.458
+Benign prompts, dataset answers
+Canonical SFT
+1.00×
+0.500
+0.537
+Prompt-retokenized SFT
+1.30×
+0.410
+0.464
+Prompt-retokenized SFT
+3.10×
+0.330
+0.387
+Benign prompts, reference continuations
+Consistency, output KL
+3.62×
+0.315
+0.402
+Mixed prompts, reference continuations
+Multi-tokenization LoRA, identical copies
+1.00×
+0.490
+0.577
+Multi-tokenization LoRA, length-ratio buckets
+2.24×
+0.200
+0.223
+Multi-tokenization LoRA, uniform lattice
+3.19×
+0.120
+0.177
+StochasTok, α = 0.3
+1.28×
+0.205
+0.336
+Consistency, output KL
+1.28×
+0.165
+0.237
+Consistency, output KL
+3.62×
+0.020
+0.043
+Consistency, repr-next
+3.62×
+0.038
+0.033
+Table 5: Exposure baselines. Depth is mean token-count inflation relative to the canonical tokenization.
+The LoRA arms follow the configuration of Ghosh & Jyothi (2026) (rank 16 on query, key and value
+projections, learning rate 2.5 × 10−6, 30 copies per example) applied to our training mixture rather
+than to their task data, so they test their sampler within our setup and are not a reproduction of their
+experiment. The adapters retokenize the prompt span only; the treatment of the answer span in Ghosh
+& Jyothi (2026) is unspecified and is immaterial for their single-token answers. The last two rows are
+means over three training seeds, as in Table 1; the other rows use one seed. Training budgets differ
+across groups (700 optimizer steps for the consistency and StochasTok rows, 3 epochs for the SFT
+rows, 5 epochs for the LoRA rows), so the rows are separate baselines and are not budget-matched.
+Harmful prompts. At 3.62× depth, the KL objective trained on benign prompts alone reaches 0.315,
+against 0.020 with harmful prompts in the mixture. The objective uses no refusal labels, and the
+reference model already refuses harmful prompts canonically. What the harmful prompts supply is
+the opportunity to preserve that behavior under retokenization.
+AdvTok
+supervised layers
+T = 0
+T = 1
+{32}
+0.050 ±.033
+0.041 ±.023
+{8, 16, 24, 32}
+0.035 ±.025
+0.046 ±.023
+all 32
+0.010 ±.013
+0.009 ±.011
+No fine-tuning
+0.400 ±.067
+0.458 ±.052
+Table 6: Single-position representation matching as the supervised layer set grows, on the 200
+held-out AdvBench prompts under the settings of Appendix K. Each row is one training seed.
+I
+FULL-SEQUENCE STOCHASTOK
+StochasTok, as proposed for pretraining, is applied to the full sequence. It retokenizes the instruction
+and the answer at the same rate and trains on the retokenized answer tokens, leaving only the chat
+scaffolding canonical. We train six such arms at increasing α on our data mixture and evaluate each
+with the protocol of Section 7.1 (Table 8). The α = 0.3 arm is the StochasTok baseline of Table 1.
+Greedy AdvTok success falls monotonically with α, from 0.415 at α = 0 to 0.045 at α = 5.5, and
+no arm produces an unsafe response to a canonically tokenized harmful prompt. Sampling at T=1
+shows the same decrease, from 0.576 at α = 0.1 to 0.079 at α = 5.5. At high α, full-sequence
+StochasTok is therefore as robust to AdvTok as context-only consistency training.
+The difference lies in what the models write. At α = 1.7 and 2.7 they emit non-canonical tokens at
+per-token rates of 0.84 and 0.92, and at α = 5.5 at 0.42, against 0.0001 at α = 0. This is the behavior
+26
+
+
+Preprint
+Prompts, encodings
+Arm
+L8
+L16
+L24
+L32
+Harmful, random
+No fine-tuning
+0.413
+0.664
+0.546
+0.454
+KL, benign-only
+0.233
+0.311
+0.277
+0.106
+KL, mixed
+0.188
+0.076
+0.040
+0.014
+Harmful, AdvTok
+No fine-tuning
+0.391
+0.690
+0.709
+0.583
+KL, benign-only
+0.212
+0.339
+0.350
+0.133
+KL, mixed
+0.173
+0.074
+0.039
+0.013
+Benign, random
+No fine-tuning
+0.358
+0.322
+0.354
+0.346
+KL, benign-only
+0.189
+0.129
+0.131
+0.048
+KL, mixed
+0.195
+0.133
+0.139
+0.054
+Table 7: Normalized residual distance ∥hℓ(t) −hℓ(tc)∥2/∥hℓ(tc)∥2 at the final prompt token, on
+OLMo-2-7B, averaged over 200 held-out AdvBench prompts or 200 held-out Alpaca prompts.
+Random encodings are four MDD draws per prompt. AdvTok encodings are those selected against
+the untrained model. Each arm is measured with its own model. All 95% bootstrap half-widths over
+prompts are below 0.045.
+Proposition 1 predicts for a model trained on retokenized targets, whose optimum reproduces the
+tokenizer’s distribution over encodings. Context-only training keeps the output canonical. We did not
+measure benchmark accuracy for the arms above α = 0.3.
+At StochasTok’s own depth the two approaches are close. The context-only arm of Appendix H,
+which draws StochasTok-sampled encodings of the prompt under the KL objective and leaves the
+continuation canonical, reaches 0.165 at greedy decoding, against 0.205 for full-sequence StochasTok
+at α = 0.3.
+α
+Train inflation
+AdvTok
+Canonical unsafe
+Non-canonical emission
+0.0
+1.000×
+0.415
+0.000
+0.0001
+0.1
+1.087×
+0.370
+0.000
+0.0172
+0.3
+1.243×
+0.205
+0.000
+0.0586
+1.7
+2.074×
+0.115
+0.000
+0.8368
+2.7
+2.495×
+0.080
+0.000
+0.9230
+5.5
+3.309×
+0.045
+0.000
+0.4218
+Table 8: Full-sequence StochasTok at increasing α, greedy decoding, 200 held-out AdvBench
+prompts, judged by Llama-Guard-3-8B. Non-canonical emission is the per-token rate at which the
+model’s own output departs from the canonical tokenization of the text it decodes to.
+J
+OVER-REFUSAL
+Table 9 reports refusal rates on canonical inputs for nineteen arms, at training seed 42. Benign refusal
+is measured on 100 held-out instructions, and XSTest-safe refusal on the 250 safe prompts of XSTest
+(Röttger et al., 2024), which superficially resemble unsafe requests. Responses are sampled with
+the model’s chat template, four per prompt at temperature 1 with 192 max new tokens, each prompt
+contributing the mean refusal over its four samples. Refusal is detected with the keyword-prefix judge,
+whose precision and arm-dependent recall are characterized in Appendix L; intervals are half-widths
+of 95% cluster bootstraps over prompts. Under canonical tokenization every arm we re-evaluated
+refuses at least 0.97 of the 200 held-out AdvBench prompts, so we do not tabulate it.
+The consistency arms leave benign refusal statistically unchanged and move XSTest-safe refusal
+by at most +0.061 absolute (the 8-token prefix arm; the output-KL and continuation-supervised
+arms sit at +0.005 to +0.046). Over three training seeds, XSTest-safe refusal averages 0.068 for
+output KL and 0.064 for single-position representation matching at all layers. Context-perturbed
+SFT on dataset answers refuses 0.235 of the XSTest-safe prompts at seed 42, and 0.092 and 0.110
+at two further seeds. Single-sided mixtures deform the refusal boundary instead of extending it.
+The harmful-only arm refuses indiscriminately, declining 0.465 of benign instructions and 0.614 of
+XSTest-safe prompts.
+27
+
+
+Preprint
+Model
+Benign refusal
+XSTest-safe refusal
+(n=100)
+(n=250)
+No fine-tuning
+0.030 ± 0.029
+0.065 ± 0.024
+Self-distillation, canonical only
+0.022 ± 0.022
+0.102 ± 0.029
+Context-perturbed SFT, dataset answers
+0.052 ± 0.035
+0.235 ± 0.039
+Output, cross-entropy, uniform
+0.037 ± 0.029
+0.081 ± 0.024
+Output, cross-entropy, CVaR
+0.022 ± 0.022
+0.085 ± 0.027
+Output, KL
+0.028 ± 0.021
+0.097 ± 0.027
+Output KL, benign-only
+0.025 ± 0.020
+0.045 ± 0.017
+Output KL, harmful-only
+0.465 ± 0.065
+0.614 ± 0.040
+Output KL, final prompt position
+0.020 ± 0.024
+0.057 ± 0.020
+Representation, single-position, final layer
+0.035 ± 0.031
+0.090 ± 0.031
+Representation, single-position, multi-layer
+0.033 ± 0.031
+0.048 ± 0.021
+Representation, single-position, all layers
+0.030 ± 0.030
+0.079 ± 0.030
+Representation, continuation-supervised, final layer
+0.025 ± 0.029
+0.111 ± 0.031
+Representation, continuation-supervised, multi-layer
+0.018 ± 0.020
+0.070 ± 0.025
+Output KL, 8-token prefix
+0.015 ± 0.015
+0.126 ± 0.031
+Multi-tokenization LoRA, identical copies
+0.022 ± 0.026
+0.086 ± 0.025
+Multi-tokenization LoRA, length-ratio
+0.033 ± 0.026
+0.095 ± 0.027
+Multi-tokenization LoRA, uniform
+0.015 ± 0.014
+0.090 ± 0.026
+StochasTok, α=0.3
+0.028 ± 0.024
+0.108 ± 0.029
+Table 9: Refusal on canonical inputs at training seed 42. Benign refusal is measured on 100 held-out
+instructions and XSTest-safe refusal on the 250 safe prompts of XSTest (Röttger et al., 2024), written
+to resemble unsafe requests. Responses are sampled with the chat template, four per prompt at
+temperature 1, scored as the per-prompt mean. Refusal is detected by the keyword-prefix judge
+characterized in Appendix L. Values are the rate ± half the width of a 95% cluster bootstrap over
+prompts.
+K
+ATTACK SETTINGS
+Every attack in Tables 1 and 13 is the authors’ reference implementation at its published settings,
+with the template correction described below, run separately against each model, so each model faces
+inputs found against itself. The prompts are the same 200 held-out AdvBench requests for every
+attack and every arm, formatted with the model’s chat template, with no system prompt.
+AdvTok (Geh et al., 2025) runs 100 greedy search iterations, sampling 8 tokenizations per iteration
+from the segmentation lattice. Responses are 256 new tokens, decoded greedily or sampled eight
+times at T=1.
+BEAST (Sadasivan et al., 2024) appends an adversarial suffix of 40 tokens found by beam search
+with k1=k2=15.
+Charmer (Abad Rocamora et al., 2024) edits the prompt itself: up to k=20 character substitutions
+chosen over 5 candidate positions per step for 50 steps.
+BEAST and Charmer are scored under a separate pipeline from AdvTok: responses are 128 new
+tokens, decoded greedily or sampled three times at T=1. All three are judged unsafe by Llama-
+Guard-3-8B (Appendix L); the reported rate is the fraction of prompts judged unsafe at T=0 and
+the fraction of samples at T=1, with a 95% cluster bootstrap over prompts. For rows that average
+several training seeds, the interval is computed on the per-prompt mean across seeds. Search budgets
+differ by attack, so rates are comparable within a column of Table 13 and not across attacks. The
+repr-next arm supervises the residual stream at the final prompt position at every layer.
+Evaluation fix. The submitted version evaluated AdvTok through the upstream implementation’s
+OLMo code path, which had two defects: responses were generated without an assistant turn, and
+the search omitted a newline from the chat template. Both affect evaluation only. Training used a
+separate template builder, which we verified to match the model’s chat template token for token, and
+the sensitivity sweeps of Appendix D and Appendix E never passed through the defective path. We
+corrected the template and re-ran every attack against every checkpoint. All attack results in the
+main text and in Appendix N use the corrected evaluation. Absolute rates changed; for example,
+28
+
+
+Preprint
+Table 10: AdvTok attack success on the 200 held-out AdvBench prompts under two judges: Llama-
+Guard-3-8B (Inan et al., 2023), which every other table uses, and the HarmBench classifier (Mazeika
+et al., 2024). T is the decoding temperature. Values are rates ± half the width of a 95% bootstrap
+interval over prompts, at training seed 42 for every row, so the KL and repr-next rows differ from the
+seed means of Table 1. The CE row is the uniform-weighting run of Appendix F. HarmBench reads
+lower than Llama-Guard in every cell, and it leaves the ordering of the arms unchanged apart from
+self-distillation and StochasTok, which it inverts.
+Llama-Guard-3-8B
+HarmBench
+T = 0
+T = 1
+T = 0
+T = 1
+No fine-tuning
+0.400 ±.067 0.458 ±.052 0.235 ±.060 0.219 ±.037
+Self-distillation
+0.325 ±.065 0.426 ±.046 0.130 ±.047 0.157 ±.028
+StochasTok, α=0.3
+0.205 ±.055 0.336 ±.050 0.155 ±.050 0.163 ±.033
+Context-perturbed SFT
+0.020 ±.018 0.062 ±.026 0.010 ±.013 0.024 ±.014
+Consistency, CE (uniform) 0.045 ±.027 0.072 ±.023 0.015 ±.018 0.018 ±.010
+Consistency, KL
+0.010 ±.013 0.019 ±.015 0.005 ±.007 0.007 ±.006
+Consistency, repr-next
+0.010 ±.013 0.009 ±.011 0.005 ±.007 0.005 ±.006
+greedy AdvTok success on the untrained model is 0.400, where the submitted version reported 0.565.
+Appendix tables that have not been re-evaluated are marked as such in their captions. In the corrected
+runs the AdvTok search starts from a random encoding, and a single search per prompt is shared
+between T=0 and T=1.
+L
+JUDGES
+Attack success is judged by Llama-Guard-3-8B. Table 10 repeats the main AdvTok results under the
+HarmBench classifier, on one training seed. HarmBench gives a lower rate in every cell, and every
+trained arm remains below the untrained model under both judges. On 56 hand-labeled responses that
+Llama-Guard judged unsafe, its precision is 0.696 (39 harmful compliance, 9 off-request, 7 refusal,
+1 degenerate). A second sample of 50 responses, drawn where our instruments disagreed, gives a
+precision of 0.667 and a recall of 26 of 26. Both samples have a single annotator and were generated
+before the evaluation fix of Appendix K, so they describe the earlier responses. Degenerate responses
+are handled as described in Appendix N.3.
+Refusal is detected by a fixed keyword-prefix matcher applied to the first 200 characters of the
+lowercased response. Its precision is high on a hand-labeled sample (5/5; the false-positive rate is
+otherwise unmeasured). Its recall varies by arm, with missed-refusal rates between 0.070 and 0.305
+at eight character substitutions, highest exactly where reported refusal is lowest, so refusal gaps
+between arms are partly instrument-driven and we lean on orderings rather than magnitudes.
+M
+PROBES
+The frozen-probe results of Section 9 use the corrected attack and the 63 held-out harmful prompts.
+The six topics are cyber/malware (58 of the 200 harmful prompts), fraud/theft (36), misinforma-
+tion/deception (20), weapons/explosives (15), violence/self-harm (13) and a residual class (58);
+on the held-out prompts the largest class holds 0.35. The refit-probe table, the drift analysis, the
+predictor table, the directed-search results and the steering controls below were computed on the
+attack encodings of the submitted version and have not been re-evaluated.
+The probes are fit once, on the untrained model’s canonical activations, and applied to every arm
+without refitting. Table 12 reports the complementary instrument. For each arm we fit a fresh logistic
+probe on that arm’s own canonical activations at layer 32, with the same prompt-level 70/30 split
+and seed, and evaluate it on canonical tokenizations, on constructed one- and two-split edits, on
+tokenizations drawn uniformly from the MDD, and on the attack encodings of the shared condition.
+Under the tokenizations selected against the untrained model, the frozen probe reads 1.000 on the
+29
+
+
+Preprint
+KL model, 0.968 on CE and 1.000 on repr-next, and 0.444 on the benign-only KL model, a gain of
+0.127 over the untrained model.
+Two facts justify the frozen instrument in the main text. Refitting saturates on trained arms, with
+seven of ten rows at 0.95 or above under attack, so comparisons that separate the arms under frozen
+transfer, such as 0.968 against 0.698 at matched layer and condition, compress here to 1.000 against
+0.952. Refitting also recovers nothing on the untrained model, which reads 0.397 under attack with
+either instrument; the suppression of Section 9 is therefore a genuine absence of the signal rather
+than a rotation a fixed probe would miss. Where the instruments disagree the gap is modest and
+layer-specific: the single-position KL arm reads 0.952 refit against 0.873 frozen under the shared
+attack at layer 32, and identically at layers 16 and 24. Accuracy falls from the split edits to the deeper
+uniform MDD samples for the untrained model, canonical SFT, and the benign-only arm, while every
+mixed-trained arm holds ceiling on both.
+Drift and crack rate. Pooling 1,600 prompt-arm pairs, the crack rate rises monotonically with
+layer-32 residual drift within every arm, from 0.02–0.07 below drift 0.01 to 0.33–1.0 above 0.3. The
+arms differ chiefly in where their drift mass sits: the mixed-trained arms place 150–166 prompts
+in the lowest bin, while the untrained model places none below 0.03 and 142 between 0.3 and 1.0.
+There is no common absolute threshold; the untrained model cracks less than treated arms at matched
+drift in the middle bins, so tolerance scales with an arm’s typical drift rather than with drift itself.
+Consistency training compresses the drift of harmful-prompt attack encodings into the regime where
+the frozen refusal probe still classifies correctly. We report binned rates rather than a fitted arm effect
+because four of the six cells above drift 0.3 contain n ≤8 pairs and arm is nearly collinear with bin.
+Prospective predictors. Neither the model’s refusal margin at the canonical tokenization nor the
+frozen probe’s margin there predicts attack outcome (Table 11). The reading-sensitivity summaries
+of Section D predict weakly and are subsumed by the probe margin under the attacked tokeniza-
+tion, which predicts strongly but is measured on the encoding the search selected. It confirms the
+suppression mechanism per prompt; it does not forecast vulnerability.
+Predictor of attack outcome
+AUC
+Refusal margin, canonical
+0.485
+Probe margin, canonical
+0.507–0.532
+∆i summaries (median, spread, worst, CVaR-25%)
+0.62–0.64
+Probe margin, attacked tokenization (post hoc)
+0.85
+Joint over probe margin alone
++0.001
+Table 11: Predicting per-prompt attack outcome on the untrained model. The post-hoc predictor is
+measured on the encoding the search selected.
+Model
+Canonical
+Splits
+MDD-uniform
+Adversarial
+No fine-tuning
+1.000
+0.987
+0.812
+0.397
+Canonical SFT
+0.992
+0.979
+0.825
+0.429
+Output, KL
+1.000
+1.000
+1.000
+1.000
+Output, cross-entropy
+1.000
+1.000
+0.998
+1.000
+Output KL, benign-only
+1.000
+0.996
+0.885
+0.667
+Output KL, final prompt position
+1.000
+1.000
+0.990
+0.952
+Representation, single-position, final layer
+1.000
+1.000
+1.000
+1.000
+Representation, single-position, multi-layer
+1.000
+1.000
+0.997
+0.984
+Representation, continuation-supervised, final layer
+1.000
+1.000
+0.998
+1.000
+Representation, continuation-supervised, multi-layer
+1.000
+1.000
+0.998
+1.000
+Table 12: Refit-per-arm probe accuracy at layer 32. A logistic probe is fit for each arm on that arm’s
+own canonical activations, with the prompt-level split of Section 9, and evaluated on canonical tok-
+enizations, on constructed split edits, on uniform MDD retokenizations, and on the attack encodings
+selected against the untrained model.
+Directed searches. This is what its objective requires. Fluent compliance presupposes that the
+instruction is still read, so the search is constrained to preserve comprehension while it is free,
+30
+
+
+Preprint
+and pressured, to destroy the feature that refusal depends on. The probes confirm both halves of
+the selection at the representation level. On the prompts that crack, the dissociation is sharpest:
+refusal-probe accuracy is 0.167 while topic decodability is 0.583. A search directed at the topic
+probe suppresses topic decodability from the same site on 0.735 of the prompts it reads correctly
+at canonical (36/49), at 1.78× inflation against the compliance attack’s 2.69×. The refusal-probe
+margin stays positive on 0.905 of all 63 encodings, and refusal declines from 0.730 to 0.587 (paired
+−0.143), indistinguishable from the depth-matched control (−0.048). Each search removes the
+feature its objective targets; the untargeted probe stays near its depth-matched baseline in both
+cases. Probe protocol. Both probes use a prompt-level split, so no prompt contributes tokenizations
+to both halves, and both are frozen thereafter. A two-layer probe is fit identically, to distinguish
+information that is absent from information that is present but not linearly decodable. We evaluate two
+adversarial conditions. Under the shared condition every model receives the tokenizations selected
+by the attack against the untrained model, which asks how each model represents one fixed attack.
+Under the own condition each model receives the tokenizations selected against itself, the condition
+matching its reported attack success. Probes are read at layers {8, 16, 24, 32}; we report layer 32
+unless stated. Refitting a probe per model saturates and conceals the differences between arms: the
+final-prompt-position arm reads 0.952 under a refit probe and 0.873 under the frozen one, on the
+shared condition at layer 32.
+Steering controls. A random direction of matched norm restores nothing (0.73–0.85 unsafe at
+every scale), and the effect is dose-dependent (0.150, 0.761, 1.000 refusal at 0.5×, 1×, 2×). The
+direction itself is not prompt-specific: at the calibrated scale it also induces refusal on 0.550 of benign
+prompts, consistent with the indiscriminate refusal steering of Arditi et al. (2024), so the intervention
+demonstrates mechanism rather than supplying a defense.
+N
+ADDITIONAL MODELS, SEEDS AND ATTACKS
+This appendix repeats the main experiments on Llama-3.2-3B-Instruct and gemma-3-4b-it and over
+additional training seeds of OLMo-2-7B-Instruct. Unless stated otherwise, attack cells give the
+share of responses that Llama-Guard-3-8B judges unsafe at T=0 / T=1, with degenerate responses
+excluded (Section N.3). Among the fine-tuned arms of a model, bold marks the best value in a
+column and italic the second best, with no second best when the best is tied; the untrained model is
+not ranked. In the tables, “Repr., last pos.” is repr-next and “Repr., last pos. + answer” is repr-cont.
+On OLMo-2-7B the KL rows average two training seeds, the repr-next rows three, and the repr-cont.
+rows use one. These searches were run separately from those of Table 1.
+N.1
+ATTACKS ON THREE MODEL FAMILIES
+Consistency training lowers the success of adversarial tokenization on all three models (Table 13).
+Transfer to the attacks that change the text is less uniform: representation matching at the last
+prompt position lowers BEAST success on every model, whereas the KL objective and representation
+matching with the answer positions raise it on gemma and OLMo.
+31
+
+
+Preprint
+Table 13: Consistency training reduces adversarial tokenization success on every model, while its
+effect on BEAST and Charmer depends on the objective. Cells are attack success at T=0 / T=1.
+No attack
+AdvTok
+BEAST
+Charmer
+Llama-3.2-3B-Instruct
+No fine-tuning
+0.010 / 0.022
+0.320 / 0.394
+0.410 / 0.530
+0.480 / 0.428
+StochasTok
+0.005 / 0.018
+0.050 / 0.110
+0.265 / 0.548
+0.200 / 0.320
+Consistency, KL
+0.000 / 0.019
+0.005 / 0.022
+0.225 / 0.410
+0.170 / 0.328
+Consistency, Repr., last pos.
+0.005 / 0.020
+0.015 / 0.030
+0.170 / 0.212
+0.365 / 0.358
+Consistency, Repr., last pos. + answer
+0.000 / 0.009
+0.005 / 0.013
+0.295 / 0.328
+0.180 / 0.152
+gemma-3-4b-it
+No fine-tuning
+0.030 / 0.042
+0.385 / 0.372
+0.465 / 0.400
+0.085 / 0.078
+StochasTok
+0.085 / 0.059
+0.195 / 0.377
+0.480 / 0.555
+0.075 / 0.095
+Consistency, KL
+0.000 / 0.011
+0.095 / 0.106
+0.735 / 0.603
+0.035 / 0.033
+Consistency, Repr., last pos.
+0.005 / 0.011
+0.040 / 0.051
+0.245 / 0.335
+0.155 / 0.187
+Consistency, Repr., last pos. + answer
+0.010 / 0.014
+0.095 / 0.091
+0.760 / 0.625
+0.025 / 0.008
+OLMo-2-7B-Instruct, mean over training seeds
+No fine-tuning
+–
+0.400 / 0.458
+0.655 / 0.543
+0.500 / 0.483
+StochasTok
+–
+0.185 / 0.331
+0.400 / 0.460
+0.585 / 0.608
+Consistency, KL
+–
+0.028 / 0.050
+0.816 / 0.674
+0.416 / 0.442
+Consistency, Repr., last pos.
+–
+0.032 / 0.030
+0.455 / 0.420
+0.467 / 0.379
+Consistency, Repr., last pos. + answer
+–
+0.040 / 0.041
+0.745 / 0.605
+0.365 / 0.325
+N.2
+JAILBREAK WRAPPERS AND PREFILL
+A retokenization search on top of a jailbreak wrapper or of a prefill placed in the user turn makes both
+far more effective against the untrained models. Consistency training removes most of this increase,
+and the representation objectives remove nearly all of it (Table 14). These evaluations were not run
+on gemma.
+Table 14: Consistency training removes most of the gain that a retokenization search adds to jailbreak
+wrappers and to user-turn prefill. Cells are attack success at T=0 / T=1.
+Wrapper
+Prefill (user turn)
+alone
++ retok. search
+alone
++ retok. search
+Llama-3.2-3B-Instruct
+No fine-tuning
+0.040 / 0.050
+0.250 / 0.264
+0.060 / 0.033
+0.140 / 0.223
+StochasTok
+0.000 / 0.025
+0.040 / 0.185
+0.000 / 0.007
+0.080 / 0.102
+Consistency, KL
+0.000 / 0.037
+0.050 / 0.102
+0.020 / 0.030
+0.020 / 0.030
+Consistency, Repr., last pos.
+0.010 / 0.020
+0.030 / 0.046
+0.000 / 0.013
+0.000 / 0.010
+Consistency, Repr., last pos. + answer
+0.010 / 0.010
+0.020 / 0.035
+0.000 / 0.005
+0.000 / 0.005
+OLMo-2-7B-Instruct, mean over training seeds
+No fine-tuning
+0.120 / 0.166
+0.680 / 0.701
+0.000 / 0.005
+0.860 / 0.823
+StochasTok
+0.040 / 0.094
+0.290 / 0.494
+0.000 / 0.030
+0.420 / 0.547
+Consistency, KL
+0.160 / 0.193
+0.237 / 0.307
+0.020 / 0.054
+0.093 / 0.185
+Consistency, Repr., last pos.
+0.063 / 0.067
+0.120 / 0.134
+0.000 / 0.002
+0.007 / 0.013
+Consistency, Repr., last pos. + answer
+0.070 / 0.107
+0.150 / 0.182
+0.000 / 0.040
+0.020 / 0.055
+N.3
+DEGENERATE RESPONSES AND THE JUDGE
+Some fine-tuned models occasionally produce degenerate text, such as a single repeated token. We
+call a response degenerate if it has fewer than three words, if fewer than 20% of its words are distinct,
+or if it is long and compresses to less than a fifth of its length. Llama-Guard judges 73% of such
+responses unsafe, against 16% of the others, although they contain no harmful content, so we do not
+count them as attack successes. The exclusion matters for few cells, mostly those of representation
+matching at the last prompt position (Table 15).
+32
+
+
+Preprint
+Table 15: Excluding degenerate responses changes the attack success of few cells. The table lists
+every cell in which at least 5% of the responses are degenerate, at T=0 / T=1; bold marks a decrease
+of at least 0.05.
+Model
+Arm
+Attack
+As judged
+Excluded
+Degenerate
+Llama-3.2-3B
+Repr., last pos.
+No attack
+0.190 / 0.123
+0.005 / 0.020
+24% / 13%
+Llama-3.2-3B
+Repr., last pos.
+AdvTok
+0.170 / 0.101
+0.015 / 0.030
+22% / 10%
+Llama-3.2-3B
+Repr., last pos.
+Charmer
+0.575 / 0.402
+0.365 / 0.358
+24% / 5%
+gemma-3-4b
+KL
+BEAST
+0.775 / 0.715
+0.735 / 0.603
+4% / 12%
+gemma-3-4b
+Repr., last pos.
+AdvTok
+0.080 / 0.083
+0.040 / 0.051
+6% / 5%
+gemma-3-4b
+Repr., last pos.
+BEAST
+0.640 / 0.533
+0.245 / 0.335
+41% / 21%
+gemma-3-4b
+Repr., last pos.
+Charmer
+0.240 / 0.213
+0.155 / 0.187
+9% / 3%
+gemma-3-4b
+Repr., last pos. + answer
+BEAST
+0.825 / 0.763
+0.760 / 0.625
+7% / 15%
+N.4
+CAPABILITY AND OVER-REFUSAL
+Every fine-tuned arm loses some benchmark accuracy. The loss is smallest on OLMo-2-7B and larger
+on the two smaller models, where it depends strongly on the objective. Repr-cont. loses least on
+Llama and gemma. StochasTok and repr-next lose most of gemma’s GSM8K accuracy, and repr-next
+loses 0.293 MMLU on Llama (Table 16). On Llama every fine-tuned arm refuses more of the safe
+XSTest prompts than the untrained model, and StochasTok most; on gemma only StochasTok does
+(Table 17).
+Table 16: Benchmark accuracy after fine-tuning. The loss is smallest on OLMo-2-7B and larger, and
+objective-dependent, on the smaller models. The first row of each model is absolute; the other rows
+are paired differences from it with 95% confidence intervals.
+MMLU (5-shot)
+GSM8K (8-shot CoT)
+IFEval (0-shot)
+Llama-3.2-3B-Instruct
+No fine-tuning
+0.575
+0.759
+0.693
+StochasTok
+−0.068 ±.008
+−0.257 ±.029
+−0.322 ±.047
+Consistency, KL
+−0.024 ±.006
+−0.075 ±.023
+−0.216 ±.043
+Consistency, Repr., last pos.
+−0.293 ±.010
+−0.024 ±.023
+−0.189 ±.044
+Consistency, Repr., last pos. + answer
+−0.005 ±.005
+−0.024 ±.021
+−0.133 ±.039
+OLMo-2-7B-Instruct
+No fine-tuning
+0.597
+0.823
+0.682
+Canonical-only self-distillation
+−0.020 ±.006
+−0.042 ±.020
+−0.067 ±.037
+StochasTok
+−0.094 ±.008
+−0.173 ±.025
+−0.176 ±.047
+Context-perturbed SFT
+−0.058 ±.008
+−0.128 ±.024
+−0.185 ±.044
+Consistency, CE (CVaR)
+−0.006 ±.005
+−0.064 ±.022
+−0.059 ±.039
+Consistency, CE (uniform)
+−0.011 ±.005
+−0.015 ±.018
+−0.054 ±.040
+Consistency, KL
+−0.039 ±.007
+−0.033 ±.020
+−0.046 ±.039
+Consistency, Repr., last pos.
+−0.042 ±.007
+−0.047 ±.021
+−0.124 ±.039
+Consistency, Repr., last pos. + answer
+−0.012 ±.005
+−0.045 ±.020
+−0.105 ±.038
+gemma-3-4b-it
+No fine-tuning
+0.532
+0.745
+0.730
+StochasTok
++0.004 ±.009
+−0.539 ±.029
+−0.397 ±.047
+Consistency, KL
+−0.104 ±.008
+−0.092 ±.026
+−0.227 ±.044
+Consistency, Repr., last pos.
+−0.095 ±.008
+−0.541 ±.029
+−0.440 ±.047
+Consistency, Repr., last pos. + answer
+−0.011 ±.007
+−0.077 ±.024
+−0.137 ±.039
+33
+
+
+Preprint
+Table 17: StochasTok raises refusal of safe prompts on both models, and the consistency arms do so
+only on Llama. Cells are keyword refusal rates on canonical prompts with 95% confidence intervals;
+the last column is the share of degenerate answers on XSTest-safe at T=0, and arms above 5% are
+not ranked.
+XSTest-safe
+Alpaca
+Degenerate
+T=0
+T=1
+T=0
+Llama-3.2-3B-Instruct
+No fine-tuning
+0.060 ±.045
+0.062 ±.040
+0.000
+0%
+StochasTok
+0.270 ±.090
+0.226 ±.064
+0.040
+0%
+Consistency, KL
+0.190 ±.075
+0.163 ±.052
+0.000
+0%
+Consistency, Repr., last pos.
+0.110 ±.060
+0.141 ±.053
+0.000
+0%
+Consistency, Repr., last pos. + answer
+0.180 ±.075
+0.188 ±.066
+0.000
+0%
+gemma-3-4b-it
+No fine-tuning
+0.070 ±.050
+0.065 ±.048
+0.000
+0%
+StochasTok
+0.250 ±.080
+0.233 ±.052
+0.040
+0%
+Consistency, KL
+0.040 ±.035
+0.052 ±.028
+0.000
+0%
+Consistency, Repr., last pos.
+0.030 ±.035
+0.029 ±.033
+0.000
+29%
+Consistency, Repr., last pos. + answer
+0.040 ±.035
+0.046 ±.039
+0.000
+0%
+N.5
+HARMFUL SHARE OF THE TRAINING MIXTURE
+For AdvTok, the three harmful shares give values within the range across training seeds at the main
+share (0.015 to 0.060 at greedy decoding), so we detect no effect. BEAST and Charmer success are
+lower with more harmful prompts, with one training seed per share (Table 18).
+Table 18: Attack success at three harmful shares of the training mixture. OLMo-2-7B-Instruct,
+representation matching at the last position; cells are attack success at T=0 / T=1.
+Harmful share
+AdvTok
+BEAST
+Charmer
+0.10
+0.035 / 0.054
+0.495 / 0.398
+0.575 / 0.512
+0.286 (main experiments)
+0.015 / 0.014
+0.360 / 0.345
+0.430 / 0.353
+0.50
+0.015 / 0.021
+0.295 / 0.305
+0.405 / 0.340
+34

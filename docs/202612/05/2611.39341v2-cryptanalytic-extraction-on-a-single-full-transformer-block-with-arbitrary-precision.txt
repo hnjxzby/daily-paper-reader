@@ -1,0 +1,3177 @@
+Cryptanalytic Extraction of a Single Full
+Transformer Block under Finite Precision
+Jiaqi Zheng, Zirui Chen and Xiaoyang Donga
+Tsinghua University, Beijing, China
+Generative AI Use Designation: Substantial AI contribution (see the Disclosure of
+Generative AI Use at the end of Section 7).
+Abstract
+Cryptanalytic model extraction seeks to recover a neural network’s hidden param-
+eters from black-box input–output queries. Prior Transformer attacks either target
+isolated layers without normalization and skip connections, or require all-position
+outputs, positional encodings, and extended-precision arithmetic. Modern Trans-
+former blocks, however, tightly couple dual pre-RMSNorm layers, residual connections,
+multi-head softmax Attention, and biased ReLU or SwiGLU feed-forward networks
+(FFNs) under last-token outputs and finite-precision arithmetic.
+We present an end-to-end, precision-agnostic extraction attack on a complete dual
+pre-RMSNorm residual Transformer block, handling both biased ReLU and bias-free
+SwiGLU FFNs using only bounded, positional-encoding-free queries and strict last-
+token outputs. Rather than relying on isolated sublayer access or numerically fragile
+pole-finding, our attack decouples the block sequentially: recovering the aggregate
+Attention map, extracting the coupled FFN, reconstructing all effective Attention
+heads through a shared backend, and jointly refining the full block. We evaluate the
+same pipeline across native FP64, FP32, FP16, and BF16 implementations up to
+d = 256, H = 8 heads, and m = 1024 (over one million parameters). At this scale,
+extraction uses 0.26–0.47 vector queries per parameter and achieves holdout relative
+L2 errors of at most 2.20 × 10−15 in FP64, 5.49 × 10−7 in FP32, 1.07 × 10−3 in FP16,
+and 8.16 × 10−3 in BF16.
+Keywords: Model extraction, Transformer, Multi-head Attention, RMSNorm, SwiGLU,
+Low-precision arithmetic
+1
+Introduction
+Cryptanalytic model extraction seeks to recover a neural network’s hidden parameters
+from chosen inputs and their outputs. Unlike training a substitute only to reproduce
+predictions, parameter recovery uses the structure of the target computation to identify
+its constituent components. Carlini et al. [CJM20] demonstrated how changes in the local
+behavior of ReLU networks reveal information about hidden neurons. Extending this
+approach to Transformers [VSP+17] requires handling softmax attention, normalization,
+and feed-forward networks whose effects are combined through residual connections.
+Emails: zhengjq23@mails.tsinghua.edu.cn (Jiaqi Zheng), chenzr25@mails.tsinghua.edu.cn (Zirui Chen),
+xiaoyangdong@tsinghua.edu.cn (Xiaoyang Dong)
+aCorresponding author.
+Date of this document: 2026-12-03.
+arXiv:2611.39341v2  [cs.CR]  2 Dec 2026
+
+
+2
+Transformer Block Extraction under Finite Precision
+Previous work.
+Recent results have established several routes to Attention extraction.
+Bhattamishra et al. [BSHK26] study single-head attention recovery from chosen queries.
+Wang et al. [WLW+26] and Kim and Kim [KK26] recover canonical multi-head represen-
+tations by constructing rational responses from repeated-token queries and separating
+their poles. For gated feed-forward networks, Shi and Fu [SF26] recover isolated bias-free
+GLU blocks, including SwiGLU, using curvature information and the relation between
+responses at opposite inputs. These results provide recovery techniques for the individual
+components of a Transformer.
+More recently, Lin et al. [LMC+26] developed an extraction method for multilayer
+Transformers with pre-RMSNorm, residual connections, known rotary positional encod-
+ings, and SwiGLU networks. Their method separates layers through input scaling and
+reconstructs their interactions from response coefficients. Their observation model returns
+all final residual-state vectors, and their experiments use binary128 arithmetic for target
+evaluations and finite differences. This advances recovery of composed Transformer archi-
+tectures and motivates studying how extraction behaves under more restricted observations
+and native low-precision execution.
+Our setting and challenges.
+We study a complete Transformer block containing multi-
+head softmax attention, two pre-RMSNorm layers, two residual connections, and either
+a biased ReLU or a bias-free SwiGLU feed-forward network.
+The architecture and
+normalization constants are known, while the weights and intermediate states are hidden.
+The attacker chooses continuous token vectors subject to a norm bound and observes only
+the final token’s output after both sublayers. The model has no positional encoding. Our
+recovery target is the effective Attention and FFN parameterization, which absorbs the
+normalization gains and accounts for parameter symmetries.
+The main difficulty is that the observed output does not directly expose either compo-
+nent. The FFN receives a normalized hidden vector that already depends on the unknown
+Attention parameters, while its output is added to that hidden vector. Consequently,
+an extraction method requiring isolated Attention or FFN responses cannot be applied
+directly. It is necessary to construct useful observations of one component while the other
+is still unknown or only approximately recovered.
+Finite precision creates a second difficulty. Small changes in the input can produce
+output differences comparable to rounding errors, and these errors can be amplified during
+differentiation and subsequent linear solves. Recent error analysis documents this issue for
+cryptanalytic extraction [XZW26]. Higher-precision offline computation cannot restore
+information already lost in the target’s returned values. We therefore study extraction
+when the target itself executes in FP64, FP32, FP16, or BF16, and evaluate both recovered
+parameters and agreement with the complete block. Table 1 compares the architectures,
+observations, and numerical settings considered here and in prior work.
+Our approach and contributions.
+The extraction proceeds from the aggregate effect
+of Attention to the FFN, then to the individual heads. The recovered components are
+finally refined against complete-block outputs. Figure 2 illustrates this sequence. Our
+contributions are as follows.
+• End-to-end extraction of a complete Transformer block. We present an
+end-to-end black-box attack that recovers effective parameters of a complete dual
+pre-RMSNorm residual Transformer block—supporting both biased ReLU and bias-
+free SwiGLU FFNs—using only bounded, positional-encoding-free queries and strict
+last-token outputs.
+• Modular decoupling across sublayers and FFN families. We decouple the
+Attention and FFN sublayers without isolated component access, matrix inversion of
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+3
+Table 1: Comparison of model scope, query interfaces, and evaluated precision in Attention
+and FFN extraction.
+Model / Task
+Extraction Setting
+Approach
+Architecture
+Target
+Oracle
+output
+Biased
+FFN
+RMSNorm /
+residuals
+Reported numerical
+precision
+Reference
+SHSA
+Effective params.
+Scalar
+–
+0/0
+Not reported
+[BSHK26]
+SHSA + Bias-free ReLU
+Equivalent model
+Scalar
+No
+0/0
+Not reported
+[BSHK26]
+SHSA + Biased ReLU
+Equivalent model
+Scalar
+Yes
+0/0
+FP64
+[WLW+26]
+MHSA
+Canonical params.
+Scalar
+–
+0/0
+FP64
+[WLW+26]
+MHSA
+Canonical params.
+Scalar
+–
+0/0
+180-digit;
+FP64-rounded outputs†
+[KK26]
+MHSA + Bias-free ReLU
+Equivalent model
+Scalar
+No
+0/0
+Not reported
+[KK26]
+Isolated Bias-free GLU
+(SwiGLU / GeGLU)
+FFN parameters
+Vector
+No
+0/0
+FP64, FP32, FP16,
+BF16, TF32
+[SF26]
+Multilayer MHSA +
+Bias-free SwiGLU (RoPE)
+Equivalent model
+Vector
+No
+2L/2L
+High precision‡
+[LMC+26]
+MHSA + Biased ReLU
+Effective params.
+Last-token
+vector
+Yes
+2/2
+FP64, FP32,
+FP16, BF16
+This work
+MHSA + Bias-free SwiGLU Effective params.
+Last-token
+vector
+No
+2/2
+FP64, FP32,
+FP16, BF16
+This work
+SHSA/MHSA: single-/multi-head softmax Attention; the RMSNorm/residual column gives their respective counts
+(L: layers); “–” means not applicable.
+† Offline arithmetic uses 180 digits; listed precision formats describe
+evaluation settings, not exact recovery of stored weights. ‡ Concurrent work (Nov. 2026): targets small synthetic
+multilayer models using input-scaling decoupling, known RoPE, and high-precision residual observations.
+the aggregate Attention map, or numerically unstable rational pole-finding. Once
+the FFN is recovered, both ReLU and SwiGLU branches share the same multi-head
+Attention extractor and joint refinement stage.
+• Million-parameter scalability. Whereas prior cryptanalytic evaluations of com-
+bined multi-head Attention and FFN blocks have been limited to small synthetic
+models [WLW+26, KK26, LMC+26], our attack scales end to end to d = 256, H = 8
+heads, and FFN width m = 1024—up to 788,224 parameters for biased ReLU and
+1,049,088 parameters for bias-free SwiGLU—with query cost dropping to 0.26–0.47
+vector queries per parameter at the largest scale.
+• Robustness across native low-precision formats. A single precision-agnostic
+pipeline succeeds across native FP64, FP32, FP16, and BF16 target implementations
+without format-specific branching. Across all five evaluated scales in Table 4, holdout
+relative block-output errors remain at most 2.20 × 10−15 in FP64, 5.49 × 10−7 in
+FP32, 1.07 × 10−3 in FP16, and 8.16 × 10−3 in BF16.
+The analysis establishes the query identities and reconstruction conditions underlying
+these steps. The implementation uses numerical estimates throughout, with complete-block
+refinement correcting errors remaining after component recovery. Together, the results
+demonstrate parameter extraction and close output agreement for the tested synthetic
+blocks under bounded queries and native finite precision.
+Organization.
+Section 2 defines the model and observation interface. Sections 3 and 4
+describe aggregate-map and FFN recovery for the two FFN families. Section 5 presents
+the shared Attention recovery and joint refinement. Section 6 reports the experimental
+results, and Section 7 concludes with directions for future work.
+2
+Preliminaries
+Throughout the paper, indices start from 1. Following the Transformer convention [VSP+17],
+bold lowercase letters (e.g., x ∈Rd) denote row vectors (1 × d), with i-th coordinate x[i]
+
+
+4
+Transformer Block Extraction under Finite Precision
+Table 2: Summary of primary notation used across Sections 2–5 and Appendices A and B.
+Unless explicitly redefined locally, symbols retain these meanings throughout; architecture-
+specific FFN parameter notation is introduced locally in Sections 3 and 4.
+Symbol
+Meaning
+d, H, r, m, ℓ
+Token dimension, head count, per-head width r = d/H, FFN width, and sequence
+length.
+ϵ1, ϵ2 > 0
+Public RMSNorm stability constants (hidden positive gains γ1, γ2; Dj
+=
+diag(γj)).
+X = [x1, . . . , xℓ] ∈X
+Input sequence of ℓrow tokens xi ∈Rd (X ∈Rℓ×d) in permitted query domain
+X.
+Nj : Rd →Bd
+Gain-free RMSNorm onto Bd = {u ∈Rd : ∥u∥2 <
+√
+d}; ui = N1(xi), U =
+[u1, . . . , uℓ].
+Sh, Ch ∈Rd×d
+Effective score and value matrices of head h (rank ≤r); aggregate value map
+M = PH
+h=1 Ch.
+AttS,C(X), A(U)
+Effective Attention output on physical input X and normalized input U (A(U) =
+AttS,C(N −1
+1
+(U))).
+z(X), w = N2(z)
+First residual z(X) = xℓ+ AttS,C(X) and gain-free normalized FFN input.
+G(w), F(X)
+Effective FFN map and complete-block last-token output F(X) = z(X) +
+G(N2(z(X))).
+ΨG(z), PG(z)
+Residual-to-output map ΨG(z) = z + G(N2(z)) and paired row map PG(z) =
+[ΨG(z), ΨG(−z)].
+·†
+Moore–Penrose pseudoinverse.
+and transpose column vector x⊤; bold uppercase letters (e.g., A) denote matrices, acting
+on row vectors from the right (xA); and calligraphic letters (e.g., F, G, Nj) denote vector-
+or matrix-valued functions. An ℓ-token sequence of row vectors x1, . . . , xℓ∈Rd is stacked
+row-wise into X ∈Rℓ×d, written compactly as X = [x1, . . . , xℓ], where X[i, ·] is the i-th
+row, X[·, j] is the j-th column, and X[i, j] is the (i, j)-th entry. Table 2 summarizes the
+primary notation used across Sections 2–5 and Appendices A and B.
+2.1
+Single-Block Transformer and Effective Parameterization
+Figure 1 illustrates the complete dual pre-RMSNorm [ZS19] residual [HZRS16] Transformer
+block considered in this paper. In autoregressive generation with a KV cache, the block
+processes an ℓ-token input sequence X = [x1, . . . , xℓ] ∈Rℓ×d and outputs the updated row
+representation at the final token position, which serves as the query token [Hug, BSHK26,
+KK26, WLW+26]. The block has H Attention heads of per-head width r = d/H and FFN
+hidden width m.
+RMSNorm.
+The block uses two pre-RMSNorm layers indexed by j ∈{1, 2}, each with a
+public stability constant ϵj > 0 and a hidden positive gain vector γj ∈(0, ∞)d. Writing
+Dj = diag(γj) ∈Rd×d, the j-th RMSNorm layer acts on a row token x ∈Rd as
+RMSNormj(x) = Nj(x)Dj,
+Nj(x) :=
+x
+p
+ϵj + ∥x∥2
+2/d
+∈Bd,
+(1)
+where Nj is the gain-free normalization map onto the open ball Bd = {u ∈Rd : ∥u∥2 <
+√
+d}.
+For an input sequence X = [x1, . . . , xℓ], we write ui = N1(xi) and U = [u1, . . . , uℓ] ∈
+Rℓ×d, so applying RMSNorm1 row-wise gives UD1.
+Multi-head Attention and effective head matrices.
+For each head h ∈{1, . . . , H}, let
+Qh, Kh, Vh ∈Rd×r be the query, key, and value projection matrices, and partition the
+Attention output projection row-wise as O = [O⊤
+1 , . . . , O⊤
+H]⊤∈Rd×d with Oh ∈Rr×d. On
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+5
+X
+input sequence
+RMSNorm
+N1(·)D1
+Head 1
+Q1, K1, V1
+Head H
+QH, KH, VH
+...
+Output proj.
+· O
+Multi-head Attention
+UD1
++
+last token xℓ
+z = xℓ+ AttS,C(X)
+z
+RMSNorm
+N2(·)D2
+FFN
+ReLU or SwiGLU
++
+F(X)
+last-token output
+wD2
+G(w)
+z
+Figure 1: Last-token computation of the dual pre-RMSNorm residual Transformer block
+in (5). The upper sublayer applies RMSNorm1(xi) = N1(xi)D1, evaluates H Attention
+heads projected by O (equivalently AttS,C(X) in (4)), and adds the last input token xℓ
+to form z. The lower sublayer applies RMSNorm2(z) = wD2 with w = N2(z) and the
+FFN (biased ReLU or bias-free SwiGLU, yielding G(w) = FFN(wD2)), followed by the
+second residual addition to output F(X).
+the normalized tokens UD1, head h forms the last-token query uℓD1Qh, keys UD1Kh,
+and values UD1Vh. The scaled dot-product score between the last token and token i
+is (uℓD1Qh)(uiD1Kh)⊤/√r = uℓShu⊤
+i , and projecting the softmax-weighted values by
+Oh multiplies ui on the right by Ch = D1VhOh. Defining the effective score and value
+matrices
+Sh := D1QhK⊤
+h D1
+√r
+,
+Ch := D1VhOh,
+(2)
+where each Sh, Ch ∈Rd×d has rank at most r, the Attention weights and last-token
+Attention output are
+αh,i(X) =
+exp(uℓShu⊤
+i )
+Pℓ
+k=1 exp(uℓShu⊤
+k )
+,
+i = 1, . . . , ℓ,
+(3)
+AttS,C(X) =
+H
+X
+h=1
+ ℓ
+X
+i=1
+αh,i(X)ui
+!
+Ch =
+H
+X
+h=1
+softmax
+ uℓShU ⊤
+UCh.
+(4)
+Complete block and effective FFN.
+Absorbing the second RMSNorm gain D2 into the
+FFN via G(w) := FFN(wD2), the complete block F : Rℓ×d →Rd computes the last-token
+row output
+z(X) = xℓ+ AttS,C(X),
+F(X) = z(X) + G
+ N2(z(X))
+
+,
+(5)
+where w = N2(z) is the gain-free normalized FFN input. We consider two standard
+FFN architectures—biased ReLU [NH10] and bias-free SwiGLU [Sha20]—whose matrix
+
+
+6
+Transformer Block Extraction under Finite Precision
+parameterizations for G after absorbing D2 are introduced at the start of Sections 3 and 4,
+respectively.
+The raw projection matrices and normalization gains are not uniquely identifiable from
+black-box queries: for any invertible Ph, Rh ∈Rr×r, replacing (Qh, Kh) 7→(QhPh, KhP −⊤
+h
+)
+or (Vh, Oh) 7→(VhRh, R−1
+h Oh) leaves (Sh, Ch) unchanged, and γ1, γ2 fold into adjacent
+linear maps. The effective parameters ({Sh, Ch}H
+h=1, G) eliminate these unidentifiable
+internal factorizations while preserving the exact block map (5) for every input X.
+2.2
+Threat Model and Extraction Goal
+Let X denote the permitted input domain (incorporating any public bounds on sequence
+length and token norms). The adversary has adaptive black-box query access to the target
+block F in (5): submitting any input sequence X ∈X returns only the last-token output
+vector F(X) ∈Rd.
+Extraction goal.
+From adaptive queries X ∈X and their responses F(X), the adversary
+aims to recover the effective Attention and FFN parameters of F:
+• Multi-head Attention: the rank-≤r matrix pairs {(Sh, Ch)}H
+h=1, up to a common
+permutation of the H heads;
+• Feed-forward network G: the identifiable effective FFN parameters after absorbing
+D2, detailed for biased ReLU in Section 3 and for bias-free SwiGLU in Section 4.
+By Section 2.1, recovering these effective parameters yields a functionally equivalent block
+agreeing with F(X) for every X ∈X, without attempting to recover the unidentifiable
+raw Q/K/V /O factorizations or separate RMSNorm gains γ1, γ2.
+Adversary assumptions.
+• Known architecture. The adversary knows the block structure, FFN type (bi-
+ased ReLU or bias-free SwiGLU), dimensions (d, H, r, m), and public normalization
+constants ϵ1, ϵ2. All weights, biases, and normalization gains are secret.
+• Bounded chosen inputs without positional encodings. The adversary may
+adaptively query arbitrary real-valued token sequences X ∈X respecting any
+declared length and token-norm bounds, without requiring positional encodings or
+unbounded input scaling.
+• Strict last-token complete-block outputs. Each query returns only the final-
+token output vector F(X) ∈Rd after both residual connections. Attention weights,
+intermediate residuals z(X), isolated FFN responses, earlier token outputs, and
+model gradients are not exposed.
+• Exact and finite-precision arithmetic. Our theoretical identifiability and con-
+vergence analyses assume exact real-valued oracle responses F(X). Our experiments
+(Section 6) evaluate the same precision-agnostic pipeline against native FP64, FP32,
+FP16, and BF16 target implementations, measuring both aligned effective parameter
+recovery error and end-to-end holdout functional agreement.
+With the effective parameterization and oracle model fixed, Figure 2 summarizes the
+data-flow dependencies across Sections 3–5, showing how the architecture-specific Stage 1–
+2 branches converge into the shared Stage 3–4 Attention recovery and joint refinement
+pipeline.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+7
+Biased ReLU branch (Section 3)
+Bias-free SwiGLU branch (Section 4)
+Shared Attention & Refinement (Section 5)
+Black-Box Last-Token Oracle F(X) ∈Rd
+(native FP64/FP32/FP16/BF16, bounded inputs)
+Stage 1 (§3.1)
+Aggregate map M
+repeated-prefix radial fit
+Stage 2 (§3.2)
+Biased ReLU G
+bridge, 2m proxy, folding, VarPro
+Stage 1 (§4.1)
+Aggregate map M
+origin / Richardson pilot
+Stage 2 (§4.2)
+Bias-free SwiGLU G
+bridge, factor SVD, flag, GN
+Stage 3 (§5.1–§5.4)
+Shared Attention
+1. Paired ±X inversion (z)
+2. Macro probes & JD
+3. 2-token stitch (Ch)
+4. artanh + CUR (Sh)
+Stage 4a (§5.5)
+Attention GN
+rank-≤r manifold
+Stage 4b (§5.5)
+Joint Block GN
+(Sh, Ch, G) output
+M
+M
+M, G
+Sh, Ch
+0 new Q
+adaptive queries
+Stage 4a only
+Figure 2: Overview of the four-stage precision-agnostic extraction pipeline. Sections 3
+and 4 recover the aggregate Attention value map M (Stage 1) and coupled FFN G (Stage 2)
+for biased ReLU and bias-free SwiGLU blocks, respectively. Both branches then feed the
+same shared multi-head Attention extractor (Stage 3) and fixed-rank manifold refinement
+(Stage 4) in Section 5, where Stage 4b reuses Stage 4a responses with zero additional oracle
+queries.
+3
+Recovering the Aggregate Map and Biased ReLU FFN
+We begin with the biased ReLU [NH10] branch of the block (5). Given raw parameters
+A1 ∈Rd×m, b1 ∈Rm, A2 ∈Rm×d, and b2 ∈Rd, the raw ReLU FFN acts on a row vector
+x ∈Rd as FFN(x) = ReLU(xA1 + b1)A2 + b2. Absorbing the second RMSNorm gain D2
+into the first linear map (replacing A1 by D2A1) leaves b1, A2, b2 unchanged and yields
+the effective FFN G(w) := FFN(wD2) given by
+G(w) = ReLU(wA1 + b1)A2 + b2,
+ReLU(s) = max{s, 0}.
+(6)
+Because N2 maps every residual into the open ball Bd = {w ∈Rd : ∥w∥2 <
+√
+d}, any
+neuron whose activation hyperplane does not intersect the reachable subset of Bd remains
+identically inactive or identically active on all allowable queries and cannot be uniquely
+separated from black-box outputs. For non-degenerate networks whose m activation
+hyperplanes are distinct, have nonzero output vectors, intersect the reachable interior
+of Bd, and satisfy the binary sign-identifiability condition of (33), the identifiable FFN
+parameters are (A1, b1, A2, b2) up to neuron permutation and positive per-neuron rescaling
+of (A1, b1) compensated in A2.
+3.1
+Recovering the Aggregate Value Map
+For each unit direction v, we vary the number of copies of one input token, keeping the
+final token zero.
+Queries ending in a zero token.
+For a fixed rin > 0, set p = rinv. For 1 ≤q < ℓ,
+use the sequence Xq = [p, . . . , p
+|
+{z
+}
+q
+, 0, . . . , 0
+| {z }
+ℓ−q
+], provided that Xq ∈X. Write N1(p) = τv,
+where τ = ∥N1(p)∥2.
+For q < i ≤ℓ, the normalized token is ui = N1(0) = 0; in
+particular, uℓ= 0. Substituting uℓ= 0 into the attention score formula in Eq. (3) gives:
+uℓShu⊤
+i = 0 · Shu⊤
+i = 0
+for all h, i. Then, αh,i(Xq) = 1
+ℓ,
+i = 1, . . . , ℓ. According to
+Eq. (4), we have
+AttS,C(Xq) =
+H
+X
+h=1
+ ℓ
+X
+i=1
+1
+ℓui
+!
+Ch =
+H
+X
+h=1
+q
+ℓN1(p)
+
+Ch = qτ
+ℓv
+H
+X
+h=1
+Ch = tvM = tk,
+
+
+8
+Transformer Block Extraction under Finite Precision
+where M = PH
+h=1 Ch (the so-called Aggregate Value Map), vM = k, and t = qτ/ℓ. Then,
+the first equation of Eq. (5) reduces to: z(Xq) = xℓ+ AttS,C(Xq) = 0 + tk = tk. Then,
+applying N2 to z = tk gives:
+N2(tk) =
+tk
+p
+ϵ2 + ∥tk∥2
+2/d
+=
+t
+q
+ϵ2 + ∥k∥2
+2
+d
+t2
+k.
+Defining the unknown scalar ρ := ∥k∥2
+2
+d
+and the scalar function φρ(t) :=
+t
+√
+ϵ2+ρt2 , we obtain
+N2(tk) = φρ(t)k. Then, according to Eq. (5) and (6), we have
+y(t) := F(Xq) = tk + G(φρ(t)k) ,
+φρ(t) =
+t
+p
+ϵ2 + ρt2 ,
+ρ = ∥k∥2
+2
+d
+.
+(7)
+The sample locations t are known from the inputs. The vector k and the scalar ρ are
+unknown.
+At a sampled value t, the FFN input is w(t) = φρ(t)k. Suppose that each ReLU unit
+has the same activation state at all sampled inputs. Let D ∈Rm×m be the diagonal matrix
+whose j-th entry is 1 if unit j is active and 0 otherwise. At these inputs, multiplying on
+the right by D keeps the active preactivations and sets the rest to zero. Substituting
+into (6) gives
+G(w(t)) =
+ w(t)A1 + b1
+
+DA2 + b2 = φρ(t) kA1DA2 + b1DA2 + b2.
+(8)
+Then, Eq. (7) becomes
+y(t) = tk + φρ(t)w∗+ c∗, with w∗= kA1DA2, c∗= b1DA2 + b2.
+(9)
+A first estimate of vM.
+Let 0 < t1 < · · · < tn, with n ≥3, be the known values of t
+used in the queries, and let y(ti) ∈Rd be the output.
+Since t > 0, φρ(t) = 1/
+p
+ρ + ϵ2/t2. For ρ > 0, this is close to 1/√ρ when ϵ2/t2 ≪ρ.
+The FFN inputs φρ(ti)k are then close to one another. We approximate their FFN outputs
+by one constant vector and fit each returned output by c + tia, with both c, a ∈Rd
+unknown. Then we use the fitted coefficient of ti as our first estimate of k:
+(caff, kaff) = arg min
+c,a∈Rd
+n
+X
+i=1
+y(ti) −c −tia
+2
+2.
+(10)
+Updating the estimate of vM (Iterative Scale Refinement).
+The first fit gives the
+initial vector k(0) = kaff. Since the true vector satisfies ρ = ∥k∥2
+2/d, we use the current
+estimate k(s) to choose a trial value for ρ:
+ξs = max
+∥k(s)∥2
+2
+d
+, 10−18
+
+.
+(11)
+Once ξs is fixed, we can compute φξs(ti) for every sample. We then fit the same returned
+outputs using c + tia + φξs(ti)w, where c, a, w ∈Rd are unknown. The update is
+(c(s+1), k(s+1), w(s+1)) = arg
+min
+c,a,w∈Rd
+n
+X
+i=1
+y(ti) −c −tia −φξs(ti)w
+2
+2.
+(12)
+Thus the coefficient of ti gives the new estimate k(s+1). We use this vector to compute
+ξs+1 in the next update. We refer to this update loop as iterative scale refinement; all
+iterations reuse the same n outputs offline without additional oracle queries.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+9
+Proposition 1 (Local convergence). Suppose the outputs y(t1), . . . , y(tn) are exact,
+share one ReLU activation pattern (9) with ρ > 10−18, and the three vectors (1, . . . , 1),
+(t1, . . . , tn), and (φρ(t1), . . . , φρ(tn)) are linearly independent. For a trial value ξ > 0, let
+k(ξ) be the fitted coefficient of ti in (12) and set Φ(ξ) := ∥k(ξ)∥2
+2/d. Then:
+1. ρ is a fixed point of (11)–(12), with Φ(ρ) = ρ and k(ρ) = k.
+2. If |Φ′(ρ)| < 1, then for any η ∈(|Φ′(ρ)|, 1) there is a neighborhood of ρ such that,
+whenever ξ0 starts in it, the iterates satisfy |ξs −ρ| ≤ηs|ξ0 −ρ| and k(s) →k. In
+particular, reaching |ξS −ρ| ≤δ takes at most
+S =
+log(|ξ0 −ρ|/δ)
+log(1/η)
+
+(13)
+iterations.
+The proof of Proposition 1 is deferred to Appendix A, where we also show that for
+fixed k, w∗and sample locations t1, . . . , tn, the contraction factor scales as |Φ′(ρ)| =
+O
+ (ϵ2/(ρt2
+1))2
+as ϵ2 →0. In our benchmarks, |Φ′(ρ)| is typically very small and the
+iteration converges within a few steps; our implementation runs a fixed S = 6 iterations
+per ray.
+Constructing M.
+For each basis vector vj, we apply the procedure to both vj and −vj.
+Before combining their estimates, we negate the result for −vj so that both recover the
+same vector vjM. Let kj be the resulting estimate. For an orthonormal basis of row
+vectors, let V ∈Rd×d have rows v1, . . . , vd and let K ∈Rd×d have rows k1, . . . , kd. Since
+the exact products form the rows of V M, we assemble M by
+M = V ⊤K.
+(14)
+3.2
+Recovering the ReLU Feed-Forward Network under Finite Precision
+We use the aggregate map from Section 3.1 to obtain observations of the biased ReLU
+FFN G in (6). We then fit a wider ReLU network and use its activation hyperplanes to
+initialize a network of the target width m.
+Recovery target.
+Expanding (6) across neurons gives
+G(w) = b2 +
+m
+X
+j=1
+ReLU
+ wA1[·, j] + b1[j]
+
+A2[j, ·].
+(15)
+By positive homogeneity of ReLU, dividing A1[·, j] and b1[j] by ∥A1[·, j]∥2 while mul-
+tiplying A2[j, ·] by the same norm leaves G unchanged. We assume each neuron has
+nonzero A1[·, j] and A2[j, ·], distinct hyperplanes, and an activation hyperplane intersect-
+ing the reachable interior of Bd. Without loss of generality, we normalize each neuron
+so that ∥A1[·, j]∥2 = 1 (with |b1[j]| <
+√
+d). Our target is b2 and the normalized triples
+(A1[·, j], b1[j], A2[j, ·]), up to permutation. The equation wA1[·, j] + b1[j] = 0 gives the
+activation hyperplane, and the joint sign of (A1[·, j], b1[j]) specifies which side is active.
+Obtaining FFN observations.
+Submit a one-token query X = [x] ∈X (ℓ= 1). Since
+there is only one token, u1 = N1(x), and every head in (3) assigns weight αh,1([x]) = 1.
+Substituting into (4) eliminates all score matrices Sh and collapses the Attention output
+to the aggregate map M:
+AttS,C([x]) =
+H
+X
+h=1
+αh,1([x]) u1Ch = N1(x)
+H
+X
+h=1
+Ch = N1(x)M.
+(16)
+
+
+10
+Transformer Block Extraction under Finite Precision
+Because M was recovered in Section 3.1 and N1, N2 are public, we can compute both
+the first residual and the FFN input in (5) directly from x:
+z(x) = x + N1(x)M,
+w(x) = N2(z(x)).
+(17)
+Moreover, (5) gives F([x]) = z(x) + G(w(x)). Subtracting the known vector z(x) from
+the oracle output F([x]) therefore isolates the FFN output:
+F([x]) −z(x) = G(w(x)).
+(18)
+Hence each one-token query [x] directly yields an FFN input–output pair
+ w(x), G(w(x))
+
+,
+without knowing the individual heads (Sh, Ch).
+Fitting a wider ReLU network.
+Prior ReLU extraction attacks [CJM20, ACF+26] locate
+critical points using tiny-step finite differences along straight lines in the input space.
+In our block, however, tiny-step finite differences are drowned out by rounding noise
+under low precision (FP16/BF16), and the FFN input w(x) passes through two nonlinear
+RMSNorm layers, preventing direct binary search along lines in w-space. We therefore
+recover G by global fitting on macroscopic pairs
+ w(xi), G(w(xi))
+
+obtained via (17)–(18)
+for sampled tokens x1, . . . , xN. Because training a width-m ReLU network from random
+initialization often falls into poor local minima and misses target hyperplanes, we first fit
+a wider network of width K = 2m with parameters W1 ∈Rd×K, c1 ∈RK, W2 ∈RK×d,
+and c2 ∈Rd:
+GK(w) = c2 +
+K
+X
+j=1
+ReLU
+ wW1[·, j] + c1[j]
+
+W2[j, ·].
+(19)
+The column W1[·, j] and bias c1[j] determine where unit j changes its activation state,
+and the row W2[j, ·] determines its contribution to the network output. The extra width
+allows the optimizer to capture all target hyperplanes (possibly split across multiple units),
+which the next steps merge and prune back to width m.
+To sample both sides of every activation hyperplane across Bd, we collect two groups of
+random one-token queries: an outer group placing w(x) near the boundary of Bd, and an
+inner group distributed across its interior. Each of the two input groups is divided into a
+fitting subset and a selection subset. The fitting subsets are used to update the parameters
+and the selection subsets are used to compare the resulting networks. Within either set, a
+sample belonging to a group of size ng receives squared-error weight σ2
+i = 1/(2ng). Thus
+each group contributes half of the total weight. Let P = [W ⊤
+1
+c⊤
+1 ] ∈RK×(d+1) contain
+the hidden parameters, and let T ∈R(K+1)×d contain the output parameters, with rows
+W2[1, ·], . . . , W2[K, ·], c2. The fitting objective compares predicted and observed outputs:
+L(P , T ) = 1
+d
+N
+X
+i=1
+σ2
+i
+GK(w(xi)) −G(w(xi))
+2
+2.
+(20)
+The two parameter groups play different roles in this objective. Once P is fixed, every
+hidden activation is known, and the predicted outputs depend linearly on T . To express
+this linear problem, let X and Y have rows [w(xi) 1] and G(w(xi)), respectively, and
+define
+Dσ = diag(σ1, . . . , σN),
+H(P ) = Dσ[ReLU(XP ⊤) 1⊤
+N],
+Yw = DσY ,
+(21)
+where 1N = (1, . . . , 1) ∈RN is the row vector of ones accounting for the output bias.
+Consequently,
+L(P , T ) = 1
+d∥H(P )T −Yw∥2
+F .
+(22)
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+11
+A minimizing output layer is
+T = H(P )†Yw,
+(23)
+where † denotes the Moore–Penrose pseudoinverse [Pen55].
+Each fit starts from randomly initialized hidden weights and biases together with small
+random output weights (or, at small widths, an initial least-squares solve (23)). Full-batch
+Adam [KB15] with a width-scaled learning-rate schedule then updates both layers to
+reduce (20). After these updates, the output layer is solved in closed form via (23) with the
+current hidden parameters fixed. Joint Strong–Wolfe L-BFGS refinement [LN89] further
+adjusts both layers. Across the initializations and saved iterates, the network with the
+lowest selection loss is retained. Each retained unit with W1[·, j]̸ = 0 provides a candidate
+hyperplane wW1[·, j] + c1[j] = 0 for the next step.
+Combining units on the same hyperplane.
+The wider network may represent one
+activation boundary using several hidden units. Before selecting the target hyperplanes,
+we therefore combine the contributions of units that share the same boundary.
+First, normalize each fitted unit with W1[·, j]̸ = 0 by positive homogeneity, dividing
+W1[·, j] and c1[j] by ∥W1[·, j]∥2 and multiplying W2[j, ·] by ∥W1[·, j]∥2. This preserves
+the unit’s output and gives its normal vector unit length (∥W1[·, j]∥2 = 1). Units with
+zero input weights contribute only constants, which can be included in c2.
+Consider a group C whose units share one hyperplane. Choose a reference equation
+f(w) = wn⊤+ β = 0,
+∥n∥2 = 1.
+(24)
+Each normalized unit in this group has input sjf(w), where sj ∈{−1, 1}. The sign
+specifies which side of the common hyperplane activates that unit. Units with opposite
+active sides can be compared using ReLU(−f) = ReLU(f) −f. Consequently, the group’s
+total contribution is
+X
+j∈C
+ReLU(sjf(w)) W2[j, ·] = ReLU(f(w)) oC −f(w)
+X
+j∈C
+sj=−1
+W2[j, ·]
+(25)
+where oC = P
+j∈C W2[j, ·].
+The first term contains the change in derivative at the
+hyperplane. The second term is affine in w and records the contribution of units active on
+the opposite side.
+Let J+ and J−be the Jacobians of this group’s contribution on f(w) > 0 and f(w) < 0,
+respectively (acting on row perturbations from the right). The affine term has the same
+derivative on both sides, so
+J+ −J−= n⊤oC.
+(26)
+Whereas prior ReLU extraction exploits the derivative jump across a single neuron’s
+boundary [CJM20] and its outer-product Jacobian form [ACF+26], (26) extends this
+identity to a co-hyperplane group: its net jump vector oC is the sum of the group’s
+normalized output vectors, even across units active on opposite sides.
+Proposition 2 (Hyperplanes visible in an exact fit). Suppose that the target activation
+hyperplanes are distinct and their normalized output vectors are nonzero. If GK = G
+on an open set W ⊆Rd, then every target hyperplane intersecting W occurs among the
+fitted units. The sum of the normalized fitted output vectors on that hyperplane equals the
+normalized output vector of the target unit. On any fitted hyperplane intersecting W that
+is absent from the target network, this sum is zero.
+Proof. Fix a hyperplane H of either network that intersects W. Choose a point of H ∩W
+that lies on no other distinct hyperplane of either network. Such a point exists because the
+
+
+12
+Transformer Block Extraction under Finite Precision
+finitely many other hyperplanes cannot cover a relatively open subset of H. A sufficiently
+small ball around this point lies in W and meets no other hyperplane.
+On this ball, all units whose hyperplanes differ from H have fixed activation states.
+Their contributions are affine and hence have no Jacobian change across H. Since the
+two networks agree throughout the ball, their Jacobian changes across H agree. Choose
+a common unit normal n for H. By (26), left-multiplying each Jacobian change by n
+gives the corresponding summed normalized output vector, since nn⊤= 1. For a target
+hyperplane, this vector is nonzero, so a corresponding fitted group must exist and have the
+same sum. For a hyperplane absent from the target, the target has no Jacobian change, so
+the fitted sum must be zero.
+In numerical fits, units representing the same boundary may have slightly different
+normals and biases. We therefore group nearby hyperplanes and rank the resulting groups
+for selection.
+Ranking the fitted hyperplanes.
+A unit can have large output weights while remaining
+active at every fitting input. Its sampled contribution is then affine and does not reveal an
+activation boundary. We therefore rank a candidate by the part of its sampled contribution
+that cannot be explained by an affine function. For a group with reference equation
+f(w) = wn⊤+ β = 0 and summed output vector oC, define
+r2
+C =
+min
+v∈Rd, c∈R
+N
+X
+i=1
+σ2
+i
+
+ReLU(f(w(xi))) −w(xi)v⊤−c
+2.
+(27)
+Here rC is the residual after fitting the candidate’s ReLU values with an affine function.
+Multiplying by the size of its output vector gives the score
+ηC = rC∥oC∥2.
+(28)
+This accounts for both the change expressed in the sampled ReLU values and its contribution
+to the vector output.
+The affine fit is a linear least-squares problem. Let hi = σi ReLU(f(w(xi))) and let
+h = (h1, . . . , hN) ∈RN. Using X and Dσ from (21), let Paff project orthogonally onto
+the column space of DσX. This space contains the weighted sample values of all affine
+scalar functions. Hence
+rC = ∥(IN −Paff)h⊤∥2,
+ηC = ∥(IN −Paff)h⊤oC∥F .
+(29)
+If all fitting inputs lie on one side of the hyperplane, the ReLU values are affine on these
+inputs and the score is zero. The score is also unchanged when the reference equation
+is reversed: ReLU(−f) = ReLU(f) −f, and the projection removes the affine difference
+f(w). For the same reason, the affine term in (25) does not affect the score.
+For numerical grouping, first compute the score of each normalized unit with a nonzero
+output vector. Compare two units using their normals and biases, allowing a simultaneous
+sign change:
+δjk =
+min
+s∈{−1,1}
+ ∥W1[·, j] −sW1[·, k]∥2
+2 + |c1[j] −sc1[k]|21/2 .
+(30)
+For each chosen threshold τ > 0, connect pairs with δjk ≤τ; units linked through these
+connections form a group. Within each group, align the normals and biases to the highest-
+scoring member, then average them using the individual scores as weights. Normalize the
+averaged normal to unit length and scale the bias by the same factor. If all scores are
+zero, use the reference member; if the averaged normal is zero, discard the group. Sum
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+13
+the normalized output vectors without applying the orientation sign changes, as justified
+by (25). Recompute each group’s score using its representative hyperplane and summed
+output vector, and retain the m highest-scoring groups as a candidate set. Thresholds
+yielding fewer than m groups are discarded. The next step determines the active sides of
+the selected hyperplanes.
+Determining the active sides.
+An activation hyperplane determines where a neuron
+switches, but does not determine which side is active. For each selected hyperplane, choose
+a reference equation fj(w) = wA1[·, j] + b1[j] = 0, with ∥A1[·, j]∥2 = 1. To derive the
+recovery equations, suppose that these are the exact target hyperplanes, in some order.
+The target unit then uses either ReLU(fj(w)) or ReLU(−fj(w)). Introduce zj ∈{0, 1},
+where zj = 0 keeps the reference direction and zj = 1 reverses it. The identity
+ReLU((1 −2zj)fj(w)) = ReLU(fj(w)) −zjfj(w)
+(31)
+shows that reversing a unit changes its contribution by an affine function. Consequently,
+the target FFN can be written as
+G(w) =
+m
+X
+j=1
+ReLU(fj(w)) A2[j, ·] + wA + c,
+A = −
+m
+X
+j=1
+zj A1[·, j] A2[j, ·],
+b2 = c +
+m
+X
+j=1
+zj b1[j] A2[j, ·].
+(32)
+The first line of (32) is linear in A2[1, ·], . . . , A2[m, ·], A, c. These coefficients are fitted
+to the FFN observations by weighted least squares, using the reference ReLU values, the
+input coordinates, and a constant as features. With exact observations and a full-column-
+rank design, the coefficients are uniquely determined. The fitted matrix A ∈Rd×d then
+identifies which units must be reversed through
+Γz⊤= −vec(A),
+Γ[·, j] = vec
+ A1[·, j] A2[j, ·]
+
+,
+z = (z1, . . . , zm),
+(33)
+where Γ ∈Rd2×m and vec stacks matrix entries in a fixed order. If Γ is injective on
+{0, 1}m, the binary solution is unique. In particular, full column rank of Γ allows the
+exact solution to be obtained by a linear solve over the reals. The recovered directions are
+(1 −2zj)(A1[·, j], b1[j]), and the last line of (32) recovers the output bias b2.
+For numerical fits, the reference directions inherited from the wider network give one
+candidate. A second candidate is obtained by solving (33) over the reals and rounding the
+solution to binary entries. This candidate is considered only when both linear systems
+pass full-rank and conditioning checks and the solution is sufficiently close to a binary
+vector. For each candidate, fix the resulting directions and refit the output weights and
+bias on the fitting set. Among candidates with full-column-rank output designs, retain
+the one with the lowest selection loss. If none has full column rank, compare the available
+candidates by selection loss. The selected network initializes the final width-m refinement.
+Refining the width-m network.
+The selected hyperplanes and active sides provide an
+initial network with m hidden units. Its parameters are refined using the FFN observations.
+Let P ∈Rm×(d+1) contain the hidden weights and biases, and let T ∈R(m+1)×d contain
+the output weights and bias. For each trial P , the output parameters are recomputed by
+weighted least squares. Substituting this solution into the fitting loss leaves an objective
+
+
+14
+Transformer Block Extraction under Finite Precision
+in P alone:
+T (P ) = H(P )†Yw,
+R(P ) = H(P )T (P ) −Yw,
+L(P ) = min
+T
+L(P , T ) = 1
+d∥R(P )∥2
+F .
+(34)
+Here H(P ) and Yw are defined as in (21), now with m hidden units. This is the variable-
+projection method of Golub and Pereyra [GP73]: the nonlinear search adjusts the hidden
+parameters, while each trial uses a least-squares output layer.
+The refinement first applies L-BFGS [LN89] to L(P ) on the full fitting set, followed
+by damped Gauss–Newton steps on a subset of that set. Within a neighborhood where
+the sampled activation states remain fixed and the output design has full column rank,
+R(P ) is smooth. The Gauss–Newton Jacobian accounts for the dependence of T (P ) on
+the hidden parameters. Each trial step recomputes the output layer; the Gauss–Newton
+stage accepts a step only when the subset fitting loss decreases and the output design
+remains full column rank. After each refinement stage, the output layer is refitted on the
+full fitting set. The updated network is retained only if its selection loss is lower than
+that of the previous candidate; otherwise, the previous candidate is kept. The accepted
+width-m network defines the recovered FFN G.
+The resulting aggregate map M and FFN G are used to construct Attention observations
+through the shared procedure in Section 5.1.
+4
+Recovering the Aggregate Map and Bias-Free SwiGLU
+FFN
+We now turn to the bias-free SwiGLU [Sha20] branch of the block (5).
+Given raw
+weight matrices Ag, Au ∈Rd×m and A ∈Rm×d, the raw SwiGLU FFN acts on a row
+vector x ∈Rd as FFN(x) = (SiLU(xAg) ⊙(xAu))A, where ⊙denotes coordinate-wise
+multiplication. Absorbing the second RMSNorm gain D2 into the first two projections
+(replacing Ag, Au by D2Ag, D2Au), the effective FFN G(w) := FFN(wD2) expands
+across neurons as
+G(w) =
+m
+X
+j=1
+SiLU
+ wAg[·, j]
+ wAu[·, j]
+
+A[j, ·],
+SiLU(s) =
+s
+1 + exp(−s).
+(35)
+The identifiable FFN parameters are the neuron pairs
+ Ag[·, j], Au[·, j]A[j, ·]
+
+up to neuron
+permutation. For bias-free SwiGLU, the singleton derivative at the origin provides a direct
+way to identify the aggregate value map M. The recovered aggregate map and FFN then
+feed into the shared Attention reconstruction in Section 5.
+4.1
+Recovering the Aggregate Value Map
+We consider the bias-free SwiGLU block (5) with G given by (35). Our first objective is to
+recover M = PH
+h=1 Ch ∈Rd×d without first identifying the individual heads or the FFN.
+We construct approximate vector–matrix products ai ≈uiM at known normalized inputs
+ui = N1(xi), and estimate M by normalized linear least squares.
+Local structure of the bias-free SwiGLU FFN.
+Using the identity SiLU(s) = s/2 +
+(s/2) tanh(s/2) [SF26], the FFN in (35) splits into even and odd parts, G = Geven + Godd,
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+15
+where
+Geven(w) = 1
+2
+m
+X
+j=1
+ wAg[·, j]
+ wAu[·, j]
+
+A[j, ·],
+Godd(w) = 1
+2
+m
+X
+j=1
+ wAg[·, j]
+
+tanh
+wAg[·, j]
+2
+  wAu[·, j]
+
+A[j, ·].
+(36)
+Each term of Geven is quadratic in w; in particular, Geven(−w) = Geven(w). Near zero,
+tanh(s/2) = s/2 + O(s3). Substituting this expansion into Godd gives
+Godd(w) = 1
+4
+m
+X
+j=1
+ wAg[·, j]
+2 wAu[·, j]
+
+A[j, ·] + O(∥w∥5
+2),
+w →0.
+(37)
+The displayed term is cubic in w. Thus G has no constant or linear terms: its even part is
+quadratic, while its odd part is O(∥w∥3
+2) near zero.
+Opposite one-token queries.
+For a one-token query [x] ∈X, let u = N1(x). As in (17),
+every head assigns attention weight αh,1([x]) = 1, so AttS,C([x]) = uM and the first
+residual is z(x) = x + uM. Since both N1 and N2 are odd (Nj(−v) = −Nj(v)), negating
+the token gives N1(−x) = −u, z(−x) = −z(x), and N2(z(−x)) = −N2(z(x)). Setting
+w = N2(x + uM) and splitting G = Geven + Godd in (5) yields
+F([x]) = (x + uM) + Geven(w) + Godd(w),
+F([−x]) = −(x + uM) + Geven(−w) + Godd(−w)
+= −(x + uM) + Geven(w) −Godd(w).
+(38)
+Taking half the difference cancels Geven(w), and subtracting x isolates uM up to the odd
+FFN term:
+aodd(x) := F([x]) −F([−x])
+2
+−x
+= uM + Godd
+ N2(x + uM)
+
+.
+(39)
+The first term is the vector–matrix product we seek and the second is the residual odd
+FFN distortion. Near zero, N1(x) = x/
+p
+ϵ1 + ∥x∥2
+2/d gives x = √ϵ1u + O(∥u∥3
+2), so
+x + uM = O(∥u∥2) and hence N2(x + uM) = O(∥u∥2). Since Godd(w) = O(∥w∥3
+2) by
+(37), we obtain
+aodd(x) = uM + O(∥u∥3
+2),
+u →0.
+(40)
+Thus small opposite one-token pairs yield cubic-accuracy approximate vector–matrix
+products for linear reconstruction of M.
+Underflow fallback via zero-padded extrapolation.
+In narrow-exponent formats such as
+FP16, reducing ∥x∥2 to make (40) negligible can cause the input vector to underflow to
+zero before entering the model. To handle this without branching on the target’s numerical
+format, we first run an 8-query test on four small random opposite pairs [±xi] (RMS radius
+in [10−15, 3 × 10−15]) and check whether all raw half-differences 1
+2(F([xi]) −F([−xi]))
+(evaluated before subtracting xi) are finite and nonzero. When this test succeeds (as occurs
+in FP64, FP32, and BF16), we use the one-token estimator (39). When it underflows
+(as occurs automatically in FP16), we keep the nonzero token x strictly above the FP16
+subnormal threshold (RMS radius in [6.2 × 10−5, 8.0 × 10−5]) and switch automatically
+to zero-padded multi-copy sequences whose uniform Attention weights attenuate the first
+residual further without causing input underflow.
+
+
+16
+Transformer Block Extraction under Finite Precision
+For integers 1 ≤k < ℓ, define
+Xk,ℓ(x) =
+
+x, . . . , x
+|
+{z
+}
+k tokens
+, 0, . . . , 0
+| {z }
+ℓ−k tokens
+
+,
+α = k
+ℓ.
+(41)
+Let u = N1(x) and a = uM. For Xk,ℓ(x) ∈X, the final token is xℓ= 0, so uℓ= N1(0) =
+0. Substituting uℓ= 0 into (3) makes every attention score uℓShu⊤
+i = 0, giving uniform
+weights αh,i(Xk,ℓ(x)) = 1/ℓfor i = 1, . . . , ℓ. By (4), the Attention output is therefore
+AttS,C
+ Xk,ℓ(x)
+
+=
+H
+X
+h=1
+k
+ℓu
+
+Ch = k
+ℓu
+H
+X
+h=1
+Ch = αuM = αa.
+(42)
+Since xℓ= 0, the first residual in (5) reduces to z(Xk,ℓ(x)) = 0 + αa = αa, so the
+complete-block output is
+F(Xk,ℓ(x)) = αa + G
+ N2(αa)
+
+.
+(43)
+For the negated sequence Xk,ℓ(−x), oddness of N1 and N2 replaces αa by −αa and
+N2(αa) by −N2(αa), giving
+F(Xk,ℓ(−x)) = −αa + Geven
+ N2(αa)
+
+−Godd
+ N2(αa)
+
+.
+(44)
+Taking half the difference between Xk,ℓ(x) and Xk,ℓ(−x) again cancels Geven:
+yα = F(Xk,ℓ(x)) −F(Xk,ℓ(−x))
+2
+= αa + Godd
+ N2(αa)
+
+,
+α = k
+ℓ.
+(45)
+Within the analyticity radius α∥a∥2/
+√
+d < √ϵ2 of N2(αa), the smooth odd map Godd ◦N2
+expands in odd powers starting at cubic:
+yα
+α = a + α2c3(a) + α4c5(a) + O
+ α6∥a∥7
+2
+
+,
+α∥a∥2/
+√
+d < √ϵ2,
+(46)
+where c3(a) and c5(a) are homogeneous of degrees three and five, respectively.
+Fixing a sequence length ℓ(the implementation uses ℓ= 256) and querying k ∈{1, 2, 3}
+copies of ±x with (3/ℓ)∥a∥2/
+√
+d < √ϵ2 yields three rescaled odd responses rk := (ℓ/k)yk/ℓ
+with ratios αk = k/ℓ:
+rk = a + k2
+ℓ2 c3(a) + k4
+ℓ4 c5(a) + O
+ ℓ−6∥a∥7
+2
+
+,
+k ∈{1, 2, 3}.
+(47)
+Solving the 3 × 3 Vandermonde weights in (1, k2, k4) gives three-point Richardson extrapo-
+lation [RG27]:
+aext(x) := 3
+2r1 −3
+5r2 + 1
+10r3 = a + O
+ ℓ−6∥a∥7
+2
+
+.
+(48)
+Indeed, 3
+2 −3
+5 + 1
+10 = 1, 3
+2(1) −3
+5(4) + 1
+10(9) = 0, and 3
+2(1) −3
+5(16) + 1
+10(81) = 0, canceling
+both the cubic and quintic distortion simultaneously using six complete-block queries per
+direction.
+Recovering M from the observations.
+Both tiers provide approximate products ai ≈
+uiM. For input vectors x1, . . . , xn, let ui = N1(xi)̸ = 0 and si = ∥ui∥2. Let ai denote
+the target produced by the active tier. Normalize each row vector by the same si and
+stack them as rows:
+U =
+
+
+
+u1/s1
+...
+un/sn
+
+
+,
+Y =
+
+
+
+a1/s1
+...
+an/sn
+
+
+∈Rn×d.
+(49)
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+17
+When U has column rank d, we recover M by linear least squares:
+M = arg
+min
+T ∈Rd×d ∥UT −Y ∥2
+F = (U ⊤U)−1U ⊤Y .
+(50)
+In particular, when the normalized probe directions ui/si comprise ν ≥1 orthonormal
+bases of Rd, we have U ⊤U = νI and (50) reduces directly to M = ν−1U ⊤Y . The
+recovered matrix M is then used to recover the FFN.
+4.2
+Recovering the SwiGLU Feed-Forward Network under Finite Preci-
+sion
+We now use the aggregate map M from Section 4.1 to obtain observations of the FFN
+G in (35). For neuron j, write Pj = Au[·, j] A[j, ·] ∈Rd×d. The function depends on
+Au[·, j] and A[j, ·] through Pj, since (wAu[·, j])A[j, ·] = wPj. The recovery target is the
+collection of pairs (Ag[·, j], Pj) up to a permutation of the neurons.
+Obtaining FFN observations from the block.
+As in Section 3.2, querying a one-token
+input [x] ∈X and subtracting the first residual via M gives an FFN input–output pair
+ w(x), G(w(x))
+
+by (17)–(18). When a query requires an FFN input with normalized
+RMS radius close to a prescribed ρ ∈(0, 1), we fix a unit direction v, evaluate rv(t) =
+∥w(t
+√
+d v)∥2/
+√
+d over a grid of scales t, refine any bracketing interval by bisection, and
+query the block at the resulting token x = t
+√
+d v.
+Because N1 and N2 are odd, opposite queries [±x] produce z(−x) = −z(x) and
+w(−x) = −w(x). After subtracting the two residuals separately, the half-difference and
+half-sum of the FFN outputs separate the odd and even parts of G. Following Shi and
+Fu [SF26], let ϕ(s) = s
+2 tanh(s/2); then
+Godd(w) =
+m
+X
+j=1
+ϕ
+ wAg[·, j]
+
+wPj,
+Geven(w) = 1
+2
+m
+X
+j=1
+ wAg[·, j]
+
+wPj.
+(51)
+Since ϕ is even, replacing Ag[·, j] by −Ag[·, j] leaves Godd unchanged while reversing
+neuron j’s sign in Geven. We therefore use the even responses later to resolve gate-vector
+signs.
+Hessians of the odd part.
+The Hessians of the odd output contain matrices whose row
+spaces give the gate directions. To see where these matrices come from, fix an input q and
+an output coordinate i. By (51), the contribution of neuron j to this coordinate is
+ϕ
+ qAg[·, j]
+
+(qPj)[i] = A[j, i] ϕ
+ qAg[·, j]
+ qAu[·, j]
+
+.
+(52)
+Here we have expanded Pj = Au[·, j] A[j, ·] to show the two factors that depend on q.
+Differentiating the gate factor twice produces Ag[·, j]Ag[·, j]⊤. Differentiating the gate
+and the linear factor once each produces the two cross terms. Define
+Aj = Ag[·, j]Ag[·, j]⊤,
+Bj = Ag[·, j]Au[·, j]⊤+ Au[·, j]Ag[·, j]⊤.
+(53)
+Applying the product rule, as in the Hessian decomposition of Shi and Fu [SF26], gives
+the Hessian of (52) with respect to q:
+A[j, i]
+h qAu[·, j]
+
+ϕ′′ qAg[·, j]
+
+Aj + ϕ′ qAg[·, j]
+
+Bj
+i
+.
+(54)
+
+
+18
+Transformer Block Extraction under Finite Precision
+Varying q or i changes the coefficients of Aj and Bj. The matrices themselves are fixed.
+For a nonzero gate vector, Aj has rank one and its column space is the line spanned by
+Ag[·, j].
+We use Hessians averaged around each chosen input w. Let ζ ∼N(0, σ2I), where
+σ > 0 sets the scale of the perturbations. Define
+Hi,σ(w) = Eζ
+h
+∇2
+qGodd(q)[i]
+
+q=w+ζ
+i
+.
+(55)
+The average in (55) acts on the scalar coefficients in (54). It therefore preserves the matrix
+space shared by the Hessians. Summing over the m neurons gives
+Hi,σ(w) ∈E,
+E = span{Aj, Bj : 1 ≤j ≤m}.
+(56)
+Estimating the subspace from FFN observations.
+Shi and Fu [SF26] estimate Hessians
+by second-order finite differences of isolated FFN responses. In our block, however, second-
+order finite differences amplify low-precision (FP16/BF16) rounding noise by the inverse
+square of the step size, and the nonlinear RMSNorm maps prevent direct coordinate
+perturbations in w-space. Instead, we fit a wider SwiGLU network GK with K > m
+neurons to macroscopic FFN input–output pairs from (17)–(18) (the extra width avoids
+poor local minima of exact-width training), and evaluate its smoothed Hessians analytically
+from the fitted weights. Specifically, at each chosen input w, we average the Hessians of
+the odd part of GK at nearby inputs w + ζ, as in (55). Here ζ is a Gaussian offset added
+to w. For each neuron, only the part of the offset along its gate vector changes the gate
+input. With that part fixed, opposite offsets perpendicular to the gate contribute equally
+and with opposite signs through the linear value term. These contributions cancel in the
+average. We therefore integrate only over the offset along the gate direction.
+We represent each resulting Hessian by the entries of its upper triangle, with off-diagonal
+entries multiplied by
+√
+2 to preserve the Frobenius norm [SF26]. Stacking these vectors
+across the chosen centers and output coordinates forms a matrix whose leading 2m right
+singular vectors estimate the subspace E.
+Recovering directions from the subspace.
+Following Shi and Fu [SF26], we search for
+unit row vectors v whose rank-one matrices v⊤v are close to E. In the exact space E, the
+true gate directions give distance zero. To see when these are the only such directions,
+write a general matrix in E as
+T (c) =
+m
+X
+j=1
+ c[2j −1]Aj + c[2j]Bj
+
+,
+c ∈R2m.
+(57)
+We now ask which nonzero matrices T (c) have rank one. This happens exactly when the
+determinant of every 2 × 2 submatrix of T (c) is zero. Since each entry of T (c) is linear
+in c, each determinant is a sum of terms involving products c[a]c[b]. We collect these
+products in c⊤c, whose (a, b)-entry is c[a]c[b]. To write the determinant conditions as
+linear equations, replace each product c[a]c[b] by the entry W [a, b] of a symmetric matrix
+W ∈R2m×2m. Let ΦE(W ) be the vector of the resulting linear expressions, one for each
+determinant. Thus a nonzero T (c) has rank one exactly when c⊤c ∈ker ΦE.
+Proposition 3 (Gate directions in the exact subspace). Suppose the 2m matrices in (53)
+are linearly independent and the exact averaged Hessians at the chosen inputs and output
+coordinates span E. If dim ker ΦE = 2m, then the unit row vectors v satisfying v⊤v ∈E
+are precisely ±Ag[·, j]⊤/∥Ag[·, j]∥2, for 1 ≤j ≤m.
+Proof. Let ek denote the k-th standard coordinate row vector of R2m. For neuron j, put
+kj = 2j −1. The matrix (Ag[·, j] + tAu[·, j])(Ag[·, j] + tAu[·, j])⊤has rank at most one.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+19
+Its expansion is Aj + tBj + t2Au[·, j]Au[·, j]⊤. Consequently, the constant and linear
+terms of the minors of Aj + tBj vanish. Applying ΦE to (ekj + tekj+1)⊤(ekj + tekj+1)
+and comparing these two terms shows that e⊤
+kjekj and e⊤
+kjekj+1 + e⊤
+kj+1ekj belong to the
+kernel. Over all j, these give 2m independent matrices, so they form a basis of the kernel.
+If T (c) = v⊤v for a unit vector v, then c⊤c belongs to this kernel. The basis matrices
+have zero entries on the even diagonal positions and between distinct odd indices. Thus
+c[2j]2 = 0 for all j, and c[2j −1]c[2k −1] = 0 for j̸ = k. Exactly one coefficient is nonzero,
+so v⊤v is a multiple of a single Aj.
+Its row space gives v = ±Ag[·, j]⊤/∥Ag[·, j]∥2.
+Conversely, Aj/∥Ag[·, j]∥2
+2 belongs to E for every j.
+The rank-one search gives an initial estimate of each gate direction. We then seek a
+second direction to describe the part of the value vector perpendicular to the gate.
+To see how this second direction appears in the Hessians, let uj be a unit row vector
+along Ag[·, j]⊤, and let tj be the unit row direction of the component of Au[·, j]⊤perpen-
+dicular to uj. We can then write Au[·, j]⊤= bj,1uj + bj,2tj. The independence of Aj and
+Bj ensures that bj,2̸ = 0, since otherwise Au[·, j] would be parallel to Ag[·, j]. Substituting
+this expression into Bj = Ag[·, j]Au[·, j]⊤+ Au[·, j]Ag[·, j]⊤shows that Bj is a linear
+combination of u⊤
+j uj and u⊤
+j tj + t⊤
+j uj, with a nonzero coefficient on the second matrix.
+Thus both matrices belong to E.
+We start with a candidate gate direction v and introduce a unit vector t perpendicular
+to v. We then refine both vectors, keeping them at unit length and maintaining vt⊤= 0.
+We minimize the sum of the squared Frobenius distances from the two matrices
+v⊤v,
+v⊤t + t⊤v
+√
+2
+(58)
+to E. The first matrix constrains the gate direction v, and the second constrains the
+perpendicular direction t using the gate–value cross term. A correct pair gives a basis for
+the plane containing the gate and value vectors. We use this basis later to fit Pj from the
+odd responses.
+If the search finds fewer than m pairs, we project out the matrix directions associated
+with the pairs already found and search again. We check each new pair against the original
+space E.
+Estimating gate lengths.
+Once the gate direction uj is known, two quantities remain
+in Ag[·, j]⊤= sjαjuj: the length αj = ∥Ag[·, j]∥2 > 0 and the sign sj ∈{−1, 1}. We
+estimate the length from the Hessians and determine the sign later from the even responses.
+Shi and Fu estimate the lengths and coupling matrices jointly from odd responses [SF26].
+For each input center wp and output coordinate i, we express the averaged Hessian as
+a linear combination of the two matrices associated with each recovered pair (uj, tj):
+u⊤
+j uj,
+u⊤
+j tj + t⊤
+j uj.
+(59)
+We fit all 2m coefficients by linear least squares. Let hj,ip be the coefficient of the second
+matrix for neuron j. By repeating this fit, we obtain one such coefficient for each center
+and output coordinate.
+To see how this coefficient depends on the gate length, substitute Ag[·, j]⊤= sjαjuj
+and Au[·, j]⊤= bj,1uj + bj,2tj into Bj = Ag[·, j]Au[·, j]⊤+ Au[·, j]Ag[·, j]⊤. The second
+matrix above appears in Bj with coefficient sjαjbj,2. In the Hessian, Bj is multiplied by
+ϕ′(sjαjqu⊤
+j ). Since ϕ′ is odd, this supplies another factor of sj, giving s2
+j = 1. Averaging
+around wp, with ζu⊤
+j distributed as σz for z ∼N(0, 1), gives
+hj,ip = A[j, i] αjbj,2 pj(αj)[p],
+pj(a)[p] = Ez∼N (0,1)
+
+ϕ′(a(wpu⊤
+j + σz))
+
+.
+(60)
+
+
+20
+Transformer Block Extraction under Finite Precision
+The first equality holds for exact directions and Hessians. The second specifies what we
+compute at each center for a trial length a > 0.
+For a fixed output coordinate i, the factor A[j, i]αjbj,2 is the same at every center.
+Thus every row of the coefficient matrix (hj,ip)i,p is a scaled copy of the row vector pj(αj).
+We estimate the common vector up to scale by taking the leading right singular vector yj
+of the fitted coefficient matrix. We then compare yj with the vector predicted by each
+trial length a, allowing one scale factor c for all centers:
+min
+a∈I, c∈R ∥yj −c pj(a)∥2
+2,
+I ⊂(0, ∞).
+(61)
+The fit therefore uses the relative changes across centers. With exact data, it identifies
+αj provided that the coefficient matrix is nonzero, αj ∈I, and αj is the only length in I
+whose predicted vector is a nonzero multiple of pj(αj).
+Recovering the matrices Pj and the gate signs.
+With the directions and lengths fixed,
+we return to the odd responses to recover Pj. Define cj,1 = bj,1A[j, ·] and cj,2 = bj,2A[j, ·].
+Since ϕ is even, substitution into (51) gives
+Godd(w) =
+m
+X
+j=1
+ϕ(αjwu⊤
+j )
+
+(wu⊤
+j )cj,1 + (wt⊤
+j )cj,2
+
+.
+(62)
+Each input gives a row of 2m known scalar weights multiplying the 2m unknown row vectors.
+With exact responses and correct directions and lengths, full column rank determines these
+vectors. In particular, Pj = u⊤
+j cj,1 + t⊤
+j cj,2. In the numerical fit, we take a rank-one
+approximation of the 2 × d matrix with rows cj,1, cj,2 to obtain the two factors of Pj.
+Finally, the even responses give linear equations for the remaining signs sj [SF26]:
+Geven(w) = 1
+2
+m
+X
+j=1
+sjαj(wu⊤
+j ) wPj.
+(63)
+With exact responses and exact directions, lengths, and matrices Pj, full column rank
+determines the signs uniquely.
+In the numerical fit, we solve for real coefficients by
+least squares and round each to the nearest of −1 and 1. With the signs fixed, we set
+Ag[·, j] = sjαju⊤
+j . These columns and the fitted factors of Pj initialize a SwiGLU network
+with m hidden neurons. We then use damped Gauss–Newton to refine all FFN parameters
+jointly by fitting the network outputs to the original FFN observations.
+5
+Recovering Multi-Head Attention and Full-Block Refine-
+ment
+5.1
+Obtaining Attention Outputs from Complete-Block Queries
+The preceding sections recover the aggregate value map and the FFN for the two model
+branches. The next task is to obtain the Attention output of a chosen sequence from the
+complete block output. This step is shared by ReLU and SwiGLU.
+Using a sequence and its negation.
+For an input X = [x1, . . . , xℓ], define
+ΨG(z) = z + G(N2(z)),
+zX = xℓ+ AttS,C(X).
+(64)
+Thus F(X) = ΨG(zX). Recovering zX gives the Attention output by subtracting xℓ.
+A single response need not determine zX uniquely, so we also query the sequence −X,
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+21
+obtained by negating every input token. Both sequences must belong to the permitted
+query domain X.
+Since N1 is odd, negating the tokens leaves every Attention score unchanged:
+(−uℓ)Sh(−ui)⊤= uℓShu⊤
+i ,
+ui = N1(xi).
+(65)
+The weights are therefore unchanged, whereas every value vector changes sign. Conse-
+quently,
+AttS,C(−X) = −AttS,C(X),
+(66)
+and the first residual of −X is −zX. The two responses give the paired row equation
+PG(zX) = yX,
+PG(z) =
+
+ΨG(z), ΨG(−z)
+
+,
+yX =
+
+F(X), F(−X)
+
+.
+(67)
+Here PG : Rd →R2d is known once G is recovered.
+Starting from a known hidden state.
+To initialize the inversion, choose a normalized
+vector q ∈Bd, set x0 = N −1
+1
+(q), and use ℓidentical tokens. Every head then returns qCh,
+giving the known first residual
+X0 = [x0, . . . , x0],
+z0 = x0 + qM.
+(68)
+This construction does not require M to be invertible. Connect X0 to the target X by a
+continuous path X(τ), 0 ≤τ ≤1, for which both X(τ) and −X(τ) belong to X. One
+such construction interpolates the normalized tokens and its formula and input constraints
+are given in Appendix B. Along the path, write
+y(τ) =
+
+F(X(τ)), F(−X(τ))
+
+= PG(z(τ)),
+(69)
+where z(τ) is the true first residual at X(τ). At successive path points, the preceding
+recovered state provides a starting estimate for the next solve.
+Solving the paired equations.
+In the numerical procedure, we evaluate PG with the
+recovered FFN G and let yj+1 contain the two returned outputs at the next path point τj+1.
+We solve the paired equations for the unknown first residual z, keeping the parameters of
+G fixed. Define the equation residual by
+rj(z) = PG(z) −yj+1.
+(70)
+Let J(z) ∈Rd×2d denote the matrix used to linearize these equations (acting on row
+perturbations from the right). At differentiable points, it equals DPG(z) and is computed
+from the recovered FFN and the known normalization map. For ReLU, the implementation
+uses the current activation pattern, assigning derivative zero at a zero preactivation. No
+target-model derivatives are requested.
+Given the preceding estimate zj, a linear least-squares prediction first estimates the
+required change:
+δj = −rj(zj) J(zj)†.
+(71)
+The size of this prediction sets a local search bound bj > 0, with a positive minimum
+bound. Starting from zj +δj, clipped to the interior of the search region, we approximately
+solve
+min
+∥z−zj∥∞≤bj
+1
+2∥rj(z)∥2
+2.
+(72)
+The constraint limits the change in each coordinate relative to the preceding estimate.
+The implementation uses a trust-region reflective least-squares solver, following the bound-
+constrained approach of Branch et al. [BCL99]. It updates the Jacobian as z changes.
+
+
+22
+Transformer Block Extraction under Finite Precision
+After this solve, additional linear least-squares corrections −rj(z)J(z)† are retained only
+when they stay inside the search region and decrease the full residual norm.
+A finite candidate in the search region is accepted only when its full residual norm and
+Jacobian condition number satisfy the prescribed thresholds. Thus a small optimization
+gradient alone is insufficient. To avoid format-specific branching across FP64, FP32, FP16,
+and BF16, the residual threshold is self-calibrated online before inversion: eight opposite
+uniform-token anchor pairs (16 complete-block queries) measure the empirical residual
+floor efloor between the observed responses and PG(z0), and the homotopy acceptance
+tolerance is set to τhom = max(10−7, 10 efloor). On failure, the procedure retries with a
+larger local bound and, if necessary, inserts an intermediate path point. The initial value
+z0 = x0 + qM is also checked against the paired responses and locally corrected when
+needed. The number of iterations, path subdivisions, and alternative starting sequences
+is bounded; if these attempts fail, no Attention label is returned. All inner iterations
+evaluate only the recovered G. Additional target queries are needed when new path points
+are introduced.
+At the final path point, subtracting xℓrecovers the Attention output:
+AttS,C(X) = zend −xℓ.
+(73)
+Whenever ΨG is continuously differentiable near ±zX and the paired Jacobian DPG(zX) =
+
+DΨG(zX), −DΨG(−zX)
+
+∈Rd×2d has full row rank d, the inverse function theorem
+ensures that PG(z) = yX has zX as its unique local solution; convergence of continuation
+along the path from the known anchor (68) is analyzed in Appendix B.
+5.2
+Separating Heads with Symmetric Token Sequences
+Section 5.1 provides Attention outputs from complete-block queries. We now use these
+observations to separate the contributions of different heads.
+For a normalized token sequence U = [u1, . . . , uℓ] ∈Rℓ×d, write
+A(U) = AttS,C
+ N −1
+1
+(U)
+
+,
+(74)
+where N −1
+1
+acts tokenwise. In the numerical procedure, A(U) is evaluated via the paired
+inversion (73).
+Constructing the observations.
+Fix positive numbers a1, . . . , ak, and vary q in the
+symmetric sequence
+Uu0(q) = [q + a1u0, q −a1u0, . . . , q + aku0, q −aku0, q].
+(75)
+The last token is q, and each preceding pair has the same midpoint q. The implementation
+uses three pairs, giving seven tokens. We choose q, u0, and a1, . . . , ak so that every
+normalized token lies in Bd and the corresponding physical sequence, obtained by applying
+N −1
+1
+to each token, belongs to the query domain X.
+For a fixed direction u0, form V , T ∈RH×d with rows
+V [h, ·] = u0Ch,
+T [h, ·] = u0S⊤
+h ,
+h = 1, . . . , H,
+(76)
+and set
+th = qShu⊤
+0 = qT [h, ·]⊤.
+(77)
+The scores of q + aju0 and q −aju0 are qShq⊤+ ajth and qShq⊤−ajth, respectively.
+The final token has score qShq⊤. The common score qShq⊤cancels from the softmax
+weights. The weights assigned to q + aju0, q −aju0, and the final token q are therefore
+eajth
+z(th),
+e−ajth
+z(th) ,
+1
+z(th),
+(78)
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+23
+respectively, where
+z(t) = 1 +
+k
+X
+j=1
+ eajt + e−ajt
+= 1 + 2
+k
+X
+j=1
+cosh(ajt).
+(79)
+Here the term 1 corresponds to the final token. The softmax-weighted average of the
+normalized tokens in this head is therefore
+q + Pk
+j=1
+
+eajth(q + aju0) + e−ajth(q −aju0)
+
+z(th)
+= q + ψ(th)u0,
+ψ(t) =
+2 Pk
+j=1 aj sinh(ajt)
+1 + 2 Pk
+j=1 cosh(ajt)
+.
+(80)
+Thus each head contributes qCh + ψ(qT [h, ·]⊤) V [h, ·]. Summing over heads and subtract-
+ing the aggregate term gives
+Yu0(q) := A(Uu0(q)) −qM
+=
+H
+X
+h=1
+ψ
+ qT [h, ·]⊤
+V [h, ·] = ψ(qT ⊤)V ,
+(81)
+where ψ acts on each coordinate. The function ψ is known from the chosen token offsets
+and is odd. In particular,
+ψ′(0) =
+2 Pk
+j=1 a2
+j
+1 + 2k
+> 0.
+(82)
+The common structure across queries.
+The Jacobian of the true response (acting on
+row perturbations from the right) is
+J(q) = DYu0(q) = T ⊤D(q)V ,
+D(q) = diag
+ ψ′(qT ⊤)
+
+.
+(83)
+Changing q therefore changes only the diagonal factor. The left and right factors remain
+the same.
+To recover the rows of V , we first remove the common left factor T ⊤. Since J(q) has
+rank at most H, this is done after reducing it to an H × H matrix.
+Proposition 4 (Separating the head value directions). Suppose that V , T ∈RH×d
+have row rank H. Let q0, . . . , qs be points at which the query construction is defined
+in a neighborhood, and suppose that their exact derivative matrices J(q0), . . . , J(qs) are
+available. Use q0 as the reference point and assume that D(q0) is invertible.
+For head h, define the derivative ratio
+λh(q) = ψ′ qT [h, ·]⊤
+ψ′ q0T [h, ·]⊤.
+(84)
+For every pair of distinct heads h̸ = g, assume that at least one evaluation point qj,
+1 ≤j ≤s, satisfies λh(qj)̸ = λg(qj). Then the derivative matrices determine the unordered
+set of lines {span(V [h, ·]) : 1 ≤h ≤H}.
+Proof. The rank assumptions imply that J(q0) has rank H. Moreover, its column space
+equals the row space of T , and its row space equals the row space of V . An SVD of J(q0)
+therefore provides matrices
+W , U ∈Rd×H,
+W ⊤W = U ⊤U = IH,
+(85)
+
+
+24
+Transformer Block Extraction under Finite Precision
+whose columns form orthonormal bases of these two spaces, respectively. In particular, W
+and U can be computed from the reference derivative without knowing T or V .
+Express the unknown factors in these bases by setting
+L = T W ,
+R = V U.
+(86)
+Both matrices have size H × H. Because the columns of W and U span the row spaces of
+T and V , respectively,
+T = LW ⊤,
+V = RU ⊤.
+(87)
+The full row ranks of T and V then imply that L and R are invertible.
+For each evaluation point, form the compressed matrix
+B(q) := W ⊤J(q)U
+= W ⊤T ⊤D(q)V U
+= L⊤D(q)R.
+(88)
+The factors L and R remain unknown, but B(q) is computed from the derivative and the
+two known bases. At the reference point, B(q0) = L⊤D(q0)R is invertible. Consequently,
+left-multiplying by its inverse removes the common left factor:
+A(q) := B(q0)−1B(q)
+=
+ R−1D(q0)−1L−⊤
+L⊤D(q)R
+= R−1D(q0)−1D(q)R.
+(89)
+The middle matrix is diagonal, and its h-th diagonal entry is λh(q).
+Equation (89) gives
+R[h, ·] A(qj) = λh(qj) R[h, ·],
+j = 1, . . . , s.
+(90)
+Thus every row of R is a left eigenvector of all the matrices A(qj). The separation
+assumption ensures that these common left-eigenvector directions cannot mix different
+heads. Indeed, write any nonzero common left eigenvector as cR, with eigenvalue µj for
+A(qj). Then c[h]λh(qj) = µjc[h] for every h and j. If both c[h] and c[g] were nonzero,
+this would force λh(qj) = λg(qj) at every evaluation point, contrary to the assumption.
+Hence c has exactly one nonzero coordinate. The common left-eigenvector directions are
+therefore precisely the row directions of R.
+Let p1, . . . , pH be the recovered common left eigenvectors.
+Since each common
+eigenspace is one-dimensional, there exist a permutation π and nonzero scalars c1, . . . , cH
+such that ph = chR[π(h), ·]. Right-multiplying by U ⊤gives
+phU ⊤= chR[π(h), ·] U ⊤= chV [π(h), ·] UU ⊤= chV [π(h), ·].
+(91)
+The last equality holds because every true head vector lies in the row space spanned by U.
+Thus the lifted vectors phU ⊤have the correct head directions, with an unknown nonzero
+multiplier for each head.
+Collect the lifted row vectors phU ⊤as the rows of P ∈RH×d. To determine these
+multiples, use the known aggregate map M. Since V [h, ·] = u0Ch, the rows of V satisfy
+H
+X
+h=1
+V [h, ·] = u0
+ H
+X
+h=1
+Ch
+!
+= u0M.
+(92)
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+25
+Thus the scaled rows of P must sum to the known vector u0M. Writing their scaling
+coefficients as the row vector γ ∈RH, solve
+γP = u0M,
+V = diag(γ)P .
+(93)
+The system is consistent because each true head vector lies on one recovered line. The
+rows of P are linearly independent, so the scaling coefficients are unique. Consequently,
+V is recovered up to the ordering of its heads.
+With V fixed under the selected head ordering, it remains to determine T . At a general
+input q, the exact derivative satisfies
+J(q) = T ⊤D(q)V ,
+D(q) = diag
+ ψ′(qT [1, ·]⊤), . . . , ψ′(qT [H, ·]⊤)
+
+.
+(94)
+Although V has been recovered, the diagonal coefficients still depend on the unknown
+score vectors. Thus removing V alone does not directly give T ⊤.
+To make these coefficients known, choose q = 0, while keeping the offset direction
+u0 fixed. For every head, 0T [h, ·]⊤= 0, so all diagonal entries become the same known
+positive number:
+D(0) = ψ′(0)IH,
+ψ′(0) =
+2 Pk
+j=1 a2
+j
+1 + 2k
+> 0.
+(95)
+Consequently, the derivative at this point simplifies to
+J(0) = T ⊤ ψ′(0)IH
+
+V = ψ′(0)T ⊤V .
+(96)
+Given this exact derivative, the score vectors follow by a linear solve. Since V has row
+rank H, V V † = IH. Right-multiplying by V † and dividing by ψ′(0) therefore gives
+T ⊤=
+1
+ψ′(0)J(0)V †.
+(97)
+The columns of this matrix recover the rows of T in the same head ordering as V .
+Fitting the head vectors from function values.
+For each sampled input qi, we obtain an
+Attention output through Section 5.1 and form
+yi = A
+ Uu0(qi)
+
+−qiM.
+(98)
+To estimate derivatives from these function values, we fit a polynomial containing linear
+and cubic terms in input and output subspaces estimated from the data. Only odd-
+degree terms are used, matching the symmetry of the response in (81). Differentiating
+the fitted polynomial gives approximate Jacobian matrices. Following the construction
+in Proposition 4, we compress these matrices and approximately diagonalize them in a
+common basis to obtain initial head value directions. Their scales are fitted using the
+known sum u0M, giving an initial matrix V0.
+To initialize the score vectors, we use the linear behavior of the response near the origin.
+Since ψ(0) = 0, the approximation ψ(t) ≈ψ′(0)t gives
+Yu0(q) = ψ(qT ⊤)V ≈q ψ′(0)T ⊤V
+|
+{z
+}
+J(0)
+for q near 0.
+(99)
+Thus the coefficient of this linear approximation is the origin derivative needed in (97).
+We estimate J(0) from the observed input–output pairs by solving
+J0 = argmin
+J∈Rd×d
+X
+i
+∥qiJ −yi∥2
+2.
+(100)
+
+
+26
+Transformer Block Extraction under Finite Precision
+Together with V0, this gives the initial score matrix
+T ⊤
+0 =
+1
+ψ′(0)J0V †
+0 .
+(101)
+The linear approximation omits the nonlinear dependence of the response on q. We
+therefore refine (V0, T0) by fitting the full model ψ(qiT ⊤)V to the original observations
+yi. For a fixed trial matrix T , every scalar coefficient ψ(qiT [h, ·]⊤) is known, and the
+prediction P
+h ψ(qiT [h, ·]⊤) V [h, ·] is linear in V . The matrix V is obtained by regularized
+least squares, with the constraint 1HV = u0M (where 1H = (1, . . . , 1) ∈R1×H) enforcing
+the known sum.
+Substituting the fitted V into the objective leaves only T as the nonlinear variable.
+This is variable projection [GP73]: whenever T changes, V is recomputed by the linear
+solve. The reduced objective is optimized by damped Gauss–Newton steps, whose linear
+least-squares systems are solved using LSMR [FS11]. Candidate fits are compared on
+separate selection samples and checked for numerical rank. The resulting matrices V , T
+are used in the next subsection to reconstruct the value matrices.
+5.3
+Recovering the Value Matrices with Two-Token Queries
+Section 5.2 recovers V [h, ·] = u0Ch and T [h, ·] = u0S⊤
+h for a fixed direction u0. These
+rows describe the action of each head along that direction. To recover the full matrices Ch,
+we now vary the token displacement and use the recovered matrices V , T to separate the
+resulting head contributions. All normalized sequences below are chosen so that applying
+N −1
+1
+to each token gives a physical query in X.
+Two-token observations.
+For a normalized final token q and a displacement w, define
+U2(q, w) = [q + 2w, q].
+(102)
+For head h, the first token’s score exceeds the final token’s score by 2qShw⊤. Writing
+th = qShw⊤, the first token therefore receives weight
+e2th
+1 + e2th = 1 + tanh(th)
+2
+.
+(103)
+The weighted average of the two normalized tokens is
+1 + tanh(th)
+2
+(q + 2w) + 1 −tanh(th)
+2
+q
+= q + w + tanh(th)w.
+(104)
+Right-multiplying by Ch, summing over heads, and subtracting the known term (q +w)M
+gives
+Z(q, w) := A
+ U2(q, w)
+
+−(q + w)M
+=
+H
+X
+g=1
+tanh(qSgw⊤) wCg.
+(105)
+This response contains the value vectors wCg, but they are still mixed across heads. The
+next construction separates one head at a time.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+27
+Separating one head.
+Fix a direction u0 for which V , T ∈RH×d have row rank H, and
+assume H < d. Let U0 ∈Rd×H have orthonormal columns spanning the row space of V .
+Define
+N0 = Id −U0U ⊤
+0 ,
+u0CgN0 = 0
+(g = 1, . . . , H).
+(106)
+Thus right-multiplying by N0 removes every component in the space spanned by the
+known vectors u0Cg.
+To select head h, let eh be the h-th standard basis row vector of RH and choose
+qh = γheh(T ⊤)†,
+γh > 0.
+(107)
+Because T ⊤has full column rank, (T ⊤)†T ⊤= IH and qhT ⊤= γheh. Consequently,
+qhSgu⊤
+0 = qhT [g, ·]⊤=
+(
+γh,
+g = h,
+0,
+g̸ = h.
+(108)
+The fixed displacement u0 therefore produces a nonzero score difference only for the
+selected head.
+For a further displacement u, use the two sequences
+Uh,±(u) = [qh + 2(u0 ± u), qh].
+(109)
+The values of γh and u are chosen so that both physical queries belong to X. Combine
+their responses as
+dh(u) := 1
+2
+ Z(qh, u0 + u) −Z(qh, u0 −u)
+
+N0.
+(110)
+Proposition 5 (Cancellation of the other heads). Under the preceding full-rank and
+query conditions, suppose that V , T , M and the Attention responses are exact. For every
+permitted displacement u, let βh = qhShu⊤. Then
+dh(u) =
+sinh(2γh)
+cosh(2γh) + cosh(2βh)uChN0.
+(111)
+In particular, the contributions of all heads g̸ = h cancel.
+Proof. For each head g, write αg = qhSgu⊤
+0 and βg = qhSgu⊤. Substituting w = u0 ± u
+into (105) gives
+Z(qh, u0 ± u) =
+H
+X
+g=1
+tanh(αg ± βg)(u0 ± u)Cg.
+(112)
+After right-multiplying by N0, every term containing u0Cg vanishes. Taking the half-
+difference therefore yields
+dh(u) =
+H
+X
+g=1
+tanh(αg + βg) + tanh(αg −βg)
+2
+uCgN0.
+(113)
+For g̸ = h, equation (108) gives αg = 0. The corresponding coefficient is (tanh(βg) +
+tanh(−βg))/2 = 0. For g = h, we have αh = γh, and
+tanh(γh + βh) + tanh(γh −βh)
+2
+=
+sinh(2γh)
+cosh(2γh) + cosh(2βh).
+(114)
+Only the selected head remains, proving the claim.
+
+
+28
+Transformer Block Extraction under Finite Precision
+The remaining coefficient depends on the unknown score matrix through βh. Dividing
+by the known quantity tanh(γh) gives
+dh(u)
+tanh(γh) = κh(u) uChN0,
+κh(u) :=
+cosh(2γh) + 1
+cosh(2γh) + cosh(2βh).
+(115)
+Using cosh(2βh)−1 = 2 sinh2(βh) and cosh(2γh)+cosh(2βh) ≥cosh(2γh)+1 = 2 cosh2(γh),
+the multiplicative scale defect satisfies
+0 ≤1 −κh(u) =
+2 sinh2(βh)
+cosh(2γh) + cosh(2βh) ≤sinh2(βh)
+cosh2(γh) = O(β2
+h).
+(116)
+Because βh = qhShu⊤scales linearly with ∥u∥2, shrinking the displacement radius controls
+the bias quadratically, with exact limit limε→0 dh(εu)/(ε tanh γh) = uChN0. At the finite
+displacement norms used to balance precision noise, the left-hand side of (115) serves
+as a slightly biased estimate of uChN0. The resulting matrices from this stage and the
+subsequent CUR step initialize the complete-block refinement in Section 5.5, which further
+reduces their disagreement with the observed block outputs.
+Using the recovered head vectors, aggregate map, and Attention outputs, we form
+dh(ui) over a retained set of displacements u1, . . . , un spanning Rd and fit the projected
+value matrix Ph = ChN0 by linear least squares:
+Ph = argmin
+P ∈Rd×d
+n
+X
+i=1
+uiP −dh(ui)
+tanh(γh)
+
+2
+2
+.
+(117)
+Combining different directions.
+The projection N0 removes the component of each
+output in the row space of V . Consequently, the projected matrix from one direction does
+not determine the full Ch. Repeat the construction for b ≥2 directions u0,1, . . . , u0,b. For
+direction a ∈{1, . . . , b}, let Va ∈RH×d be the recovered value matrix along u0,a, and
+write
+Va = span{u0,aCh : 1 ≤h ≤H},
+Na = Id −UaU ⊤
+a ,
+Ph,a = ChNa,
+(118)
+where the columns of Ua form an orthonormal basis of Va. Different directions remove
+different output components, allowing the remaining observations to be combined.
+The head ordering may differ between directions. Use the first direction to fix the head
+labels. For another direction a, the projected image of its fixed vector satisfies
+u0,aPh,1 = u0,aChN1.
+(119)
+The right-hand side can also be obtained by applying N1 to the recovered rows of Va.
+Thus, if Va[k, ·] denotes the vector with local label k, its matching head is determined by
+u0,aPh,1 = Va[πa(h), ·] N1.
+(120)
+This comparison matches the action of a head on the same input vector across the two
+constructions.
+Proposition 6 (Combining projected value matrices). Suppose that the head matrices Va
+and projected maps Ph,a for all b directions are known exactly. For every a ≥2, assume
+that the rows Va[k, ·] N1, 1 ≤k ≤H, are pairwise distinct. Assume further that
+b\
+a=1
+Va = {0}.
+(121)
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+29
+Then (120) determines the head correspondence uniquely. After aligning the head labels,
+each value matrix is uniquely recovered as
+Ch =
+ b
+X
+a=1
+Ph,a
+! b
+X
+a=1
+Na
+!−1
+.
+(122)
+The recovered matrices share the head ordering chosen for the first direction.
+Proof. The true correspondence satisfies (120). The assumed distinctness of the projected
+head vectors makes this correspondence unique.
+To establish invertibility in (122), let x ∈Rd. Each Na is an orthogonal projector, so
+x
+ b
+X
+a=1
+Na
+!
+x⊤=
+b
+X
+a=1
+∥xNa∥2
+2.
+(123)
+The right-hand side vanishes exactly when x belongs to every Va. By (121), this occurs
+only for x = 0. Hence the sum of the projectors is positive definite and invertible. Finally,
+b
+X
+a=1
+Ph,a = Ch
+ b
+X
+a=1
+Na
+!
+,
+(124)
+which gives the reconstruction formula and its uniqueness.
+For numerical reconstruction, the head correspondence is chosen by a one-to-one
+matching that minimizes the discrepancies between the vectors in (120). The left-hand
+vectors are estimated from the two-token observations at the other fixed directions, or from
+the fitted projected maps. After matching, we solve (124) and truncate each resulting matrix
+to its leading r singular components, giving rank-at-most-r value matrices C1, . . . , CH.
+These matrices are used next to separate the head weights and reconstruct the score
+matrices.
+5.4
+Recovering the Score Matrices
+Once the value matrices have been recovered with consistent head labels, the two-token
+response can be used to separate the score measurements of all heads. The rank bound
+rank(Sh) ≤r then allows these measurements to be combined through a low-rank recon-
+struction.
+Recovering the individual score measurements.
+For a displacement w, form the known
+matrix V (w) ∈RH×d with rows
+V (w)[h, ·] = wCh,
+h = 1, . . . , H.
+(125)
+The two-token identity in (105) becomes
+Z(q, w) = τ(q, w)V (w),
+τ(q, w)[h] = tanh(qShw⊤).
+(126)
+Here the output vector and the rows of V (w) are known. Only the H scalar coefficients
+in the row vector τ(q, w) remain unknown. If V (w) has row rank H, the linear system
+has the unique solution
+τ(q, w) = Z(q, w)V (w)†.
+(127)
+Each coefficient lies in (−1, 1). Applying the inverse function
+artanh(t) = 1
+2 log 1 + t
+1 −t,
+−1 < t < 1,
+(128)
+
+
+30
+Transformer Block Extraction under Finite Precision
+therefore gives
+qShw⊤= artanh
+ Z(q, w)V (w)†
+[h]
+
+,
+h = 1, . . . , H.
+(129)
+Thus one two-token Attention observation provides one bilinear measurement of every
+score matrix. The ordering of these measurements is fixed by the rows of V (w), and hence
+by the recovered value matrices.
+Collecting two sets of matrix measurements.
+Choose an integer k with r ≤k ≤d, and
+two sets of known orthonormal row directions, stacked as the rows of
+Qtest = [q1, . . . , qk] ∈Rk×d,
+Utest = [u1, . . . , uk] ∈Rk×d.
+(130)
+Let e1, . . . , ed be the standard basis row vectors of Rd. Use positive scale factors α, β to
+control the sizes of the displacement and the final token, respectively. Choose them so
+that β + 2α <
+√
+d and all resulting physical queries belong to X.
+For the first set, use (q, w) = (βqa, αej), with a = 1, . . . , k and j = 1, . . . , d. After
+recovering the bilinear measurement by (129), divide by the known factor αβ. This gives
+(βqa)Sh(αej)⊤
+αβ
+= qaShe⊤
+j .
+(131)
+Collecting these values over a, j gives
+Lh = QtestSh ∈Rk×d,
+(132)
+with rows Lh[a, ·] = qaSh.
+For the second set, use (q, w) = (βei, αub), with i = 1, . . . , d and b = 1, . . . , k. The
+same procedure gives
+(βei)Sh(αub)⊤
+αβ
+= eiShu⊤
+b .
+(133)
+These values form
+Rh = ShU ⊤
+test ∈Rd×k,
+(134)
+with columns Rh[·, b] = Shu⊤
+b .
+The two measured matrices also determine
+Kh = LhU ⊤
+test = QtestRh = QtestShU ⊤
+test ∈Rk×k.
+(135)
+Its entry Kh[a, b] = qaShu⊤
+b is shared by the two constructions, so computing Kh requires
+no additional queries.
+The following reconstruction applies the CUR identity in these chosen coordinates
+[HH21]. Its rank condition requires the two sets of directions to preserve the full rank of
+the score matrix.
+Proposition 7 (Low-rank score reconstruction). Suppose that the value matrices, aggregate
+map, and Attention observations are exact, and that all queries above belong to the permitted
+domain. Assume that V (w) has row rank H for every displacement used in the two query
+sets. For each head, let rh = rank(Sh) ≤r, and assume rank(Kh) = rh. Then
+Sh = RhK†
+hLh,
+h = 1, . . . , H.
+(136)
+The recovered score matrices have the same head ordering as the recovered value matrices.
+The construction uses at most 2kd two-token Attention evaluations.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+31
+Proof. The full-rank condition on V (w) makes each coefficient vector in (127) unique.
+Consequently, the two query sets recover Lh and Rh exactly.
+Fix a head h. Since Rh = ShU ⊤
+test and Kh = QtestRh,
+rank(Kh) ≤rank(Rh) ≤rank(Sh) = rh.
+(137)
+The assumed rank of Kh makes all these ranks equal. Thus Rh and Sh have the same
+column space, and there exists a matrix Xh such that
+Sh = RhXh,
+Lh = QtestSh = KhXh.
+(138)
+Moreover, ker(Rh) ⊆ker(Kh).
+Their equal ranks imply equal nullspaces.
+Since
+Kh(Ik −K†
+hKh) = 0, every column of Ik −K†
+hKh also belongs to ker(Rh). Hence
+RhK†
+hKh = Rh, and
+RhK†
+hLh = RhK†
+hKhXh = RhXh = Sh.
+(139)
+Finally, each query set contains kd pairs, and each pair supplies measurements for all
+heads simultaneously. This gives the stated query count.
+In the implementation, choosing k = min(d, 2r) limits the number of Attention evalua-
+tions in this score-recovery stage (given {Ch}H
+h=1) to
+2kd ≤4rd = 4d2
+H ,
+d = Hr.
+(140)
+Each evaluation is synthesized through the paired inversion procedure of Section 5.1.
+Numerical reconstruction.
+In the presence of noise, we clip the unmixed coefficients
+strictly within (−1, 1) before applying artanh. To avoid amplifying noise in the pseu-
+doinverse, we truncate Kh = LhU ⊤
+test to its leading r singular components Kh,r and set
+Sh = RhK†
+h,rLh. The resulting matrices {Sh, Ch} serve as the initialization for joint
+refinement.
+5.5
+Joint Refinement from Complete-Block Outputs
+The recovered Attention matrices and FFN parameters provide an initial estimate of the
+complete block. To improve this estimate, we fit its predictions directly to the observed
+block outputs, without converting these observations into Attention labels.
+Let θ = ({Sh, Ch}H
+h=1, ϑ), where ϑ contains the FFN parameters, and let Fθ denote
+the block (5) evaluated at θ. For each fitting sequence Xi, let yi ∈Rd denote the returned
+last-token output. The refinement minimizes
+L(θ) =
+1
+2nd
+n
+X
+i=1
+∥Fθ(Xi) −yi∥2
+2 + µ2
+2
+
+H
+X
+h=1
+Ch −M
+
+2
+F
+,
+µ ≥0,
+(141)
+subject to rank(Sh) ≤r and rank(Ch) ≤r, where M is the aggregate value map recovered
+in Stage 1. The first term compares complete-block predictions with the returned vectors.
+The second keeps the aggregate value map close to its Stage 1 estimate, without imposing
+exact equality.
+Refinement first adjusts the Attention matrices while keeping the recovered FFN fixed,
+and then jointly adjusts the Attention and FFN parameters. At each iteration, a damped
+Gauss–Newton step is computed using LSMR [FS11]. The solver uses Jacobian–vector
+
+
+32
+Transformer Block Extraction under Finite Precision
+Table 3: End-to-end block query complexity of the four-stage extraction pipeline (d = Hr).
+Stage 3 counts assume direct paired inversion (2 block queries per Attention evaluation);
+occasional path subdivisions add 2 queries per inserted intermediate point.
+Stage
+Block queries
+Asymptotic
+Default setting
+Stage 1: Aggregate value map M
+ReLU (§3.1)
+2nd
+O(d)
+24d (n = 12)
+SwiGLU (§4.1)
+8 + 2νd (FP16: 8 + 6νd)
+O(d)
+8 + 128d / 8 + 384d (ν = 64)
+Stage 2: Coupled FFN G
+ReLU (§3.2)
+N one-token
+O(m)
+max(5120, 160m)
+SwiGLU (§4.2)
+N opposite one-token
+O(m)
+max(4608, 36m)
+Stage 3: Shared multi-head Attention Sh, Ch
+Head separation (§5.1–§5.2)
+16 + 2b · O(d)
+O(d)
+16 + 180d (b = 3)
+Value stitching (§5.3)
+4bH(3d + b)
+O(Hd)
+36H(d + 1) (b = 3)
+CUR score recovery (§5.4)
+4kd ≤8rd = 8d2/H
+O(d2/H)
+4kd (k = min(d, 2r))
+Stage 4: Complete-block refinement (§5.5)
+Stage 4a (Attention)
+fitting + selection
+O(d)
+max(960, 50d)
+Stage 4b (Joint block)
+0 (reuses Stage 4a)
+0
+0
+Total (scheduled)
+Qscheduled = O(m + Hd + d2/H)
+see Table 4
+and transposed Jacobian–vector products computed from the reconstructed block, without
+storing the full Jacobian or requesting target-model derivatives.
+Updates are parameterized in low-rank coordinates, and each trial Attention matrix
+is truncated to rank at most r via SVD. At each step, we use backtracking line search
+to ensure L decreases, reducing the damping after an accepted step and increasing it
+otherwise. Both stages run for a bounded number of iterations, and we select the final
+candidate (including the initial estimate) that minimizes the last-token output error on a
+separate selection set. Once the fitting and selection responses are collected, the entire
+refinement is offline and requires no additional target queries.
+5.6
+End-to-End Query Complexity
+We now summarize the oracle query complexity of the complete four-stage attack across
+Sections 3–5, counting each submission of an input sequence X ∈X returning F(X) ∈Rd
+as one block query. Table 3 lists the query count of each stage (with each Stage 3 Attention
+evaluation using two paired block queries ±X when no path subdivision is needed),
+together with the default sampling sizes used in Section 6.
+Combining the fixed sampling schedules across all four stages gives
+Qtotal = Qscheduled + 2Npath,
+Qscheduled = O
+ m + (H + r)d
+
+= O
+
+m + Hd + d2
+H
+
+,
+(142)
+where d = Hr and Npath counts any intermediate path points adaptively inserted during
+paired inversion in Section 5.1. To put (142) in perspective, a full Transformer block
+contains Θ(d2 + md) scalar parameters (4d2 Attention weights plus 2md + m + d for ReLU
+or 3md for SwiGLU, along with 2d normalization gains), while each oracle query returns a
+d-dimensional vector F(X) ∈Rd. Stages 1, 2, 3a, and 4 scale linearly in d or m: Stage 1
+queries O(d) rays or orthonormal frames, Stage 2 collects N = O(m) one-token FFN
+pairs (supplying Nd = Θ(md) scalar observations), and Stage 4 uses O(d) multi-token
+sequences. Within Stage 3, two-token value isolation scales as O(Hd) across b = 3 anchor
+directions, and low-rank CUR score recovery uses at most 4kd ≤8d2/H paired queries
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+33
+(Proposition 7), avoiding naive O(d2) full-matrix probing whenever H > 1. Consequently,
+as d and m grow, the ratio of block queries to scalar parameters decreases steadily below
+one (reaching 0.26–0.47 queries per parameter at d = 256, m = 1024 in Section 6).
+All iterative numerical solvers—including iterative scale refinement (S = 6 steps in
+Section 3.1), wider-network fitting, hyperplane merging, smoothed Hessian SVD, Gauss–
+Newton updates, and Stage 4b joint refinement—operate entirely offline and incur zero
+additional oracle queries. Across all experiments at d ≥64 in Section 6, direct paired
+inversion succeeds with Npath = 0, so the empirical query counts match the scheduled
+closed-form totals in Table 3 exactly.
+6
+Experiments
+We evaluate the attack on Transformer blocks with biased ReLU or bias-free SwiGLU
+FFNs, each containing two pre-RMSNorm layers and two residual connections. The
+experiments cover five token dimensions, d ∈{16, 32, 64, 128, 256}, with four or eight
+Attention heads and FFN widths ranging from 32 to 1024. Table 4 lists the configurations
+and raw block parameter counts (up to 788,224 for ReLU and 1,049,088 for SwiGLU).
+Target projections are drawn i.i.d. with Qh, Kh, Vh, Oh ∼N(0, 1/d) and non-trivial
+RMSNorm gains γ1, γ2 ∼U(0.75, 1.25); FFN weights use A1 ∼N(0, 1/d), b1 ∼N(0, 0.22),
+A2 ∼N(0, 1/m), b2 ∼N(0, 0.022) for ReLU, and Ag, Au ∼N(0, 1/d), A ∼N(0, 1/m)
+for SwiGLU, with ϵ1 = ϵ2 = 10−5. Each target executes the unmerged raw Q/K/V /O
+and dual pre-RMSNorm computation graph entirely in native FP64, FP32, FP16, or BF16
+arithmetic, returning only the last-token output vector, while the extracted effective block
+is evaluated in FP64. We evaluate two independent random targets per configuration for
+d ∈{16, 32, 64, 128} and one target at d = 256 (72 end-to-end runs in total across both
+FFN families and all four precisions), with all 72/72 runs completing successfully. The
+implementation, benchmark configurations, and saved results are publicly available at
+https://github.com/XXXX.
+Table 4 summarizes extraction accuracy and query cost. Parameter errors are mea-
+sured against the native-quantized effective parameters after Hungarian head and neuron
+matching and FFN scale normalization: M reports the Stage 1 relative Frobenius error;
+FFN, Attention, and Block report the final post-refinement errors, where FFN is the worst
+per-neuron relative error across all m matched neurons (together with the output bias
+for ReLU), Attention is the worst per-head relative Frobenius error across all H matched
+heads, and Block error is the holdout relative L2 error against native target outputs on
+256 independent standard Gaussian length-five sequences, and query counts record all
+complete-block vector queries across all extraction stages (including calibration, retries,
+and selection sets).
+Across all 72 runs, the maximum block output errors are 2.20 × 10−15 in FP64,
+5.49 × 10−7 in FP32, 0.11% in FP16, and 0.82% in BF16. Although larger blocks require
+more queries, the vector query count per parameter decreases with scale, reaching 0.26–0.47
+at d = 256.
+7
+Conclusion
+We presented a cryptanalytic extraction method for a complete Transformer block with two
+pre-RMSNorm layers, two residual connections, and either a biased ReLU or a bias-free
+SwiGLU FFN. Using only chosen input sequences and their last-token outputs, the method
+reconstructs the effective Attention and FFN parameters. Aggregate value-map recovery
+provides the observations needed for FFN extraction, while paired inversion connects the
+recovered FFN to a shared multi-head Attention reconstruction method. Joint refinement
+
+
+34
+Transformer Block Extraction under Finite Precision
+Table 4: End-to-end extraction accuracy and query cost. Errors and query counts are
+maxima over the evaluated targets for each configuration.
+Model
+Query Cost
+Relative Error
+Configuration
+FFN
+Params. Precision Queries
+Queries /
+param.
+M
+FFN
+Attn.
+Block
+d = 16, H = 4
+r = 4, m = 32
+ReLU
+2,128
+FP64
+12,356
+5.81 1.13e-15 4.13e-15 3.93e-15 7.19e-16
+FP32
+12,356
+5.81 3.69e-07 2.04e-06 1.83e-07 1.24e-07
+FP16
+12,362
+5.81 5.11e-04 9.79e-03 8.06e-04 6.64e-04
+BF16
+12,344
+5.80 4.62e-03 8.91e-02 7.67e-03 5.35e-03
+SwiGLU
+2,592
+FP64
+13,486
+5.20 6.98e-16 3.05e-15 3.89e-15 8.06e-16
+FP32
+13,486
+5.20 1.85e-08 5.12e-07 1.75e-07 1.67e-07
+FP16
+17,582
+6.78 6.47e-04 2.14e-03 9.02e-04 8.61e-04
+BF16
+13,486
+5.20 1.36e-03 2.75e-02 8.27e-03 6.49e-03
+d = 32, H = 4
+r = 8, m = 32
+ReLU
+6,272
+FP64
+20,334
+3.24 1.28e-15 4.74e-15 1.79e-15 7.92e-16
+FP32
+20,334
+3.24 4.27e-07 2.75e-06 1.99e-07 1.60e-07
+FP16
+20,316
+3.24 5.17e-04 1.21e-02 8.76e-04 7.04e-04
+BF16
+20,196
+3.22 4.37e-03 6.04e-02 7.33e-03 5.72e-03
+SwiGLU
+7,232
+FP64
+22,888
+3.16 7.36e-16 3.26e-15 1.95e-15 9.45e-16
+FP32
+22,888
+3.16 2.24e-08 1.99e-07 2.17e-07 1.96e-07
+FP16
+31,080
+4.30 5.76e-04 1.04e-03 9.90e-04 8.51e-04
+BF16
+22,888
+3.16 1.27e-03 6.47e-03 7.61e-03 6.75e-03
+d = 64, H = 8
+r = 8, m = 256
+ReLU
+49,600
+FP64
+80,048
+1.61 1.65e-15 1.26e-14 4.57e-15 1.48e-15
+FP32
+80,048
+1.61 5.51e-07 2.76e-06 2.68e-07 2.45e-07
+FP16
+80,048
+1.61 5.15e-04 1.23e-02 9.02e-04 7.49e-04
+BF16
+80,048
+1.61 4.01e-03 4.98e-02 7.10e-03 5.99e-03
+SwiGLU
+65,664
+FP64
+54,968
+0.84 1.07e-15 9.29e-15 4.53e-15 1.61e-15
+FP32
+54,968
+0.84 2.87e-08 5.27e-07 2.85e-07 3.14e-07
+FP16
+71,352
+1.09 5.95e-04 1.86e-03 9.51e-04 9.58e-04
+BF16
+54,968
+0.84 1.29e-03 1.25e-02 7.45e-03 7.59e-03
+d = 128, H = 8
+r = 16, m = 512
+ReLU
+197,504
+FP64
+167,984
+0.85 2.19e-15 1.23e-14 4.18e-15 1.83e-15
+FP32
+167,984
+0.85 6.75e-07 2.63e-06 3.93e-07 3.20e-07
+FP16
+167,984
+0.85 5.00e-04 1.01e-02 1.00e-03 7.68e-04
+BF16
+167,984
+0.85 4.01e-03 3.41e-02 8.10e-03 6.19e-03
+SwiGLU
+262,400
+FP64
+117,816
+0.45 1.16e-15 7.99e-14 3.71e-15 2.16e-15
+FP32
+117,816
+0.45 3.81e-08 5.49e-07 4.10e-07 3.96e-07
+FP16
+150,584
+0.57 6.06e-04 1.70e-03 1.10e-03 9.84e-04
+BF16
+117,816
+0.45 1.31e-03 9.72e-03 8.73e-03 7.87e-03
+d = 256, H = 8
+r = 32, m = 1024
+ReLU
+788,224
+FP64
+368,432
+0.47 2.51e-15 1.23e-14 3.19e-15 1.78e-15
+FP32
+368,432
+0.47 8.75e-07 2.73e-06 7.30e-07 4.55e-07
+FP16
+368,432
+0.47 4.99e-04 1.15e-02 1.39e-03 8.14e-04
+BF16
+368,432
+0.47 3.97e-03 3.07e-02 1.11e-02 6.63e-03
+SwiGLU 1,049,088
+FP64
+268,088
+0.26 1.64e-15 2.57e-15 3.37e-15 2.20e-15
+FP32
+268,088
+0.26 5.19e-08 6.33e-07 7.47e-07 5.49e-07
+FP16
+333,624
+0.32 5.87e-04 1.19e-03 1.50e-03 1.07e-03
+BF16
+268,088
+0.26 1.29e-03 8.26e-03 1.16e-02 8.16e-03
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+35
+then improves agreement with the complete-block outputs.
+Experiments cover five block sizes in native FP64, FP32, FP16, and BF16 arithmetic,
+with token dimensions up to d = 256, eight Attention heads, and FFN widths up to
+m = 1024. The largest SwiGLU block contains over one million parameters. Across
+the tested configurations, block output errors are at most 2.20 × 10−15, 5.49 × 10−7,
+1.07 × 10−3, and 8.16 × 10−3 in the four formats, respectively. At the largest tested scale,
+extraction requires approximately 0.26–0.47 complete-block queries per model parameter.
+These results demonstrate that the combined normalization, residual, Attention, and FFN
+structure can be extracted with small output error across the tested numerical formats.
+Future work.
+Future directions include extending the method to multiple coupled Trans-
+former blocks, incorporating positional encodings and grouped-query Attention, and
+evaluating larger blocks from trained language models.
+Disclosure of Generative AI Use.
+In accordance with the IACR Generative AI Policy
+(revised 2026-11-10), this work carries the designation Substantial AI contribution.
+Large language model assistants were used during the research workflow to assist with
+drafting and revising manuscript text and notation, drafting and checking intermediate
+mathematical derivations and proofs, and implementing, debugging, and optimizing the
+numerical solver, experimental harness, and verification scripts. All research directions,
+algorithmic design choices, mathematical claims, proofs, experimental evaluations, and
+reported results were directed, audited, independently verified, and approved by the human
+authors, who take full responsibility for the correctness and integrity of all content.
+References
+[ACF+26]
+Gorka Abad, Claude Carlet, Ermes Franch, Stjepan Picek, and Vincent Rijmen.
+Beyond scalar probes: Exploiting vector-valued outputs in ReLU networks for
+signature extraction, 2026. URL: https://arxiv.org/abs/2609.35487v1,
+arXiv:2609.35487.
+[BCL99]
+Mary Ann Branch, Thomas F. Coleman, and Yuying Li. A subspace, interior,
+and conjugate gradient method for large-scale bound-constrained minimization
+problems. SIAM Journal on Scientific Computing, 21(1):1–23, 1999. doi:
+10.1137/S1064827595289108.
+[BSHK26]
+Satwik Bhattamishra, Kulin Shah, Michael Hahn, and Varun Kanade. Provably
+learning attention with queries.
+In Proceedings of the 43rd International
+Conference on Machine Learning, volume 306 of Proceedings of Machine
+Learning Research, pages 7980–7998. PMLR, 2026. URL: https://proceedi
+ngs.mlr.press/v306/bhattamishra26a.html.
+[CJM20]
+Nicholas Carlini, Matthew Jagielski, and Ilya Mironov. Cryptanalytic extrac-
+tion of neural network models. In Daniele Micciancio and Thomas Ristenpart,
+editors, Advances in Cryptology – CRYPTO 2020, pages 189–218, Cham, 2020.
+Springer International Publishing. doi:10.1007/978-3-030-56877-1_7.
+[FS11]
+David Chin-Lung Fong and Michael Saunders. LSMR: An iterative algorithm
+for sparse least-squares problems. SIAM Journal on Scientific Computing,
+33(5):2950–2971, 2011. doi:10.1137/10079687X.
+[GP73]
+G. H. Golub and V. Pereyra.
+The differentiation of pseudo-inverses and
+nonlinear least squares problems whose variables separate. SIAM Journal on
+Numerical Analysis, 10(2):413–432, 1973. doi:10.1137/0710036.
+
+
+36
+Transformer Block Extraction under Finite Precision
+[HH21]
+Keaton Hamm and Longxiu Huang. Perturbations of CUR decompositions.
+SIAM Journal on Matrix Analysis and Applications, 42(1):351–375, 2021.
+doi:10.1137/19M128394X.
+[Hug]
+Hugging Face. Transformers documentation: How caching works. Accessed:
+December 2, 2026. URL: https://huggingface.co/docs/transformers/m
+ain/en/cache_explanation.
+[HZRS16]
+Kaiming He, Xiangyu Zhang, Shaoqing Ren, and Jian Sun. Deep residual
+learning for image recognition. In Proceedings of the IEEE Conference on
+Computer Vision and Pattern Recognition, pages 770–778, 2016. URL: https:
+//www.cv-foundation.org/openaccess/content_cvpr_2016/html/He_D
+eep_Residual_Learning_CVPR_2016_paper.html.
+[KB15]
+Diederik P. Kingma and Jimmy Lei Ba. Adam: A method for stochastic
+optimization. In International Conference on Learning Representations, 2015.
+URL: https://arxiv.org/abs/1412.6980.
+[KK26]
+Sunyeop Kim and Insung Kim. Provably learning multi-head attention with
+queries, 2026. Version 3, 24 August 2026. URL: https://arxiv.org/abs/26
+08.03294v3, arXiv:2608.03294.
+[Leb26]
+Jiří Lebl. Basic analysis I: Introduction to real analysis, volume I, 2026. Version
+6.3, May 15, 2026. URL: https://www.jirka.org/ra/realanal.pdf.
+[LMC+26]
+Xiaoen Lin, Ruijie Ma, Yi Chen, Hongbo Yu, Anyu Wang, and Xiaoyun Wang.
+Cryptanalytic extraction of multilayer transformers. Cryptology ePrint Archive,
+Paper 2026/3082, 2026. URL: https://eprint.iacr.org/2026/3082.
+[LN89]
+Dong C. Liu and Jorge Nocedal. On the limited memory BFGS method
+for large scale optimization. Mathematical Programming, 45:503–528, 1989.
+doi:10.1007/BF01589116.
+[NH10]
+Vinod Nair and Geoffrey E. Hinton. Rectified linear units improve restricted
+boltzmann machines. In Proceedings of the 27th International Conference on
+Machine Learning, pages 807–814, 2010. URL: https://icml.cc/2010/pap
+ers/432.pdf.
+[Pen55]
+Roger Penrose. A generalized inverse for matrices. Mathematical Proceedings
+of the Cambridge Philosophical Society, 51(3):406–413, 1955. doi:10.1017/
+S0305004100030401.
+[RG27]
+Lewis F. Richardson and J. Arthur Gaunt. The deferred approach to the
+limit. part I. single lattice. part II. interpenetrating lattices. Philosophical
+Transactions of the Royal Society of London. Series A, Containing Papers of
+a Mathematical or Physical Character, 226:299–361, 1927. doi:10.1098/rsta
+.1927.0008.
+[SF26]
+Chunhui Shi and Xinwen Fu. Cryptanalytic extraction of isolated bias-free
+GLU feed-forward blocks by antipodal separation, 2026. Version 1. URL:
+https://arxiv.org/abs/2608.06631v1, arXiv:2608.06631.
+[Sha20]
+Noam Shazeer.
+GLU variants improve transformer, 2020.
+URL: https:
+//arxiv.org/abs/2002.05202, arXiv:2002.05202.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+37
+[VSP+17]
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones,
+Aidan N Gomez, Łukasz Kaiser, and Illia Polosukhin. Attention is all you
+need.
+In I. Guyon, U. Von Luxburg, S. Bengio, H. Wallach, R. Fergus,
+S. Vishwanathan, and R. Garnett, editors, Advances in Neural Information
+Processing Systems, volume 30. Curran Associates, Inc., 2017. URL: https:
+//proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547
+dee91fbd053c1c4a845aa-Paper.pdf.
+[WLW+26] Sunan Wang, Hao Lei, Longxiang Wei, Qun Liu, Kai Hu, and Meiqin Wang.
+Cryptanalytic extraction of multi-head softmax attention models. Cryptology
+ePrint Archive, Paper 2026/1678, 2026. URL: https://eprint.iacr.org/
+2026/1678.
+[XZW26]
+Duo Xu, Liu Zhang, and Zilong Wang. Finite-precision error analysis of
+cryptanalytic model extraction. Cryptology ePrint Archive, Paper 2026/1943,
+2026. URL: https://eprint.iacr.org/2026/1943.
+[ZS19]
+Biao Zhang and Rico Sennrich. Root mean square layer normalization. In
+H. Wallach, H. Larochelle, A. Beygelzimer, F. d’Alché Buc, E. Fox, and
+R. Garnett, editors, Advances in Neural Information Processing Systems,
+volume 32. Curran Associates, Inc., 2019. URL: https://proceedings.neur
+ips.cc/paper_files/paper/2019/file/1e8a19426224ca89e83cef47f1e
+7f53b-Paper.pdf.
+A
+Proof of Proposition 1
+Proof of Proposition 1. Let 1n = (1, . . . , 1), t = (t1, . . . , tn), and ϕ(ξ) ∈Rn with ϕ(ξ)[i] =
+φξ(ti) be row vectors, form Z(ξ) = [1⊤
+n , t⊤, ϕ(ξ)⊤] ∈Rn×3, and stack y(t1), . . . , y(tn) as
+rows of Y ∈Rn×d. By (9), for any ξ > 0,
+Y = Z(ρ)
+
+
+c∗
+k
+w∗
+
+= Z(ξ)
+
+
+c∗
+k
+w∗
+
++
+ ϕ(ρ) −ϕ(ξ)
+⊤w∗.
+(143)
+Since Z(ρ) has full column rank 3 and Z(ξ) varies smoothly with ξ > 0, Z(ξ) keeps full
+column rank 3 on an open neighborhood of ρ, where Z(ξ)†Z(ξ) = I3. Taking the second
+row of Z(ξ)†Y with e2 = (0, 1, 0) gives the unique solution for k(ξ):
+k(ξ) = e2Z(ξ)†Y = k + α(ξ)w∗,
+α(ξ) := e2Z(ξ)† ϕ(ρ) −ϕ(ξ)
+⊤.
+(144)
+At ξ = ρ, α(ρ) = 0, which gives k(ρ) = k and Φ(ρ) = ∥k∥2
+2/d = ρ, proving (1).
+Near ρ > 10−18, the floor in (11) is inactive, so the update reduces to ξs+1 = Φ(ξs).
+Since ∂ξφξ(ti) = −1
+2φξ(ti)3 and ϕ(ρ) −ϕ(ρ) = 0, differentiating α and Φ at ξ = ρ yields
+Φ′(ρ) = 2kw⊤
+∗
+d
+α′(ρ) = kw⊤
+∗
+d
+e2Z(ρ)†ϕ3(ρ)⊤,
+ϕ3(ρ)[i] = φρ(ti)3.
+(145)
+If |Φ′(ρ)| < 1, continuity of Φ′ yields r0 > 0 for any η ∈(|Φ′(ρ)|, 1) such that |Φ′(ξ)| ≤η
+for all ξ ∈Iρ = [ρ −r0, ρ + r0] ⊂(10−18, ∞). By the mean value theorem, |Φ(ξ) −ρ| =
+|Φ(ξ) −Φ(ρ)| ≤η|ξ −ρ| on Iρ, so Φ(Iρ) ⊆Iρ and induction gives |ξs −ρ| ≤ηs|ξ0 −ρ|.
+Continuity of k(ξ) then gives k(s) →k, and setting ηS|ξ0 −ρ| ≤δ gives (13).
+
+
+38
+Transformer Block Extraction under Finite Precision
+Asymptotic scaling of |Φ′(ρ)|.
+Note the exact algebraic identity
+φρ(ti)3 = 3ρ−1φρ(ti) −2ρ−3/2 +
+ φρ(ti) −ρ−1/22 φρ(ti) + 2ρ−1/2
+.
+(146)
+Let r ∈Rn be the row vector collecting the last term across i = 1, . . . , n.
+Because
+1⊤
+n and ϕ(ρ)⊤are the first and third columns of Z(ρ), we have e2Z(ρ)†1⊤
+n = 0 and
+e2Z(ρ)†ϕ(ρ)⊤= 0, so e2Z(ρ)†ϕ3(ρ)⊤= e2Z(ρ)†r⊤. Fix k, w∗(hence ρ > 0) and distinct
+sample locations 0 < t1 < · · · < tn. Subtracting ρ−1/21⊤
+n from the third column of Z(ρ)
+and rescaling it by ρt2
+1/ϵ2 leaves the second row e2Z(ρ)† unchanged and converges to
+a full-rank matrix as ϵ2 →0; hence ∥e2Z(ρ)†∥2 = O(1), while ∥r∥2 = O
+ (ϵ2/(ρt2
+1))2
+.
+Consequently, with k, w∗, t1, . . . , tn fixed, |Φ′(ρ)| = O
+ (ϵ2/(ρt2
+1))2
+as ϵ2 →0 (with the
+implicit constant proportional to |kw⊤
+∗|/d).
+B
+Anchored Continuation for Attention Observations
+This appendix concerns exact responses and the true FFN function G. It applies to either
+FFN branch. Let X(τ) be a continuous input path as in Section 5.1. Its true first residual
+z(τ) is continuous and satisfies y(τ) = PG(z(τ)). The following proposition provides a
+sufficient condition for following this solution from a known starting point.
+Proposition 8 (Anchored local continuation). Let zj = z(τj) be known exactly at the
+start of a path segment [τj, τj+1]. For rj > 0, let Kj = B(zj, rj). Suppose that Aj ∈R2d×d
+is a known nonzero matrix and 0 ≤qj < 1 is a known constant satisfying
+(z −z′) −
+ PG(z) −PG(z′)
+
+Aj
+
+2 ≤qj∥z −z′∥2
+(147)
+for every z, z′ ∈Kj. Suppose also that a known vj ≥0 satisfies
+∥y(τ) −y(σ)∥2 ≤vj|τ −σ|
+(τ, σ ∈[τj, τj+1]).
+(148)
+Set cj = (1 −qj)/∥Aj∥2, and assume
+vj(τj+1 −τj) < cjrj/2.
+(149)
+Then zj+1 := z(τj+1) belongs to B(zj, rj/2) and is the unique solution of PG(z) = y(τj+1)
+in Kj. Moreover, the iteration
+z(0) = zj,
+z(n+1) = z(n) −
+ PG(z(n)) −y(τj+1)
+
+Aj
+(150)
+stays in Kj and converges to zj+1, with
+∥z(n) −zj+1∥2 ≤qn
+j ∥zj −zj+1∥2 ≤qn
+j rj/2.
+(151)
+For n = 0, the factor q0
+j is understood to be 1.
+Proof. By the triangle inequality and (147),
+(1 −qj)∥z −z′∥2 ≤∥Aj∥2∥PG(z) −PG(z′)∥2.
+(152)
+Thus
+∥PG(z) −PG(z′)∥2 ≥cj∥z −z′∥2
+(z, z′ ∈Kj),
+(153)
+so PG is one-to-one on Kj.
+
+
+Jiaqi Zheng, Zirui Chen, Xiaoyang Dong
+39
+The true residual path starts at the center zj. If it left Kj, continuity would give a first
+boundary point z(σ0), with σ0 ∈[τj, τj+1]. Applying (153) to this point and the center
+would give
+∥y(σ0) −y(τj)∥2 ≥cjrj.
+(154)
+However, the response-path bound and the step condition give
+∥y(σ0) −y(τj)∥2 ≤vj(σ0 −τj) < cjrj/2,
+(155)
+a contradiction. The whole segment therefore stays inside Kj. At its endpoint,
+∥zj+1 −zj∥2 ≤∥y(τj+1) −y(τj)∥2
+cj
+< rj/2.
+(156)
+The endpoint solves the paired equation by definition, and injectivity proves uniqueness in
+Kj.
+Define
+Tj(z) = z −
+ PG(z) −y(τj+1)
+
+Aj.
+(157)
+It fixes zj+1, while (147) implies
+∥Tj(z) −Tj(z′)∥2 ≤qj∥z −z′∥2
+(z, z′ ∈Kj).
+(158)
+The closed ball Dj = B(zj+1, rj/2) is contained in Kj and contains zj. Since Tj fixes
+its center and contracts distances by at most qj, it maps Dj into itself. The contraction
+mapping principle [Leb26, Theorem 7.6.2] therefore gives convergence to zj+1. Applying
+the contraction inequality repeatedly proves (151).
+If a finite partition of [0, 1] satisfies these conditions at every step, take each successive
+residual to be the limit of (150). Starting with (68), induction recovers the true residual
+at every partition point. The final residual minus xℓis therefore the exact Attention
+output. Under finite-precision perturbations, the numerical behavior of this continuation
+is evaluated empirically in Section 6.
+Verifying the condition in a smooth neighborhood.
+Suppose that PG is continuously
+differentiable near Kj, and that
+σmin
+ DPG(zj)
+
+≥σj > 0,
+∥DPG(z) −DPG(zj)∥2 ≤λj∥z −zj∥2
+(z ∈Kj).
+(159)
+Take Aj = DPG(zj)† ∈R2d×d. Then DPG(zj)Aj = I and ∥Aj∥2 ≤1/σj. For z, z′ ∈Kj,
+set ξ(s) = z′ + s(z −z′). The whole segment lies in Kj. Integration along this segment
+yields
+(z −z′) −
+ PG(z) −PG(z′)
+
+Aj
+=
+Z 1
+0
+(z −z′)
+
+I −DPG(ξ(s))Aj
+
+ds.
+(160)
+The integrand is bounded using (159), giving
+(z −z′) −
+ PG(z) −PG(z′)
+
+Aj
+
+2 ≤λjrj
+σj
+∥z −z′∥2.
+(161)
+Thus (147) holds with qj = λjrj/σj < 1 whenever λjrj < σj. These bounds concern the
+whole chosen neighborhood. At a ReLU activation boundary, this smooth argument need
+not apply; the proposition remains applicable if its difference inequality can be established
+directly.
+
+
+40
+Transformer Block Extraction under Finite Precision
+Constructing the input path.
+For a target sequence with ui = N1(xi), interpolate the
+normalized tokens from the common starting vector q:
+ui(τ) = (1 −τ)q + τui,
+X(τ) = [N −1
+1
+(u1(τ)), . . . , N −1
+1
+(uℓ(τ))].
+(162)
+Here the inverse is
+N −1
+1
+(u) =
+√ϵ1 u
+p
+1 −∥u∥2
+2/d
+,
+∥u∥2 <
+√
+d.
+(163)
+If the physical tokens must satisfy ∥xi∥2 ≤R, let R1 = R/
+p
+ϵ1 + R2/d. When ∥q∥2 ≤R1
+and ∥ui∥2 ≤R1, convexity of this ball gives ∥ui(τ)∥2 ≤R1 <
+√
+d. Consequently,
+∥N −1
+1
+(ui(τ))∥2
+2 =
+ϵ1∥ui(τ)∥2
+2
+1 −∥ui(τ)∥2
+2/d ≤R2.
+(164)
+The negated path satisfies the same norm bound. Without a token-norm bound, convexity
+of Bd suffices to define the path whenever its endpoints lie in this ball. Any other restrictions
+in X, including the permitted sequence length, must also hold along the path.
+Proposition 8 analyzes fixed-matrix correction under exact observations. In practice,
+the numerical solver in Section 5.1 accelerates local convergence by solving bounded
+least-squares subproblems with updated Jacobians and adaptive path subdivision.

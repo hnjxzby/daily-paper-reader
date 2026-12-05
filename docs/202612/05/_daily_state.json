@@ -1,0 +1,313 @@
+{
+  "date": "20261205",
+  "date_label": "",
+  "generated_at": "2026-12-05 02:12:37 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.36820v1",
+      "route": "202612/05/2611.36820v1-defending-fcg-based-malware-detectors-against-metamorphic-android-variants-via-llm-powered-code-refactoring",
+      "title": "Defending FCG-Based Malware Detectors Against Metamorphic Android Variants via LLM-Powered Code Refactoring",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "基于函数调用图的图方法安卓恶意软件检测及LLM重构防御",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2612.04847v1",
+      "route": "202612/05/2612.04847v1-prompt-injection-as-a-systemic-vulnerability-in-llm-based-tools-threat-models-empirical-analysis-and-mitigation-strategies",
+      "title": "Prompt Injection as a Systemic Vulnerability in LLM-Based Tools: Threat Models, Empirical Analysis, and Mitigation Strategies",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "将提示注入形式化为LLM工具中的系统性漏洞",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.36904v1",
+      "route": "202612/05/2611.36904v1-paper2skill-compiling-jailbreak-research-into-reusable-and-evidence-grounded-evaluation-skills",
+      "title": "Paper2Skill: Compiling Jailbreak Research into Reusable and Evidence-Grounded Evaluation Skills",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "将越狱研究编译为可复用的评估技能",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.37857v1",
+      "route": "202612/05/2611.37857v1-monitoring-activations-for-real-time-detection-of-cyber-misuse",
+      "title": "Monitoring Activations for Real-Time Detection of Cyber Misuse",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "通过激活监控检测大模型的有害滥用",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.38261v1",
+      "route": "202612/05/2611.38261v1-prompt-injection-in-aviation-notam-assessment-relayed-authority-expert-adjudication-and-coded-field-defences",
+      "title": "Prompt Injection in Aviation NOTAM Assessment: Relayed Authority, Expert Adjudication and Coded Field Defences",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "航空NOTAM评估中的间接提示注入",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.39274v1",
+      "route": "202612/05/2611.39274v1-retokenization-reveals-the-gap-between-semantics-and-behavior",
+      "title": "Retokenization Reveals the Gap Between Semantics and Behavior",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "对抗性分词可绕过安全对齐",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.40062v1",
+      "route": "202612/05/2611.40062v1-how-to-backdoor-llms-via-hardware-model-co-attack",
+      "title": "How to Backdoor LLMs via Hardware Model Co-Attack?",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "通过软硬件协同攻击在大模型中植入后门",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.40302v1",
+      "route": "202612/05/2611.40302v1-safe-in-its-own-words-self-guided-safety-alignment-for-multimodal-reasoning-models",
+      "title": "Safe in Its Own Words: Self-Guided Safety Alignment for Multimodal Reasoning Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "针对多模态越狱的自我引导安全对齐",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.41281v1",
+      "route": "202612/05/2611.41281v1-jailfloweval-a-workflow-safety-benchmark-for-llm-driven-enterprise-service-workflows",
+      "title": "JailFlowEval: A Workflow-Safety Benchmark for LLM-Driven Enterprise Service Workflows",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "面向LLM驱动工作流的越狱意图传播安全基准",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2612.00254v1",
+      "route": "202612/05/2612.00254v1-what-do-evaluations-of-llm-defenses-report-an-audit-of-papers-on-jailbreak-and-prompt-injection-defenses",
+      "title": "What Do Evaluations of LLM Defenses Report? An Audit of Papers on Jailbreak and Prompt Injection Defenses",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "审计越狱与提示注入防御论文的评估方式",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2612.00822v1",
+      "route": "202612/05/2612.00822v1-parse-dont-read-grammar-based-monitoring-and-its-limits-for-tracing-untrusted-instructions-in-ai-agent-actions",
+      "title": "Parse, Don't Read: Grammar-Based Monitoring and Its Limits for Tracing Untrusted Instructions in AI Agent Actions",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "基于语法结构监控AI智能体中的不可信指令劫持",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.37917v1",
+      "route": "202612/05/2611.37917v1-training-with-honeypots-reshaping-how-llms-fail-under-adversarial-attacks",
+      "title": "Training with Honeypots: Reshaping How LLMs Fail Under Adversarial Attacks",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向大模型安全的对抗红队与防御",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.40293v1",
+      "route": "202612/05/2611.40293v1-steeringframes-innocuous-changes-that-steer-multimodal-language-models",
+      "title": "SteeringFrames: Innocuous Changes that Steer Multimodal Language Models",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "用无害扰动诱导多模态大模型产生有害行为",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.40801v1",
+      "route": "202612/05/2611.40801v1-one-space-two-views-aligning-static-and-dynamic-android-malware-analysis-with-contrastive-text-embeddings-for-cross-view-forensic-linking",
+      "title": "One Space, Two Views: Aligning Static and Dynamic Android Malware Analysis with Contrastive Text Embeddings for Cross-View Forensic Linking",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "对齐安卓恶意软件静态与动态分析以关联样本",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2612.00737v2",
+      "route": "202612/05/2612.00737v2-a-closer-look-at-the-quality-of-npm-dataset-for-malicious-code-detection",
+      "title": "A Closer Look at the Quality of NPM Dataset for Malicious Code Detection",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "恶意代码检测数据集的实证研究",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.37357v1",
+      "route": "202612/05/2611.37357v1-bhashaguard-robust-transformer-models-for-hindi-language-under-stealthy-poisoning-attacks",
+      "title": "BhashaGuard: Robust Transformer Models for Hindi Language under Stealthy Poisoning Attacks",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对Transformer模型的数据投毒攻击",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.39341v2",
+      "route": "202612/05/2611.39341v2-cryptanalytic-extraction-on-a-single-full-transformer-block-with-arbitrary-precision",
+      "title": "Cryptanalytic Extraction on a Single Full Transformer Block with Arbitrary Precision",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对完整Transformer块的模型提取攻击，属大模型安全威胁",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2611.41116v1",
+      "route": "202612/05/2611.41116v1-reranker-helps-but-not-enough-towards-strong-poisoning-attacks-against-retrieval-augmented-generation",
+      "title": "Reranker Helps, but Not Enough: Towards Strong Poisoning Attacks Against Retrieval-Augmented Generation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对RAG的强数据投毒攻击",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    },
+    {
+      "paper_id": "2612.00092v1",
+      "route": "202612/05/2612.00092v1-assessing-the-robustness-of-defense-frameworks-against-data-attacks-on-ai-systems",
+      "title": "Assessing the Robustness of Defense Frameworks Against Data Attacks on AI Systems",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "综述针对AI系统数据投毒的防御框架",
+      "first_seen_at": "2026-12-05 02:12:37 UTC",
+      "updated_at": "2026-12-05 02:12:37 UTC"
+    }
+  ]
+}
