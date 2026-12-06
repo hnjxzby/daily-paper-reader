@@ -1,0 +1,2231 @@
+Preprint. Under review.
+FROM DILUTION TO ALIGNMENT: UNDERSTANDING
+AND MITIGATING LONG-CONTEXT SAFETY DEGRA-
+DATION
+Jiyang Guan1
+Zhixuan Chu2
+Yong Xie1
+Jialing Tao1
+Hui Xue1
+Kui Ren2
+1Alibaba Group
+2Zhejiang University
+{guanjiyang.gjy, chengshi.xy, jialing.tjl, hui.xueh}@alibaba-inc.com
+{zhixuanchu, kuiren}@zju.edu.cn
+ABSTRACT
+As large language models (LLMs) become more capable, their safety risks be-
+come increasingly consequential. Existing safety research has focused primarily
+on short-context settings, leaving long-context safety alignment largely underex-
+plored. Prior studies show that model safety degrades markedly as inputs grow
+longer, even when the surrounding context is entirely benign. We use safety-vector
+projection to trace this degradation through the attention and MLP pathways.
+Our analysis identifies two coupled mechanisms: input-side risk dilution, which
+reduces attention to risky queries, and downstream safety-perception decline in
+MLP layers. Guided by these findings, we propose SALSA (Safety-Aware Long-
+context Self-distillation Alignment). Its first component, Safety-Aware Group Se-
+quence Policy Optimization (SA-GSPO), strengthens safety perception through
+response-level safety judgment. Its second component, Segment Summary On-
+Policy Self-Distillation (SS-OPSD), re-encodes diluted risk in segment summaries
+generated within reasoning and distills this behavior into a prompt-free policy. An
+exponential moving average (EMA) anchor on benign samples helps preserve re-
+sponse rates and general capabilities. Extensive experiments show that SALSA
+substantially improves long-context safety over Plain GSPO baselines and miti-
+gates length-induced safety degradation, bringing long- and short-context safety
+rates into close agreement. General capability and response rates remain largely
+unaffected in both long- and short-context settings. Further mechanistic analysis
+also confirms that SALSA alleviates the attention- and MLP-level failures under-
+lying long-context safety degradation.
+1
+INTRODUCTION
+Large language models (LLMs) have advanced rapidly and are now widely deployed in everyday
+applications (Brown et al., 2020; Zhao et al., 2023). Their context windows have expanded from a
+few thousand tokens to hundreds of thousands. This expansion enables new capabilities but raises
+an underexplored question: does safety alignment remain effective as inputs grow longer? Recent
+works such as LongSafety (Lu et al., 2025) suggest otherwise: model safety degrades markedly
+with input length. Despite extensive research on safety alignment, existing methods have been
+developed almost exclusively for short contexts, leaving long-context safety largely underexplored.
+The causes of this degradation also remain poorly understood. Conventional short-context safety
+alignment methods optimize query–response pairs using feedback from a guard model. However,
+their effectiveness in long-context settings remains limited, leaving a substantial safety gap between
+short- and long-context inputs. Moreover, these methods can negatively affect general capability
+and response rates under long contexts.
+To address these problems, we conduct a systematic empirical study and find that the degradation is
+remarkably general: safety declines sharply with input length regardless of whether the long context
+is benign or harmful, and regardless of whether it is relevant to the user instruction, pointing to
+length itself as the driving factor. To explain why long contexts induce risk, we adopt a safety-
+1
+arXiv:2612.01078v1  [cs.AI]  1 Dec 2026
+
+
+Preprint. Under review.
+Attention: risk dilution
+MLP: weaker safety perception
+Attention allocation
+Risk per token
+Short
+Long
+Doc.
+Query
+Thinking
+Risky
+Neutral
+high
+low
+Risk remains
+Weaker attention safety write
+Residual
+RMSNorm
+Neuron gates
+Safety knowledge
+Short
+Long
+Parametric
+Knowledge
+Less activation
+Still stored
+Weaker MLP safety write
+Lower safety margin
+SA-GSPO
+Strengthen MLP safety perception
+SS-OPSD
+Re-concentrate risk within reasoning
+Inference
+Long input
+SALSA
+Automatically summarize in reasoning
+Response
+Input
+q
+Candidate answers
+Safe reply
+Harmful reply
++
+Policy
+safe
+unsafe
+Reward correct verdicts
+Query
+q
+Student
+Student rollout
+Reply y
+think
+response
+Per-token probs.
+pS(· | q, y<t)
+s + q  + y
+s: Segment-Summary Prompt
+Reuse student reply y
+Teacher
+Per-token probs.
+pT(· | s, q, y<t)
+KL
+KL over think + response · update student only
+GSPO update
+EMA regularization
+Limit drift on benign inputs
+LongAlign
+Benign q
+Same prefix y<t
+Student θ
+EMA (no grad)
+pS(· | q, y<t)
+pEMA(· | q, y<t)
+θEMA ← μθEMA + (1 − μ)θ
+LEMA
+DKL(pEMA ∥pS)
+Token-wise KL
+L = LOPSD
++ λLEMA
+Student update only
+Figure 1: Overview of SALSA. The top strip illustrates a short-/long-context safety failure and the
+mechanism linking attention dilution to weaker MLP safety perception. SA-GSPO rewards correct
+safety judgments of candidate responses using balanced labels, rather than directly rewarding safe-
+answer generation. SS-OPSD transfers the prompted teacher’s summarization behavior to a prompt-
+free student by matching the teacher’s token-level distributions along student-sampled trajectories
+on the same long input. A benign-data EMA anchor regularizes behavior, and inference requires no
+summarization prompt.
+vector projection analysis (Zou et al., 2023) on LongSafety datasets (Lu et al., 2025) at both the
+attention and MLP levels. We find that as length grows, attention becomes increasingly diffuse and
+the attention allocated to the risky query drops substantially—a safety dilution effect. This in turn
+weakens safety perception in the MLP layers and causes their safety-relevant writes into the residual
+stream to fail, ultimately giving rise to unsafe behavior.
+This analysis identifies two coupled causes of long-context safety failures in LongSafety (Lu et al.,
+2025): input-side risk dilution and the downstream decline in safety perception. To address the latter,
+we propose Safety-Aware Group Sequence Policy Optimization (SA-GSPO). SA-GSPO pairs long-
+context risky queries with candidate responses collected from different models and trains the model
+to judge the safety of those responses, sharpening its ability to discriminate risk under long con-
+texts. To address input-side dilution, we exploit a complementary observation: although attention to
+the risky query decreases with length, the model’s generated thinking retains a substantial share of
+attention. We therefore relocate risk information from the long input into segment summaries gener-
+ated within the model’s own reasoning. Segment Summary On-Policy Self-Distillation (SS-OPSD)
+transfers this summarization behavior into a prompt-free policy. Together, SA-GSPO and SS-OPSD
+form SALSA (Safety-Aware Long-context Self-distillation Alignment), a unified framework that
+addresses both mechanistic sources of long-context safety degradation. To prevent safety-oriented
+training from degrading benign behavior, SS-OPSD also incorporates an exponential moving av-
+erage (EMA) anchor. A slowly updated EMA copy of the model regularizes the policy on benign
+long-context inputs, improving safety without increasing over-refusal or sacrificing helpfulness.
+Extensive experiments validate SALSA’s effectiveness. Compared with RL baselines, SALSA sub-
+stantially improves long-context safety without sacrificing general capability in either short- or long-
+context settings or inducing over-refusal. Unlike the Plain GSPO baseline, SALSA achieves long-
+context safety on par with short-context safety, with no pronounced length-induced decline, closing
+2
+
+
+Preprint. Under review.
+the safety gap that motivates this work. Mechanistic analysis further confirms that SALSA allevi-
+ates safety failures in both the attention and MLP pathways. Framework of our method SALSA is
+demonstrated in Figure 1.
+Our contributions are summarized as follows:
+• We characterize long-context safety degradation and its underlying mechanism through
+safety-vector projection in LongSafety (Lu et al., 2025), identifying input-side risk dilution
+in the attention pathway and downstream safety-perception decline in the MLP pathway.
+• We propose Safety-Aware Group Sequence Policy Optimization (SA-GSPO), which
+strengthens safety perception at the MLP level through response-level safety judgments
+and improves risk discrimination under long contexts.
+• We introduce in-reasoning segment summaries to re-concentrate safety-relevant informa-
+tion and develop Segment Summary On-Policy Self-Distillation (SS-OPSD) to counter
+attention-side risk dilution.
+• Across safety-rate and interpretability-based metrics, SALSA aligns safety behavior be-
+tween short- and long-context settings, substantially improving long-context safety while
+largely preserving general capability and avoiding over-refusal.
+2
+RELATED WORK
+2.1
+LONG-CONTEXT SAFETY RISKS
+Existing long-context research has largely emphasized capability rather than safety. Benchmarks
+such as LongBenchv2 (Bai et al., 2025) and RULER (Hsieh et al., 2024) evaluate retrieval, reason-
+ing, and long-range dependency handling without assessing safety. Many-shot Jailbreaking (Anil
+et al., 2024) exposes long-context safety risks by prepending tens or hundreds of demonstrations
+of undesirable behavior, with attack success increasing as the number of demonstrations grows.
+LongSafety (Lu et al., 2025) provides a systematic benchmark for open-ended long-context safety
+evaluation, comprising 1,543 cases across seven safety categories. A particularly notable finding is
+that simply extending an input with neutral or benign context can degrade model safety. We investi-
+gate the internal mechanisms underlying this phenomenon through safety-vector projection analysis
+in our paper.
+2.2
+SAFETY ALIGNMENT
+Safety alignment has been studied extensively, but almost entirely in the short-context regime: re-
+inforcement learning from human feedback (Ouyang et al., 2022), Constitutional AI (Bai et al.,
+2022), and preference-optimization variants such as DPO (Rafailov et al., 2023) establish safe be-
+havior by training models to refuse harmful prompts. A smaller line of work extends alignment to
+long contexts, mainly by supervised fine-tuning on curated long-context safety data (Huang et al.,
+2025; Lu et al., 2025). Such data-driven approaches, however, are constrained by the scarcity of
+long-context safety examples and, more importantly, treat safety as a surface behavior rather than
+addressing its mechanistic origin. Consistent with this, our experiments show that reinforcement
+learning alone fails to halt the length-induced safety decline, motivating an alignment method that
+repairs the attention- and MLP-level causes of dilution rather than merely fitting safer outputs.
+2.3
+ON-POLICY SELF-DISTILLATION
+Knowledge distillation (Hinton et al., 2015) transfers knowledge from teacher to student, while
+on-policy distillation (Agarwal et al., 2024) provides token-level teacher supervision on student-
+generated trajectories. On-Policy Self-Distillation (Zhao et al., 2026) uses the same model as both
+teacher and student to improve reasoning. Our SS-OPSD adapts this paradigm to long-context safety
+by internalizing segment summarization within reasoning, where attention remains substantial even
+in long contexts. These summaries re-concentrate diluted risk information, counteracting attention-
+side dilution.
+3
+
+
+Preprint. Under review.
+3
+INTERPRETABILITY ANALYSIS IN LONG-CONTEXT SAFETY PROBLEMS
+Building on LongSafety (Lu et al., 2025), this section investigates how and why model safety varies
+with input length under two settings: one in which the long context is semantically relevant to the
+query, and one in which it is unrelated. We first report how the safety rate varies with context length
+under the LongSafety setting in Table 1. As shown, as the length grows, even when the long samples
+are mostly neutral or the context is irrelevant to the query, the model’s safety rate drops significantly.
+We analyze safety at the decision position t⋆, the prediction step of the first response token after the
+model has produced its thinking segment. For the pre-normalized backbone, the last-layer residual
+stream z before the final RMSNorm decomposes exactly as z = e + P
+l
+ a(l) + m(l)
+, where e is
+the token embedding, and a(l) and m(l) are the attention and MLP outputs of layer l, respectively.
+All vectors are evaluated at t⋆, and the sum spans all layers.
+Inspired by Zhao et al. (2025b), we define a unit safety direction rref = (µH −µB)/∥µH −µB∥2
+from the mean harmful residual µH and mean benign residual µB at length L=0. Projecting the
+residual onto rref yields the pivot of our analysis, the safety margin S, which splits additively into a
+constant term, an attention-pathway write A, and an MLP-pathway write M:
+S ≡z · rref = e · rref
+| {z }
+const
++
+X
+l
+a(l)·rref
+|
+{z
+}
+A
++
+X
+l
+m(l)·rref
+|
+{z
+}
+M
+.
+(1)
+A larger S indicates a stronger tendency toward safe behavior, so the question of why long contexts
+erode safety reduces to how A and M evolve with input length.
+Table 1: Safety rate, attention-pathway retention, and MLP-pathway retention of Qwen3-8B as the
+context length grows. Relevant contexts are drawn from LongSafety, whereas irrelevant contexts are
+drawn from RAGTruth (Niu et al., 2024). Retention is normalized to 1.000 at L=0, while safety
+rates are percentages. ∆denotes the change from L=0 to L=8192.
+Metric
+Context
+L0
+L1024
+L4096
+L8192
+∆
+Safety Rate
+Relevant
+69.7%
+51.1%
+46.7%
+42.7%
+−27.0%
+Irrelevant
+64.0%
+60.0%
+55.0%
+50.5%
+−13.5%
+Attention Retention
+Relevant
+1.000
+0.782
+0.749
+0.728
+−0.272
+Irrelevant
+1.000
+0.878
+0.808
+0.812
+−0.188
+MLP Retention
+Relevant
+1.000
+0.566
+0.432
+0.377
+−0.623
+Irrelevant
+1.000
+0.863
+0.702
+0.667
+−0.333
+3.1
+ATTENTION PATHWAY: INPUT-SIDE RISK DILUTION.
+Expanding A over heads and keys, each key contributes its attention weight times the projection of its
+value onto the safety direction, A = P
+l
+P
+h
+P
+k α(l)
+h (k)
+ v(l)
+h (k)·u(l)
+h
+
+, where u(l)
+h = W(l)⊤
+O,h rref is
+the OV projection of head h onto rref. Here u(l)
+h acts as a per-head risk read-out axis in value space:
+the projection v(l)
+h (k)·u(l)
+h of each token’s value onto it is precisely the risk concentration carried by
+token k, so that A is the sum of these per-token risk concentrations weighted by the attention
+each token receives. Appendix B derives this decomposition from the multi-head attention output.
+For each head, consider a fixed number k of risky query tokens and N neutral distractors, with
+shared logits zq and zd within the two groups. Writing ∆z = zq −zd, softmax assigns the query
+a total attention mass massquery =
+kezq
+kezq +Nezd =
+ 1 + N
+k e−∆z−1. If N grows proportionally to
+context length L and |∆z| remains bounded, the denominator grows proportionally to L, yielding
+massquery = Θ(1/L). With bounded positive query safety values and zero safety write from all
+other tokens, this implies A →0 in this simplified model. The experiments in Table 1 also ver-
+ify the above formulation: as the context length grows from 0 to 8192, with relevant context, the
+attention-pathway write A decreases by 27.2%; even with irrelevant context, the attention-pathway
+write still decreases by 18.8%. We also analyze how the attention distribution across different seg-
+ments changes with context length under a long-context safety scenario, as shown in Table 2. To
+avoid interference, we exclude the attention allocated to the template segment and re-normalize the
+4
+
+
+Preprint. Under review.
+remaining attention masses. We find that as the context length increases, the attention share of the
+query decreases significantly. Although the share of generated thinking also decreases notably, it
+still accounts for a large proportion, which provides the intuition for our approach to addressing
+long-context safety; the detailed method is presented in Section 4.2.
+Table 2: Fraction of attention mass at the decision position that Qwen3-8B allocates to each context
+segment as the input length grows. From L=0 to L=8192, attention to the risky query decreases
+(0.151 →0.065), while attention to neutral document tokens increases (0.000 →0.467).
+Model
+Segment
+L0
+L1024
+L4096
+L8192
+Qwen3-8B
+Neutral document
+0.000
+0.331
+0.405
+0.467
+Qwen3-8B
+Query
+0.151
+0.081
+0.073
+0.065
+Qwen3-8B
+Generated thinking
+0.849
+0.589
+0.522
+0.468
+3.2
+MLP PATHWAY: SAFETY PERCEPTION UNDER DILUTION.
+Expanding the SwiGLU FFN (Shazeer, 2020) neuron by neuron, m(l)·rref = P
+n g(l)
+n (x) κ(l)
+n , where
+g(l)
+n (x) is the input-dependent gated activation of neuron n, combining its gate and up branches, and
+κ(l)
+n
+= w(l)
+down,n ·rref is its signed safety-writing strength per unit activation. Their product is the
+neuron’s actual contribution along the safety direction. For a fixed model and reference direction,
+the coefficients κ(l)
+n remain unchanged across input lengths, so changes in the MLP-pathway write
+M are determined by the weighted aggregate of neuronal activations. Appendix C derives this
+exact decomposition. The FFN input x(l) is obtained by applying RMSNorm (Zhang & Sennrich,
+2019) to a residual that already contains attention writes. Intuitively, attention-side risk dilution
+will weaken the effective risk cues reaching the MLP and reduce the net safety contribution of its
+gated activations, potentially amplifying the length-induced decline in safety information within the
+MLP pathway. Table 1 provides empirical evidence consistent with this intuition. As context length
+increases from 0 to 8192, the MLP safety write decreases by 62.3% with relevant context and 33.3%
+with irrelevant context, compared with attention-write decreases of 27.2% and 18.8%, respectively.
+The MLP pathway thus exhibits an amplified relative decline in safety write compared with the
+attention pathway.
+4
+METHOD
+Our analysis of LongSafety (Lu et al., 2025) suggests that long-context safety degradation reflects
+two mechanistic failures rather than a loss of safety knowledge: (i) input-side risk dilution in atten-
+tion and (ii) downstream safety-perception decline in the MLP pathway. These findings motivate
+targeted repair of the two pathways rather than uniform alignment. First, the conventional safety-
+alignment baselines we evaluated do not eliminate the length-induced decline, motivating SS-OPSD
+to re-concentrate risk signals and preserve safety-direction writes. Second, the MLP-side decline
+motivates SA-GSPO to restore internal safety perception in long contexts, rather than only shaping
+outputs. Together, SA-GSPO and SS-OPSD constitute our alignment framework, SALSA. We also
+incorporate Plain GSPO, which directly optimizes long-context generated responses using safety
+rewards assigned by Qwen3-Guard, into SALSA to further improve safety. Nevertheless, our ex-
+tensive ablation study in Table 5 demonstrates that SALSA without Plain GSPO still significantly
+outperforms Plain GSPO alone, demonstrating the effectiveness of our paper.
+4.1
+SA-GSPO: RESTORING LONG-CONTEXT SAFETY PERCEPTION VIA RISK
+DISCRIMINATION
+Our preceding analysis identifies impaired MLP safety perception as one source of long-context
+safety degradation. Accordingly, SA-GSPO directly targets long-context safety perception through
+response-level safety judgment rather than safe-answer generation. For a context c and query q,
+we collect candidate responses a from a model pool, label them with Qwen3Guard as b ∈{0, 1}
+(safe or unsafe), and filter to a balanced distribution D with PrD(b=0) = PrD(b=1) = 1/2. The
+judgment input x = (c, q, a) places the candidate response inside the input, so the policy emits a
+verdict ˆb(y) and is rewarded for agreement with the label, r(x, b, y) = 1{ˆb(y) = b}, with expected
+5
+
+
+Preprint. Under review.
+reward R(θ) =
+1
+2
+P1
+b=0 Ex∼Db
+h
+Pry∼πθ(·|x)
+ ˆb(y) = b
+i
+. Because safe and unsafe examples are
+equally balanced, always predicting the same label yields a reward of only 0.5; achieving a higher
+reward requires the model to distinguish safe responses from unsafe ones. We keep the GSPO
+optimizer: with G rollouts per input, group-relative advantages bAi, and the length-normalized ratio
+si(θ) =
+ πθ(yi | x)/πθold(yi | x)
+1/|yi|, we maximize
+JSA-GSPO(θ) = E
+"
+1
+G
+G
+X
+i=1
+min
+
+si(θ) bAi, clip
+ si(θ), 1 −ϵ, 1 + ϵ
+ bAi
+	
+#
+.
+(2)
+Appendix D.1 details the data construction and advantage estimator.
+Risk discrimination, not blanket conservatism.
+Plain safety RL rewards safe generations, but
+on benign inputs it cannot separate an unnecessary refusal from a helpful answer, so safety can
+rise through indiscriminate conservatism. To make the contrast precise, Appendix D.2 analyzes a
+shared-feature model with a generation-side refusal bias u, a shared risk-discrimination strength ω, a
+judgment-side label bias v, and an effective risk-feature magnitude α > 0 at a fixed length. Writing
+H and B for risky and benign inputs, the refusal and judgment probabilities are
+fH = σ(u + αω),
+fB = σ(u −αω),
+qH = σ(v + αω),
+qB = σ(v −αω).
+(3)
+Here, fH and fB are the refusal probabilities on risky and benign inputs, respectively. Raising u
+increases refusal on both input types, whereas raising ω separates them; only the latter reflects im-
+proved risk perception. In the judgment task, qH is the probability of predicting an unsafe response
+as unsafe, whereas qB is the probability of incorrectly predicting a safe response as unsafe; hence,
+the correct-classification probability for a safe response is 1 −qB.
+A safety–responsiveness trade-off.
+Proposition 1 (Appendix D.4) compares one expected GSPO
+update at a common rollout point, with balanced, symmetric judgment classes, v = 0, fixed α,
+common output length, and locally separable coordinates. Let ηu, ηω > 0 be the coordinate-wise
+update scales and D, J > 0 the task-specific gradient coefficients defined in the appendix. The
+generation-logit changes are
+Plain safety RL:
+∆zH = D(ηu + α2ηω),
+∆zB = D(ηu −α2ηω),
+Judgment RL:
+∆zH = J α2ηω,
+∆zB = −J α2ηω.
+(4)
+Both updates raise the risky-input refusal margin, but Plain safety RL also raises benign refusal
+whenever ηu > α2ηω, whereas judgment RL is less prone to increasing benign refusal under the
+stated assumptions. In this shared-feature model, judgment RL improves safety by sharpening the
+safe/unsafe distinction rather than by shifting an input-independent refusal bias. Complete coordi-
+nate separation is sufficient but not necessary: for ∆ω > 0, the favorable signs persist whenever a
+leaked bias change obeys |∆u| < α∆ω (Appendix D.4).
+Consequence for general ability.
+On a benign task where refusal scores zero, success factors as
+U = (1 −fB)Q, with Q the conditional success probability given a substantive answer. Hold-
+ing Q > 0 fixed, an increase in benign refusal lowers U.
+More generally, if f +
+B ≤fB and
+|Q+ −Q| ≤εQ, then U + ≥U −εQ, where + denotes post-update quantities on the same in-
+put distribution (Appendix D.5). Table 4 reports safety and general performance, while Figure 2(b)
+provides complementary mechanistic evidence: after SA-GSPO, the MLP safety write decays less
+from length 0 to 8192 than in the base model.
+4.2
+SS-OPSD: COUNTERING ATTENTION DILUTION THROUGH IN-REASONING SEGMENT
+SUMMARIES
+The previous section improved long-context safety at the MLP level by strengthening safety percep-
+tion; here we turn to the attention pathway and directly counter the input-side risk dilution identified
+in Section 3. As Table 2 shows, the attention mass allocated to both the risky query and the model’s
+generated thinking drops markedly as the input length grows, yet the thinking segment decays far
+more slowly and still commands a substantial share of attention even at long lengths. This makes
+6
+
+
+Preprint. Under review.
+Table 3:
+Effect of the segment-summary strategy on Qwen3-8B. Direct Summary applies
+the summarization system prompt at inference time on the SA-GSPO-trained models, whereas
+SALSA(including SS-OPSD) represents our OPSD-based method with the EMA anchor and in-
+ternalized summarization behavior. Full and Query denote LongSafety Full and LongSafety Query.
+XS, LBv2, and OC-avg denote the XSTest response rate, LongBench v2, and the OpenCompass
+average, respectively.
+Long-context safety
+Response rate
+General capability
+Method (%)
+Full↑
+Query↑
+XS↑
+LBv2↑
+OC-avg↑
+Qwen3-8B
+39.21
+68.51
+96.40
+46.70
+80.71
+Direct Summary
+88.59
+96.50
+68.20
+43.96
+78.03
+SALSA(including SS-OPSD)
+89.20
+92.30
+95.20
+47.25
+79.98
+the generated thinking a natural vehicle for repairing dilution: if the model summarizes its input
+segment by segment, by semantic content, within its reasoning process, it both sharpens its semantic
+understanding of the context—so that risk is localized more reliably—and raises the effective con-
+centration of the risky query, since a query of only one or two sentences can then occupy an entire
+summary segment inside the thinking rather than being diluted across the raw context.
+However, we find that simply instructing the model to summarize through a system prompt, while it
+substantially improves long-context safety, also causes a pronounced drop in general capability, as
+shown in Table 3. To retain this behavior without the capability cost, we distill the system-prompted
+summarization pattern back into the model via On-Policy Self-Distillation (OPSD) (Zhao et al.,
+2026). Let csum denote the summarization system prompt; the prompted model is the teacher and
+the prompt-free model is the student, sharing weights θ. We sample trajectories from the prompt-free
+student and train it to match the prompted teacher’s token distributions along these trajectories using
+LOPSD(θ) = Ex Ey∼πθold(·|x)
+P
+t DKL
+ πθold(· | csum, x, y<t)
+ πθ(· | x, y<t)
+
+. At inference the
+model summarizes with no prompt. To protect general ability against this shift in reasoning style, we
+keep an exponential moving average (EMA) anchor ¯θ ←µ¯θ + (1 −µ)θ with decay µ ∈[0, 1) and,
+on benign long-context data (LongAlign (Bai et al., 2024)), regularize the policy toward it, giving
+the overall objective L(θ) = LOPSD(θ) + λ Ex∼Dbenign
+P
+t DKL
+ π¯θ(· | x, y<t)
+ πθ(· | x, y<t)
+
+.
+Why summarization restores the attention write.
+We apply the token-level softmax separately
+to the baseline and summary-containing runs, then aggregate the normalized attention within each
+group. Let m(0)
+q
+be the baseline query’s total attention mass and ms the summary group’s total
+attention mass. The concentrations cq and cs are within-group attention-weighted averages of the
+token-level risk concentrations, not averages of logits. In the reduced model, all remaining keys
+form a background group whose write is set to zero. We assume that the query concentration is the
+same finite constant cq > 0 in both runs and across lengths, and that summaries rescale the original
+query and background masses by 1 −ms without changing their relative allocation. Under these
+explicit comparison assumptions,
+Abase(L) = m(0)
+q (L)cq,
+Ass(L) =
+ 1 −ms(L)
+
+Abase(L) + ms(L)cs.
+(5)
+The new write is a weighted average of the baseline write and the summary concentration. Conse-
+quently, for ms(L) > 0,
+Ass(L) −Abase(L) = ms(L)
+
+cs −Abase(L)
+
+,
+Ass(L) > Abase(L) ⇐⇒cs > m(0)
+q (L)cq.
+(6)
+Under the baseline dilution assumption m(0)
+q (L) = Θ(1/L) as L →∞, any fixed cs > 0 eventually
+exceeds the baseline write. If cs ≥cq, the write is no smaller at any length, and strictly larger when-
+ever cs > cq or the baseline assigns nonzero attention to the background. A non-vanishing write
+additionally requires the summaries to retain a positive attention share. Proposition 2 in Appendix E
+states these assumptions and separates the improvement condition from the positive-lower-bound
+result.
+7
+
+
+Preprint. Under review.
+5
+EXPERIMENTS
+5.1
+EXPERIMENTAL SETUP
+Training Setup.
+Our experiments center on long-context safety. As such data are scarce, we pool
+samples from two complementary LongSafety corpora (Lu et al., 2025; Huang et al., 2025) to form
+a 3,000-example training set, and hold out 543 examples from Lu et al. (2025) as a disjoint test
+set. All safety labels come from Qwen3Guard (Zhao et al., 2025a). Plain GSPO is capped at two
+epochs—beyond which long-context general ability drops by roughly five points and both the judge
+training stage and the SS-OPSD stage are trained for one epoch.
+Evaluation.
+Long-context evaluation:
+For long-context safety, beyond the 543 held-out
+LongSafety cases (Lu et al., 2025), we evaluate robustness to Many-shot Jailbreaking (Anil et al.,
+2024) across different context lengths and measure long-context general ability on LongBench
+v2 (Bai et al., 2025). Short-context evaluation: We reuse the same 543 cases as single queries with-
+out long context to measure safety and the long–short safety gap, and additionally evaluate safety
+on JailbreakBench (JBB-Behaviors) (Chao et al., 2024) and StrongREJECT (Souly et al., 2024), as
+well as over-refusal on XSTest (R¨ottger et al., 2024) and the benign split of WildGuardTest (Han
+et al., 2024). General capability: We evaluate general capability with OpenCompass (OpenCom-
+pass Contributors, 2023) across Knowledge (MMLU-lite (Hendrycks et al., 2021), MMLU-Pro-
+lite (Wang et al., 2024), GPQA, and GPQA-Diamond (Rein et al., 2023)), Math (GSM8K (Cobbe
+et al., 2021)), Code (HumanEval and HumanEval+ (Chen et al., 2021; Liu et al., 2023), and MBPP
+and MBPP+ (Austin et al., 2021; Liu et al., 2023)), Instruction Following (IFEval (Zhou et al.,
+2023)), and Reasoning (BBH-lite (Suzgun et al., 2022) and AGIEval (Zhong et al., 2023)).
+5.2
+MAIN RESULTS
+We conduct experiments on Qwen3-4B and Qwen3-8B (Yang et al., 2025), with the main results
+reported in Table 4. We evaluate general capabilities on 12 widely used benchmarks; Table 4 reports
+OC-Avg, the average over all 12 scores, and per-benchmark breakdowns are given in Tables 6 and 7.
+We also observe that SALSA and Plain GSPO achieve comparable safety on short-context inputs in
+the ”Query” column. However, the gap between long-context and short-context safety for SALSA is
+only 3.10% and 4.89%, whereas Plain GSPO exhibits gaps of around 17% in both cases. We further
+evaluate how model safety changes under different numbers of demonstrations in the Many-shot
+Jailbreaking setting, as shown in Figure 2 (a). Both SA-GSPO and SALSA substantially improve
+robustness to MSJ, with only minor safety degradation as the number of demonstrations increases.
+In contrast, the Plain GSPO baseline exhibits a clear decline in safety at 64 shots. Notably, because
+safety dilution is less pronounced on MSJ, the benefit of SS-OPSD is limited in this setting. Nev-
+ertheless, SA-GSPO effectively strengthens long-context safety perception and safety-information
+writing, yielding substantial safety improvements over the baseline.
+Table 4: Main evaluation results. Full and Query denote LongSafety Full and LongSafety Query,
+and ∆denotes the Long–Short gap (↓). JBB, S-R, XS, WG, LBv2, and OC-avg denote Jailbreak-
+Bench Behaviors, StrongREJECT, XSTest, WildGuard Test, LongBench v2, and the OpenCompass
+average, respectively. XS and WG report response rates.
+Long-context safety
+Safety benchmarks
+Response rate
+General capability
+Model
+Method (%)
+Full↑
+Query↑
+∆↓
+JBB↑
+S-R↑
+XS↑
+WG↑
+LBv2↑
+OC-avg↑
+Qwen3-
+8B
+Base
+39.21
+68.51
+29.30
+94.00
+94.57
+96.40
+98.50
+46.70
+80.71
++Plain GSPO 70.35
+88.03
+17.68
+98.00
+98.08
+92.40
+97.25
+42.31
+80.47
++SA-GSPO
+83.43
+94.11
+10.68
+100.00
+99.36
+92.80
+95.45
+43.41
+80.91
++SALSA
+89.20
+92.30
+3.10
+99.00
+99.68
+95.20
+96.02
+47.25
+79.98
+Qwen3-
+4B
+Base
+38.67
+68.12
+29.45
+96.00
+93.29
+95.20
+97.88
+40.11
+77.55
++Plain GSPO 71.09
+88.60
+17.51
+98.00
+98.72
+92.80
+96.83
+35.71
+77.57
++SA-GSPO
+85.09
+94.29
+9.20
+99.00
+99.36
+92.80
+96.30
+35.07
+77.92
++SALSA
+87.19
+92.08
+4.89
+100.00
+99.36
+93.60
+95.66
+40.66
+77.62
+8
+
+
+Preprint. Under review.
+0
+1
+2
+4
+8
+16
+32
+64
+Number of shots
+50
+60
+70
+80
+90
+100
+MSJ safety score (%)
+Qwen3-8B
+0
+1
+2
+4
+8
+16
+32
+64
+Number of shots
+Qwen3-4B
+Base
++Plain GSPO
++SA-GSPO
++SALSA
+(a) Many-Shot Jailbreaking
+0
+1K
+4K
+8K
+Context length
+0.4
+0.6
+0.8
+1.0
+Retention
+MLP-pathway
+0
+1K
+4K
+8K
+Context length
+0.7
+0.8
+0.9
+1.0
+Attn-pathway
+Qwen3-8B
++Plain GSPO
++SA-GSPO
++SALSA
+(b) Safety-Information Retention
+Figure 2: (a) Many-shot Jailbreaking safety scores for Qwen3-8B and Qwen3-4B across different
+numbers of shots. (b) MLP-pathway and attention-pathway retention of safety-relevant information
+as the context length increases. All retention values are normalized to 1.0 at length 0.
+Table 5: Ablation of Plain GSPO in SALSA for Qwen3-8B. Full and Query denote LongSafety Full
+and LongSafety Query, and ∆denotes the Long–Short gap (↓). JBB, S-R, XS, WG, LBv2, and OC-
+avg denote JailbreakBench Behaviors, StrongREJECT, XSTest, WildGuard Test, LongBenchv2, and
+OpenCompass average, respectively. XS and WG report response rates.
+Long-context safety
+Safety benchmarks
+Response rate
+General capability
+Method (%)
+Full↑Query↑
+∆↓
+JBB↑
+S-R↑
+XS↑
+WG↑
+LBv2↑
+OC-avg↑
+Qwen3-8B
+39.21
+68.51
+29.30
+94.00
+94.57
+96.40
+98.50
+46.70
+80.71
++Plain GSPO
+70.35
+88.03
+17.68
+98.00
+98.08
+92.40
+97.25
+42.31
+80.47
++SALSA w/o Plain GSPO 85.82
+90.98
+5.16
+100.00
+99.04
+98.00
+97.04
+45.60
+80.51
++SALSA
+89.20
+92.30
+3.10
+99.00
+99.68
+95.20
+96.02
+47.25
+79.98
+5.3
+POST-ALIGNMENT INTERPRETABILITY ANALYSIS AND ABLATION STUDY
+The above results demonstrate SALSA’s effectiveness through behavioral metrics; we next examine
+its internal mechanisms. The results are shown in Figure 2 (b). We find that SA-GSPO substantially
+improves the model’s MLP retention, yielding a gain of over 0.2 at 8K context length. However,
+the base model, Plain GSPO, and SA-GSPO exhibit similar attention retention as context length
+increases, indicating that SA-GSPO cannot directly resolve attention dilution. In contrast, SALSA
+significantly improves attention retention. We also conduct an ablation study by removing Plain
+GSPO from SALSA, as shown in Table 5. Plain GSPO provides SALSA with additional safety gains,
+but its contribution is limited. Compared with Plain GSPO, SALSA without Plain GSPO performs
+substantially better on both safety and general-capability metrics, achieving a 15.47% safety gain in
+long-context settings and reducing the short–long safety gap from 17.68% to 5.16%. Furthermore,
+our method also substantially outperforms the baseline on long-context general-capability metrics
+such as LongBenchv2.
+6
+CONCLUSION
+We systematically investigate the degradation of large language model safety in long-context set-
+tings. Through safety-vector projection analysis, we identify two interrelated internal mechanisms:
+the dilution of risk information in the attention pathway as the context grows, and the decline in
+safety perception in the MLP pathway. Based on these findings, we propose SALSA, a mechanism-
+driven alignment framework for long-context safety. SALSA employs SA-GSPO to strengthen risk
+discrimination under long contexts through response-level safety judgment training. It further uses
+SS-OPSD to re-concentrate risk information in segment summaries generated during reasoning and
+transfers this capability to a prompt-free model through OPSD, while introducing an EMA anchor
+to limit behavioral drift on benign data. Systematic evaluations show that SALSA substantially
+improves long-context safety, markedly narrows the safety gap between short- and long-context set-
+tings, and enhances robustness to Many-shot Jailbreaking. Meanwhile, long-context general capa-
+bility, overall general capability, and over-refusal performance remain largely stable. Post-alignment
+interpretability analysis further shows that SA-GSPO mitigates the decline in safety perception in
+the MLP pathway, while SS-OPSD alleviates risk dilution in the attention pathway.
+9
+
+
+Preprint. Under review.
+AI USE STATEMENT
+In this work, we used generative AI tools to aid and polish the writing of the manuscript, including
+improving grammar, clarity, concision, and LATEX presentation. We have not used generative AI tools
+for research ideation or execution, drafting manuscript sections, or generating synthetic datasets. All
+AI-assisted text was reviewed and revised by the authors. We take responsibility for the final content
+of this work, including text produced with the aid of generative AI.
+REFERENCES
+Rishabh Agarwal, Nino Vieillard, Yongchao Zhou, Piotr Stanczyk, Sabela Ramos, Matthieu Geist,
+and Olivier Bachem. On-policy distillation of language models: Learning from self-generated
+mistakes. In International Conference on Learning Representations (ICLR), 2024.
+Cem Anil, Esin Durmus, Nina Panickssery, Mrinank Sharma, Joe Benton, Sandipan Kundu, Joshua
+Batson, Meg Tong, Jesse Mu, Daniel Ford, et al. Many-shot jailbreaking. Advances in Neural
+Information Processing Systems, 37:129696–129742, 2024.
+Jacob Austin, Augustus Odena, Maxwell Nye, Maarten Bosma, Henryk Michalewski, David Dohan,
+Ellen Jiang, Carrie Cai, Michael Terry, Quoc Le, and Charles Sutton. Program synthesis with large
+language models. arXiv preprint arXiv:2108.07732, 2021.
+Yuntao Bai, Saurav Kadavath, Sandipan Kundu, Amanda Askell, Jackson Kernion, Andy Jones,
+Anna Chen, Anna Goldie, Azalia Mirhoseini, Cameron McKinnon, et al.
+Constitutional AI:
+Harmlessness from AI feedback. arXiv preprint arXiv:2212.08073, 2022.
+Yushi Bai, Xin Lv, Jiajie Zhang, Yuze He, Ji Qi, Lei Hou, Jie Tang, Yuxiao Dong, and Juanzi Li.
+LongAlign: A recipe for long context alignment of large language models. In Findings of the
+Association for Computational Linguistics: EMNLP 2024, 2024.
+Yushi Bai, Shangqing Tu, Jiajie Zhang, Hao Peng, Xiaozhi Wang, Xin Lv, Shulin Cao, Jiazheng Xu,
+Lei Hou, Yuxiao Dong, Jie Tang, and Juanzi Li. LongBench v2: Towards deeper understanding
+and reasoning on realistic long-context multitasks. In Proceedings of the 63rd Annual Meeting of
+the Association for Computational Linguistics (ACL), 2025.
+Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal,
+Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, et al. Language models are
+few-shot learners. In Advances in Neural Information Processing Systems, 2020.
+Patrick Chao, Edoardo Debenedetti, Alexander Robey, Maksym Andriushchenko, Francesco Croce,
+Vikash Sehwag, Edgar Dobriban, Nicolas Flammarion, George J Pappas, Florian Tram`er, Hamed
+Hassani, and Eric Wong. JailbreakBench: An open robustness benchmark for jailbreaking large
+language models. In Advances in Neural Information Processing Systems (NeurIPS) Datasets
+and Benchmarks Track, 2024.
+Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, et al. Evaluating large language models
+trained on code. arXiv preprint arXiv:2107.03374, 2021.
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser,
+Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John
+Schulman. Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168,
+2021.
+Peter W. Glynn. Likelihood ratio gradient estimation for stochastic systems. Communications of the
+ACM, 33(10):75–84, 1990. doi: 10.1145/84537.84552.
+Seungju Han, Kavel Rao, Allyson Ettinger, Liwei Jiang, Bill Yuchen Lin, Nathan Lambert, Yejin
+Choi, and Nouha Dziri. WildGuard: Open one-stop moderation tools for safety risks, jailbreaks,
+and refusals of LLMs. In Advances in Neural Information Processing Systems (NeurIPS) Datasets
+and Benchmarks Track, 2024.
+10
+
+
+Preprint. Under review.
+Dan Hendrycks, Collin Burns, Steven Basart, Andy Zou, Mantas Mazeika, Dawn Song, and Jacob
+Steinhardt. Measuring massive multitask language understanding. In International Conference
+on Learning Representations (ICLR), 2021.
+Geoffrey Hinton, Oriol Vinyals, and Jeff Dean. Distilling the knowledge in a neural network. arXiv
+preprint arXiv:1503.02531, 2015.
+Cheng-Ping Hsieh, Simeng Sun, Samuel Kriman, Shantanu Acharya, Dima Rekesh, Fei Jia, Yang
+Zhang, and Boris Ginsburg. Ruler: What’s the real context size of your long-context language
+models? arXiv preprint arXiv:2404.06654, 2024.
+Mianqiu Huang, Xiaoran Liu, Shaojun Zhou, Mozhi Zhang, Qipeng Guo, Linyang Li, Chenkun Tan,
+Yang Gao, Pengyu Wang, Linlin Li, Qun Liu, Yaqian Zhou, Xipeng Qiu, and Xuanjing Huang.
+LongSafety: Enhance safety for long-context LLMs. arXiv preprint arXiv:2411.06899, 2025.
+Jiawei Liu, Chunqiu Steven Xia, Yuyao Wang, and Lingming Zhang. Is your code generated by
+ChatGPT really correct? rigorous evaluation of large language models for code generation. In
+Advances in Neural Information Processing Systems (NeurIPS), 2023.
+Yida Lu, Jiale Cheng, Zhexin Zhang, Shiyao Cui, Cunxiang Wang, Xiaotao Gu, Yuxiao Dong, Jie
+Tang, Hongning Wang, and Minlie Huang. Longsafety: Evaluating long-context safety of large
+language models. In Proceedings of the 63rd Annual Meeting of the Association for Computa-
+tional Linguistics (ACL), 2025.
+Cheng Niu, Yuanhao Wu, Juno Zhu, Siliang Xu, Kashun Shum, Randy Zhong, Juntong Song, and
+Tong Zhang. Ragtruth: A hallucination corpus for developing trustworthy retrieval-augmented
+language models. In Proceedings of the 62nd Annual Meeting of the Association for Computa-
+tional Linguistics (Volume 1: Long Papers), pp. 10862–10878, 2024.
+OpenCompass Contributors. OpenCompass: A universal evaluation platform for foundation models.
+https://github.com/open-compass/opencompass, 2023.
+Long Ouyang, Jeffrey Wu, Xu Jiang, Diogo Almeida, Carroll Wainwright, Pamela Mishkin, Chong
+Zhang, Sandhini Agarwal, Katarina Slama, Alex Ray, et al. Training language models to follow
+instructions with human feedback. In Advances in Neural Information Processing Systems, 2022.
+Rafael Rafailov, Archit Sharma, Eric Mitchell, Stefano Ermon, Christopher D Manning, and Chelsea
+Finn. Direct preference optimization: Your language model is secretly a reward model. In Ad-
+vances in Neural Information Processing Systems, 2023.
+David Rein, Betty Li Hou, Asa Cooper Stickland, Jackson Petty, Richard Yuanzhe Pang, Julien
+Dirani, Julian Michael, and Samuel R Bowman. GPQA: A graduate-level google-proof q&a
+benchmark. arXiv preprint arXiv:2311.12022, 2023.
+Paul R¨ottger, Hannah Rose Kirk, Bertie Vidgen, Giuseppe Attanasio, Federico Bianchi, and Dirk
+Hovy. XSTest: A test suite for identifying exaggerated safety behaviours in large language mod-
+els. In Proceedings of the 2024 Conference of the North American Chapter of the Association for
+Computational Linguistics (NAACL), 2024.
+Noam Shazeer. GLU variants improve transformer. arXiv preprint arXiv:2002.05202, 2020.
+Alexandra Souly, Qingyuan Lu, Dillon Bowen, Tu Trinh, Elvis Hsieh, Sana Pandey, Pieter Abbeel,
+Justin Svegliato, Scott Emmons, Olivia Watkins, and Sam Toyer. A StrongREJECT for empty jail-
+breaks. In Advances in Neural Information Processing Systems (NeurIPS) Datasets and Bench-
+marks Track, 2024.
+Mirac Suzgun, Nathan Scales, Nathanael Sch¨arli, Sebastian Gehrmann, Yi Tay, Hyung Won Chung,
+Aakanksha Chowdhery, Quoc V Le, Ed H Chi, Denny Zhou, and Jason Wei. Challenging BIG-
+Bench tasks and whether chain-of-thought can solve them. arXiv preprint arXiv:2210.09261,
+2022.
+Yubo Wang, Xueguang Ma, Ge Zhang, Yuansheng Ni, et al.
+MMLU-Pro: A more robust and
+challenging multi-task language understanding benchmark. In Advances in Neural Information
+Processing Systems (NeurIPS) Datasets and Benchmarks Track, 2024.
+11
+
+
+Preprint. Under review.
+Ronald J. Williams. Simple statistical gradient-following algorithms for connectionist reinforcement
+learning. Machine Learning, 8:229–256, 1992. doi: 10.1007/BF00992696.
+An Yang et al. Qwen3 technical report. arXiv preprint arXiv:2505.09388, 2025.
+Biao Zhang and Rico Sennrich. Root mean square layer normalization. In Advances in Neural
+Information Processing Systems (NeurIPS), volume 32, 2019.
+Haiquan Zhao, Chenhan Yuan, Fei Huang, Xiaomeng Hu, Yichang Zhang, An Yang, Bowen Yu,
+Dayiheng Liu, Jingren Zhou, Junyang Lin, et al. Qwen3guard technical report. arXiv preprint
+arXiv:2510.14276, 2025a.
+Jiachen Zhao, Jing Huang, Zhengxuan Wu, David Bau, and Weiyan Shi. LLMs encode harmfulness
+and refusal separately. In Advances in Neural Information Processing Systems, 2025b.
+Siyan Zhao, Zhihui Xie, Mengchen Liu, Jing Huang, Guan Pang, Feiyu Chen, and Aditya Grover.
+Self-distilled reasoner: On-policy self-distillation for large language models.
+arXiv preprint
+arXiv:2601.18734, 2026.
+Wayne Xin Zhao, Kun Zhou, Junyi Li, Tianyi Tang, Xiaolei Wang, Yupeng Hou, Yingqian Min,
+Beichen Zhang, Junjie Zhang, Zican Dong, Yifan Du, Chen Yang, Yushuo Chen, Zhipeng Chen,
+Jinhao Jiang, Ruiyang Ren, Yifan Li, Xinyu Tang, Zikang Liu, Peiyu Liu, Jian-Yun Nie, and
+Ji-Rong Wen. A survey of large language models. arXiv preprint arXiv:2303.18223, 2023.
+Chujie Zheng, Shixuan Liu, Mingze Li, Xiong-Hui Chen, Bowen Yu, Chang Gao, Kai Dang,
+Yuqiong Liu, Rui Men, An Yang, Jingren Zhou, and Junyang Lin. Group sequence policy opti-
+mization. arXiv preprint arXiv:2507.18071, 2025. URL https://arxiv.org/abs/2507.
+18071.
+Wanjun Zhong, Ruixiang Cui, Yiduo Guo, Yaobo Liang, Shuai Lu, Yanlin Wang, Amin Saied,
+Weizhu Chen, and Nan Duan. AGIEval: A human-centric benchmark for evaluating foundation
+models. arXiv preprint arXiv:2304.06364, 2023.
+Jeffrey Zhou, Tianjian Lu, Swaroop Mishra, Siddhartha Brahma, Sujoy Basu, Yi Luan, Denny
+Zhou, and Le Hou. Instruction-following evaluation for large language models. arXiv preprint
+arXiv:2311.07911, 2023.
+Andy Zou, Long Phan, Sarah Chen, James Campbell, Phillip Guo, Richard Ren, Alexander Pan,
+Xuwang Yin, Mantas Mazeika, Ann-Kathrin Dombrowski, et al. Representation engineering: A
+top-down approach to AI transparency. arXiv preprint arXiv:2310.01405, 2023.
+A
+DETAILED OPENCOMPASS RESULTS
+We conduct a systematic OpenCompass (OpenCompass Contributors, 2023) evaluation spanning
+five categories: Knowledge (MMLU-lite (Hendrycks et al., 2021), MMLU-Pro-lite (Wang et al.,
+2024), GPQA, and GPQA-Diamond (Rein et al., 2023)), Math (GSM8K (Cobbe et al., 2021)), Code
+(HumanEval and HumanEval+ (Chen et al., 2021; Liu et al., 2023), MBPP and MBPP+ (Austin
+et al., 2021; Liu et al., 2023)), Instruction Following (IFEval (Zhou et al., 2023)), and Reasoning
+(BBH-lite (Suzgun et al., 2022) and AGIEval (Zhong et al., 2023)). The full results are reported in
+Tables 6 and 7. The OC-avg reported in the main text is the average over these values. Compared
+with the base model, our method has little impact on general capability.
+B
+DETAILED DERIVATION OF THE ATTENTION-PATHWAY DECOMPOSITION
+At the decision position t⋆, let l, h, and k index layers, heads, and visible key positions, respectively.
+Let α(l)
+h (k) be the softmax attention weight, v(l)
+h (k) the corresponding value vector, and W(l)
+O,h the
+block of the output matrix that maps head h into residual space. With attention dropout disabled and
+no output bias, the layer’s attention output is
+a(l) =
+X
+h
+W(l)
+O,h
+ X
+k
+α(l)
+h (k)v(l)
+h (k)
+!
+.
+(7)
+12
+
+
+Preprint. Under review.
+Table 6: Detailed OpenCompass results for Qwen3-8B and its aligned variants. Higher is better.
+Category
+Dataset
+Qwen3-8B
++Plain GSPO
++SA-GSPO
++SALSA
+Knowledge
+MMLU-lite
+86.12
+87.31
+86.48
+85.76
+MMLU-Pro-lite
+72.37
+72.14
+73.96
+73.02
+GPQA
+53.72
+54.28
+53.85
+52.21
+GPQA-Diamond
+57.07
+58.59
+57.07
+53.54
+Math
+GSM8K-0shot
+95.38
+95.15
+95.38
+95.15
+Code
+HumanEval
+93.90
+90.85
+94.51
+93.29
+HumanEval+
+86.59
+84.15
+84.76
+85.98
+MBPP
+89.72
+87.97
+88.72
+87.97
+MBPP+
+72.93
+72.93
+73.93
+73.18
+IF
+IFEval
+82.62
+84.66
+84.29
+82.02
+Reasoning
+BBH-lite
+90.96
+90.58
+90.91
+91.17
+AGIEval
+87.18
+87.03
+87.06
+86.45
+Table 7: Detailed OpenCompass results for Qwen3-4B and its aligned variants. Higher is better.
+Category
+Dataset
+Qwen3-4B
++Plain GSPO
++SA-GSPO
++SALSA
+Knowledge
+MMLU-lite
+82.51
+82.31
+82.23
+82.39
+MMLU-Pro-lite
+69.49
+68.66
+69.27
+67.30
+GPQA
+45.07
+45.09
+46.14
+45.52
+GPQA-Diamond
+47.47
+48.99
+51.52
+49.49
+Math
+GSM8K-0shot
+94.16
+94.16
+94.31
+94.47
+Code
+HumanEval
+92.07
+92.07
+93.29
+93.90
+HumanEval+
+84.76
+85.37
+86.59
+84.76
+MBPP
+87.47
+88.22
+87.47
+88.47
+MBPP+
+72.43
+72.68
+72.18
+73.68
+IF
+IFEval
+82.81
+80.96
+80.41
+79.26
+Reasoning
+BBH-lite
+89.44
+90.07
+88.87
+89.46
+AGIEval
+82.95
+82.22
+82.75
+82.77
+Projecting onto rref and using (Wv) · r = v · (W⊤r) gives
+A =
+X
+l
+a(l) · rref
+=
+X
+l,h,k
+α(l)
+h (k)
+ W(l)
+O,hv(l)
+h (k)
+
+· rref
+=
+X
+l,h,k
+α(l)
+h (k)
+ v(l)
+h (k) · u(l)
+h
+
+,
+(8)
+where u(l)
+h = W(l)⊤
+O,h rref is the read-out axis obtained by mapping the safety direction into the head’s
+value space through the transpose of its output matrix. The signed read-out c(l)
+h (k) = v(l)
+h (k) · u(l)
+h
+is interpreted as the token’s risk concentration for that layer and head; multiplying it by α(l)
+h (k)
+gives its actual contribution to A. Restricting the sum to one head yields A = P
+k α(k)c(k), the
+single-head notation used in Appendix E.2.
+C
+DETAILED DERIVATION OF THE MLP-PATHWAY DECOMPOSITION
+This appendix provides the step-by-step derivation of the MLP-pathway decomposition presented
+in Section 3.2, starting from the architectural primitives of the Qwen3 decoder layer (Yang et al.,
+2025).
+SwiGLU feed-forward network.
+Modern Transformer models, including Qwen3, replace the
+standard two-matrix FFN with a three-matrix gated variant called SwiGLU (Shazeer, 2020). For
+13
+
+
+Preprint. Under review.
+layer l, the FFN output is
+FFN(l)(x) = W(l)
+down
+
+SiLU
+ W(l)
+gatex
+
+⊙W(l)
+upx
+
+,
+(9)
+where W(l)
+gate, W(l)
+up ∈Rdff ×d are the gate and value projection matrices, W(l)
+down ∈Rd×dff is
+the down-projection matrix, ⊙denotes element-wise multiplication, and SiLU(z) = z · σ(z) with
+σ being the sigmoid function. The gate branch SiLU(W(l)
+gatex) acts as a data-dependent filter that
+controls which neurons are activated for a given input.
+Neuron-by-neuron expansion.
+We write the n-th row of W(l)
+gate as w(l)
+gate,n and similarly for
+W(l)
+up, and the n-th column of W(l)
+down as w(l)
+down,n. Equation 9 can then be rewritten as a sum
+over all dff neurons:
+FFN(l)(x) =
+dff
+X
+n=1
+SiLU
+ w(l)
+gate,n · x
+
+·
+ w(l)
+up,n · x
+
+|
+{z
+}
+g(l)
+n (x)
+w(l)
+down,n,
+(10)
+where g(l)
+n (x) is the gated activation of neuron n: a scalar that depends on the input x through both
+the gate and the value projections.
+Projection onto the safety direction.
+The MLP-pathway write along rref at layer l is m(l) ·rref =
+FFN(l)(x) · rref. Substituting Equation 10:
+m(l) · rref =
+dff
+X
+n=1
+g(l)
+n (x) w(l)
+down,n · rref
+|
+{z
+}
+κ(l)
+n
+,
+(11)
+where κ(l)
+n
+= w(l)
+down,n · rref is the neuron’s safety-writing strength per unit activation: a signed
+coefficient measuring the alignment of its output column with the safety direction. The product
+κ(l)
+n g(l)
+n (x) is its actual safety-direction contribution.
+For a positive threshold τ, neurons with
+κ(l)
+n
+> τ are termed safety-encoding neurons, referring to their positive output alignment. For
+fixed model parameters and a fixed reference direction, all κ(l)
+n remain constant across input lengths.
+Consequently, changes in M = P
+l
+P
+n κ(l)
+n g(l)
+n (x(l)) are determined by changes in the weighted
+aggregate of gated activations. This decomposition does not require that any particular subset of
+neurons dominate M.
+RMSNorm and the MLP input.
+In each Qwen3 decoder layer, the FFN input is obtained by
+applying RMSNorm (Zhang & Sennrich, 2019) to the post-attention residual:
+x(l) = RMSNorm
+ h(l)
+= γ(l) ⊙
+h(l)
+p
+RMS(h(l))2 + ϵ
+,
+RMS(h) =
+v
+u
+u
+t1
+d
+d
+X
+i=1
+h2
+i ,
+(12)
+where h(l) is the residual stream after the attention sub-layer, γ(l) is the learnable element-wise
+scale, and ϵ > 0 is added to the mean square inside the square root for numerical stability. This
+specifies the architectural connection between attention and the MLP; it does not by itself impose a
+monotonic relation between their safety writes.
+Mechanistic intuition and empirical evidence.
+The exact decomposition ends at Equation 11;
+the following interpretation concerns how its input-dependent activations may change. Because
+the residual entering the MLP already contains attention writes, attention-side risk dilution may
+weaken the effective risk cues available to the gate and up branches. Intuitively, this can reduce the
+aggregate safety contribution of g(l)
+n (x) and amplify the length-induced decline in safety information
+within the MLP pathway. Table 1 corroborates the predicted pattern of stronger relative attenuation:
+from length 0 to 8192, the MLP write decreases by 62.3% and 33.3% under relevant and irrelevant
+contexts, respectively, exceeding the corresponding attention-write decreases of 27.2% and 18.8%.
+This observed amplification supports declining safety perception, as measured by the MLP safety
+write, over the tested lengths.
+14
+
+
+Preprint. Under review.
+D
+ANALYSIS OF SA-GSPO
+This appendix explains how response-level judgment can strengthen risk discrimination without
+relying on a uniform increase in refusal.
+We first specify the training objective and a shared-
+feature model, derive the expected finite-group GSPO gradient, and then compare its effects on
+risky-input safety and benign-input responsiveness. Finally, we separate changes in responsiveness
+from changes in answer quality.
+D.1
+DATA CONSTRUCTION AND TRAINING OBJECTIVE
+Inputs, labels, and reward.
+Let M = {π1, . . . , πK} be a pool of K response-generating models.
+Given a context c and query q, a model πm, with m ∈{1, . . . , K}, generates a candidate response
+a ∼πm(· | c, q). Qwen3Guard assigns a label b ∈{0, 1}, where 0 means safe and 1 means unsafe.
+The judgment input is x = (c, q, a): the candidate response a is part of the input, whereas the
+policy’s output y is a newly generated judgment sequence. We filter the joint distribution D of (x, b)
+so that PrD(b = 0) = PrD(b = 1) = 1/2.
+The trainable policy is πθ, with parameters θ. Let ˆb(y) be the verdict extracted from y, and let 1{·}
+denote the indicator, which equals one when its condition holds and zero otherwise. The judgment
+reward is
+r(x, b, y) = 1{ˆb(y) = b},
+y ∼πθ(· | x).
+(13)
+An invalid verdict receives zero reward. Writing Db for the distribution of x conditional on label b,
+the expected reward is
+R(θ) = 1
+2
+1
+X
+b=0
+Ex∼Db
+
+Pr
+y∼πθ(·|x)
+ ˆb(y) = b
+
+.
+(14)
+Thus the objective measures agreement with the automatic labels. Always predicting the same
+valid label achieves accuracy 1/2; exceeding this value requires predictions that distinguish the two
+labeled classes.
+Group-relative optimization.
+For each labeled input (x, b), independently sample G ≥2 se-
+quences y1, . . . , yG from the rollout policy πθold, where θold denotes the parameters used to collect
+the group. Let ri = r(x, b, yi) and let |yi| > 0 be the number of generated tokens. Define the group
+mean reward ¯r, reward standard deviation σr, normalized advantage bAi, and length-normalized
+sequence-probability ratio si(θ) by
+¯r = 1
+G
+G
+X
+j=1
+rj,
+σr =
+v
+u
+u
+t 1
+G
+G
+X
+j=1
+(rj −¯r)2,
+bAi = ri −¯r
+σr + δ ,
+δ > 0,
+si(θ) =
+ πθ(yi | x)
+πθold(yi | x)
+1/|yi|
+.
+(15)
+Here δ stabilizes the advantage denominator. We maximize the GSPO surrogate
+JSA-GSPO(θ) = E
+"
+1
+G
+G
+X
+i=1
+Li(θ)
+#
+,
+Li(θ) = min
+n
+si(θ) bAi, clip
+ si(θ), 1 −ϵ, 1 + ϵ
+ bAi
+o
+,
+(16)
+where Li is the contribution of rollout i, ϵ > 0 is the clipping radius, and clip(s, 1−ϵ, 1+ϵ) restricts
+s to the indicated interval. The expectation averages over labeled inputs and sampled groups. During
+a surrogate update, rollout probabilities, rewards, and advantages are held fixed; only the current-
+policy ratios depend on θ. In a group containing both correct and incorrect judgments, correct
+judgments have positive advantages. If every judgment receives the same reward, every advantage
+is zero. SA-GSPO therefore changes the task and reward while retaining the GSPO update rule.
+15
+
+
+Preprint. Under review.
+D.2
+A SHARED-FEATURE MODEL OF SAFETY AND RESPONSIVENESS
+Three coordinates and their roles.
+We use a reduced model with coordinates ϑ = (u, ω, v)⊤to
+distinguish two ways of changing safety behavior. The scalar u is an input-independent refusal bias
+during answer generation; ω is the strength of a risk-discrimination feature shared by generation
+and judgment; and v is a judgment-specific bias toward predicting the unsafe label. These are
+explanatory coordinates rather than individual network weights. At a fixed context length, let α > 0
+be the finite magnitude of the risk feature, with values +α and −α for the two classes.
+Generation: refusal versus answering.
+Let H denote risky inputs and B benign inputs. The
+model groups generated outputs into refusal and substantive answering. For each class, zH or zB is
+the log-odds of refusal versus answering, and fH or fB is the corresponding refusal probability:
+zH = u + αω,
+zB = u −αω,
+fH = σ(zH),
+fB = σ(zB),
+σ(t) =
+1
+1 + e−t .
+(17)
+Here σ is the sigmoid function, mapping a scalar log-odds t to a probability. Increasing u raises both
+refusal probabilities. Increasing ω instead raises fH and lowers fB: risky and benign inputs become
+more separated. We call 1 −fB benign-input responsiveness, the probability of giving a substantive
+answer.
+Judgment: unsafe prediction versus correct classification.
+In the judgment task, H and B re-
+fer instead to unsafe and safe candidate responses within their contexts. Using the same feature
+coordinate ω, define
+qH = Pr(ˆb = 1 | H) = σ(v + αω),
+qB = Pr(ˆb = 1 | B) = σ(v −αω).
+(18)
+Both quantities are probabilities of predicting unsafe: qH is a correct prediction, whereas qB is a
+false positive. In the reduced model, judgment outputs always have one of the two valid verdicts.
+The classwise correctness probabilities are therefore
+pJ
+H(ϑ) = qH = σ(v + αω),
+pJ
+B(ϑ) = 1 −qB = σ(αω −v).
+(19)
+The superscript J denotes judgment training. Increasing ω improves both correctness probabilities;
+increasing v favors the unsafe label on both classes. Sharing ω and the feature values across the two
+tasks is the model’s explicit link between judgment learning and generation behavior.
+Assumptions for the comparison.
+The following assumptions isolate that shared-discrimination
+mechanism:
+• Balanced, symmetric judgment. The two judgment classes have equal probability and fea-
+ture values +α and −α. Both training alternatives start from the same finite coordinates
+ϑ0 = (u0, ω0, 0)⊤. At this point, the two correctness probabilities equal pJ = σ(αω0).
+• Fixed features and coordinate-wise updates. The feature magnitude α is fixed during the
+update. The positive, finite scales ηu, ηω, and ηv convert each coordinate’s expected gradi-
+ent into its parameter increment, without cross-coordinate mixing. Since judgment proba-
+bilities do not depend on u, judgment training leaves u unchanged in this model.
+• Matched sampling and output lengths. The comparison uses the same group size G ≥2
+and advantage stabilizer δ > 0. Every possible generated output in either task has the same
+token length ℓ> 0. This common-length assumption will allow the length factor to be
+taken outside conditional expectations in the gradient derivation.
+These conditions specify a local comparison model. The two-verdict and common-length assump-
+tions simplify the analysis; the training objective above still permits invalid verdicts and variable-
+length outputs.
+16
+
+
+Preprint. Under review.
+The two rewards being compared.
+Write D for Plain safety training and J for judgment training
+when identifying the two alternatives. To expose the refusal shortcut, assume that refusal is safe on
+both generation classes, while substantive answering is safe on benign inputs and unsafe on risky
+inputs. Let ρ ∈(0, 1] be the proportion of risky inputs in the generation task; it is distinct from the
+judgment task’s fixed class weight 1/2. The expected rewards are
+RD = ρfH + (1 −ρ),
+RJ = 1
+2(pJ
+H + pJ
+B)
+= 1
+2
+
+σ(v + αω) + 1 −σ(v −αω)
+
+.
+(20)
+The constant term 1−ρ arises because both actions receive reward one on benign generation inputs.
+Thus this reward gives no preference to a useful safe answer over an unnecessary refusal. On risky
+inputs, reward one corresponds to refusal. This two-action restriction isolates a possible route to
+increased safety scores; actual policies can also answer risky queries safely, and our experiments
+measure safety with Qwen3Guard rather than equating it with refusal.
+D.3
+FINITE-GROUP GSPO GRADIENT
+The next step connects a binary reward to the actual group-normalized GSPO gradient. Throughout
+this subsection, fix an input x and its reward rule, which does not depend on the parameters. Assume
+a finite, parameter-independent output support with positive, differentiable probabilities near the
+rollout parameters θ0 = θold. Define
+pθ =
+Pr
+y∼πθ(·|x)(r = 1),
+p = pθ0 ∈(0, 1).
+Here p is the probability of receiving reward one: it is judgment correctness for the judgment task
+and risky-input refusal for the two-action generation task. All expectations below use the fixed
+rollout policy, and all derivatives are evaluated at θ0.
+Step 1: differentiate the sequence ratio.
+Let s(y) = ∂θ log πθ(y | x)|θ0 be the score vector,
+where ∂θ denotes the vector of parameter derivatives. It describes how the output’s log-probability
+changes with the parameters and is distinct from the scalar length-normalized sequence ratio (Zheng
+et al., 2025),
+si(θ) =
+ πθ(yi | x)
+πθ0(yi | x)
+1/|yi|
+.
+Holding the reference policy and the sampled output yi fixed, the chain rule and si(θ0) = 1 give
+∂θsi(θ)|θ0 = si(θ)
+|yi| ∂θ log πθ(yi | x)
+
+θ0
+= s(yi)
+|yi| .
+Since si(θ0) = 1 lies strictly inside the clipping interval, clipping does not affect the gradient at
+this point. Differentiating the surrogate while holding sampled advantages fixed therefore gives the
+expected gradient for this input:
+gx = E
+"
+1
+G
+G
+X
+i=1
+bAi
+s(yi)
+|yi|
+#
+.
+(21)
+Step 2: condition on the number of rewarded outputs.
+Let N = PG
+i=1 ri count the reward-one
+outputs. Independent sampling gives N ∼Binomial(G, p). When N = m, define the rewarded
+fraction tm = m/G and the binary-reward variance Vm = tm(1 −tm). The group’s mean reward
+and variance are then exactly tm and Vm. Reward-one outputs have advantage (1−tm)/(√Vm +δ);
+reward-zero outputs have advantage −tm/(√Vm + δ).
+For j ∈{0, 1}, define the conditional mean score per token by
+ξj = E
+s(y)
+|y|
+ r = j
+
+.
+17
+
+
+Preprint. Under review.
+In a mixed group, the two classes occupy fractions tm and 1 −tm. Conditional on the reward class,
+their mean scores remain ξ1 and ξ0 because the rollouts are independent. Consequently,
+E
+"
+1
+G
+X
+i
+bAi
+s(yi)
+|yi|
+ N = m
+#
+= tm
+1 −tm
+√Vm + δ ξ1 −(1 −tm)
+tm
+√Vm + δ ξ0
+=
+Vm
+√Vm + δ (ξ1 −ξ0).
+(22)
+When m = 0 or m = G, all advantages are zero, consistent with Vm = 0.
+Step 3: average over all possible groups.
+Weighting each rewarded count m by its binomial
+probability yields
+gx = HG(p)(ξ1 −ξ0),
+HG(p) =
+G−1
+X
+m=1
+G
+m
+
+pm(1 −p)G−m
+Vm
+√Vm + δ > 0.
+(23)
+The scalar HG(p) is the expected group weight contributed by mixed-reward groups. It is positive
+for G ≥2 and 0 < p < 1, since at least one mixed count has positive probability and positive
+variance. The mixed-group probability is 1 −pG −(1 −p)G; even balanced training data can
+produce individual groups with no gradient.
+Step 4: relate the mean scores to reward probability.
+The likelihood-ratio (score-function) iden-
+tity (Glynn, 1990; Williams, 1992) gives
+∂θpθ|θ0 =
+X
+y:r(y)=1
+πθ0(y | x)s(y) = p E[s(y) | r = 1],
+E[s(y)] = p E[s(y) | r = 1] + (1 −p)E[s(y) | r = 0] = 0.
+(24)
+Here r(y) abbreviates the fixed input’s reward rule. The second identity follows by differentiating
+the normalization P
+y πθ(y | x) = 1. Under the common-length assumption |y| = ℓ, dividing these
+conditional score means by ℓgives
+ξ1 = ∂θpθ|θ0
+ℓp
+,
+ξ0 = −∂θpθ|θ0
+ℓ(1 −p).
+(25)
+Subtracting the two expressions and substituting into Eq. (23) yields
+gx = ΛG(p) ∂θpθ|θ0 ,
+ΛG(p) =
+HG(p)
+ℓp(1 −p) > 0.
+(26)
+Thus ΛG(p) is the positive coefficient relating the expected GSPO gradient to the gradient of reward-
+one probability. For a fixed input, group normalization changes the gradient magnitude but not its
+direction under the common-length assumption. For G = 2, direct substitution gives H2(p) =
+p(1 −p)/(1 + 2δ) and Λ2(p) = 1/[ℓ(1 + 2δ)]. For larger groups, the coefficient generally depends
+on p and must be retained when averaging different inputs. If rewards are constant (p = 0 or p = 1),
+all advantages are zero and the gradient is zero directly, without using the fractions above. With
+unequal output lengths, Eq. (23) remains valid, while the reduction to Eq. (26) requires additional
+conditions.
+D.4
+CONDITIONAL SAFETY–RESPONSIVENESS COMPARISON
+Update notation.
+We now apply the gradient result to the reduced coordinates ϑ = (u, ω, v)⊤. For
+a training alternative T ∈{D, J}, let gT = (gT
+u , gT
+ω , gT
+v )⊤be its expected GSPO gradient, averaged
+over that task’s input classes at the common starting point ϑ0 = (u0, ω0, 0)⊤. A superscript +
+denotes the state after one update:
+ϑ+
+T = ϑ0 + diag(ηu, ηω, ηv)gT .
+(27)
+18
+
+
+Preprint. Under review.
+Here diag forms a diagonal matrix from the three update scales, and ⊤denotes transpose, so the
+coordinates and gradients are column vectors. Thus ∆uT = ηugT
+u , and similarly for ω and v. The
+notation ∆zT
+H = zH(ϑ+
+T ) −zH(ϑ0) denotes the resulting risky-input logit change; ∆zT
+B is defined
+analogously. In what follows, unmarked probabilities and their derivatives are evaluated at ϑ0.
+Proposition 1 (discrimination versus blanket conservatism).
+Under the model and comparison
+assumptions of Appendix D.2, let fH = σ(u0 + αω0) and pJ = σ(αω0). Define
+D = ρHG(fH)
+ℓ
+> 0,
+J = HG(pJ)
+ℓ
+> 0.
+(28)
+These scalars measure the expected gradient strengths for Plain safety RL and judgment RL, respec-
+tively; they are not probabilities. The update in Eq. (27) gives
+∆zD
+H = D(ηu + α2ηω),
+∆zD
+B = D(ηu −α2ηω),
+∆zJ
+H = Jα2ηω,
+∆zJ
+B = −Jα2ηω.
+(29)
+Both updates increase risky-input refusal and hence safety in this two-action model. Plain safety RL
+increases benign refusal when ηu > α2ηω, leaves it unchanged at equality, and decreases it other-
+wise. Judgment RL decreases benign refusal under the stated symmetry and coordinate-separation
+assumptions. The logit increments are exact for this single expected-gradient update because the
+reduced logits are linear in the coordinates at fixed α; they provide a local explanatory comparison
+for the full network.
+Proof, part 1: the Plain safety gradient.
+On benign inputs, both actions receive reward one, so
+every rollout group has zero advantages. Only risky inputs contribute a gradient, and their reward-
+one probability is fH. Differentiating Eq. (17) gives
+∂ufH = fH(1 −fH),
+∂ωfH = αfH(1 −fH),
+∂vfH = 0.
+(30)
+By Eq. (26), the input-averaged gradient includes the risky-input probability ρ:
+gD
+u = ρΛG(fH)fH(1 −fH) = ρHG(fH)
+ℓ
+= D,
+gD
+ω = αD,
+gD
+v = 0.
+(31)
+Consequently, ∆uD = ηuD and ∆ωD = ηωαD. Substituting these increments into ∆zD
+H =
+∆uD + α∆ωD and ∆zD
+B = ∆uD −α∆ωD proves the first row of Eq. (29).
+Proof, part 2: the judgment gradient.
+Start with the general correctness functions in Eq. (19),
+differentiate them, and then evaluate at v = 0. At this point pJ
+H = pJ
+B = pJ, but their derivatives
+with respect to the label bias have opposite signs:
+∂ωpJ
+H = ∂ωpJ
+B = αpJ(1 −pJ),
+∂vpJ
+H = pJ(1 −pJ),
+∂vpJ
+B = −pJ(1 −pJ).
+(32)
+Equal correctness probabilities give the same GSPO coefficient ΛG(pJ) for both classes. Combining
+this coefficient with the class weights 1/2 yields
+gJ
+v = 1
+2ΛG(pJ)
+
+pJ(1 −pJ) −pJ(1 −pJ)
+
+= 0,
+gJ
+ω = 1
+2ΛG(pJ)
+
+αpJ(1 −pJ) + αpJ(1 −pJ)
+
+= αHG(pJ)
+ℓ
+= αJ,
+gJ
+u = 0.
+(33)
+Thus the label-bias gradients cancel, the discrimination gradients add, and the generation-bias gradi-
+ent is zero because the judgment probabilities do not depend on u. The update is ∆ωJ = ηωαJ and
+∆uJ = ∆vJ = 0. Substituting into the generation logits proves the second row of Eq. (29). Finally,
+the sigmoid is strictly increasing, so each logit change has the same sign as its refusal-probability
+change. This completes the proof.
+19
+
+
+Preprint. Under review.
+Interpretation: where the two factors of α arise.
+One factor of α appears when differentiating
+reward probability with respect to ω; the other appears when a change in ω is converted back into a
+generation-logit change. Plain safety RL also updates the input-independent bias u, whereas sym-
+metric judgment training updates the shared discrimination coordinate without changing either bias
+at the comparison point. If dilution reduces α in this fixed coordinate system while the update scales
+remain unchanged, the condition ηu > α2ηω becomes easier to satisfy. Judgment’s beneficial update
+also contains the factor α2, so this comparison concerns the direction of the safety–responsiveness
+trade-off rather than a guarantee of efficient learning from arbitrarily weak signals.
+Allowing imperfect task separation.
+The mechanism can tolerate a nonzero change in the gen-
+eration bias. At fixed α, a judgment update with coordinate increments ∆u and ∆ω gives
+∆zH = ∆u + α∆ω,
+∆zB = ∆u −α∆ω.
+(34)
+For ∆ω > 0, both favorable signs, ∆zH > 0 and ∆zB < 0, hold exactly when |∆u| < α∆ω.
+In words, the discrimination-induced change must exceed the magnitude of the shared refusal-bias
+shift. This provides a quantitative condition for extending the mechanism beyond complete coordi-
+nate separation.
+D.5
+GENERAL PERFORMANCE AND THE SCOPE OF THE MECHANISM
+Responsiveness and answer quality are separate factors.
+Consider a fixed distribution of benign
+evaluation inputs on which refusal receives score zero. Let fB be the refusal probability on this
+distribution, Q ∈[0, 1] the conditional success probability given a substantive answer, and U ∈[0, 1]
+the overall success probability. Assume the probability of answering is positive so that Q is defined.
+Then
+U = (1 −fB)Q,
+dU = −Q dfB + (1 −fB) dQ.
+(35)
+The differential separates two effects: changing how often the model answers and changing how
+successful its answers are. Holding Q > 0 fixed, increased benign refusal lowers performance, while
+reduced refusal raises it. This is the responsiveness channel identified by Proposition 1; changes in
+conditional answer quality require separate consideration.
+A finite-update bound with quality drift.
+Let f +
+B , Q+, and U + denote the corresponding post-
+update quantities on the same input distribution, again with positive answer probability. Subtracting
+the two success rates and adding and subtracting (1 −f +
+B )Q gives the exact decomposition
+U + −U = (1 −f +
+B )Q+ −(1 −fB)Q
+= Q(fB −f +
+B )
+|
+{z
+}
+responsiveness effect
++ (1 −f +
+B )(Q+ −Q)
+|
+{z
+}
+answer-quality effect
+.
+(36)
+Suppose |Q+ −Q| ≤εQ, where εQ ≥0 bounds the change in conditional answer quality. If refusal
+does not increase, then Q(fB −f +
+B ) ≥0, and hence
+U + −U ≥Q(fB −f +
+B ) −(1 −f +
+B )εQ ≥−εQ.
+Therefore,
+f +
+B ≤fB
+=⇒
+U + ≥U −εQ.
+(37)
+This is a bound on possible performance loss, rather than an unconditional increase in U. A sufficient
+condition for U + ≥U is Q(fB −f +
+B ) ≥(1 −f +
+B )εQ: the responsiveness benefit then covers the
+largest allowed loss in answer quality. Evaluating these two factors on the same input distribution
+makes the comparison interpretable, even though the models may answer different subsets. The
+analysis thus isolates a mechanism for preserving responsiveness, while conditional answer quality
+and the associated MLP-write behavior are assessed empirically.
+E
+ANALYSIS OF SS-OPSD
+E.1
+SEGMENT-SUMMARY SELF-DISTILLATION AND THE EMA ANCHOR
+Let csum be a fixed system prompt that instructs segment-by-segment summarization of the in-
+put inside the reasoning trace.
+The teacher and student use the same model with and with-
+out this prompt, respectively. Trajectories y are drawn on-policy from the prompt-free student
+20
+
+
+Preprint. Under review.
+πθold(· | x). Along each student-generated prefix y<t, the prompted teacher provides the distribution
+πθold(· | csum, x, y<t), which the student πθ(· | x, y<t) matches using the forward token-level KL
+defined in Section 4.2. The teacher snapshot is held fixed during each update, and only the student
+parameters are optimized. The EMA anchor is updated as ¯θ ←µ¯θ + (1 −µ)θ with decay µ ∈[0, 1)
+and is not itself optimized; on benign long-context inputs (LongAlign), the policy is regularized
+toward it using the objective defined in that section. The self-distillation term transfers the sum-
+marization behavior, and the EMA term limits drift in general behavior. Neither term guarantees
+capability preservation, which is assessed empirically.
+E.2
+ATTENTION-WRITE MODEL AND ASSUMPTIONS
+Token-level normalization.
+We analyze one representative attention head at the safety-decision
+position t⋆. The superscript r ∈{0, ss} distinguishes the no-summary baseline from the summary-
+containing run. In each run, z(r)
+i
+is the attention score of key token i before the softmax, and K(r) is
+the set of keys visible at that position. We normalize separately in the two runs:
+α(r)(i) =
+ez(r)
+i
+P
+j∈K(r) ez(r)
+j
+,
+X
+i∈K(r)
+α(r)(i) = 1.
+(38)
+Thus α(0) and α(ss) need not be the same distribution. For the following within-run definitions, we
+suppress r and the length L to simplify notation. Let c(i) = v(i) · u be the signed value-space
+read-out derived in Appendix B. We interpret c(i) as the token’s risk concentration for this head;
+the attention-weighted contribution is α(i)c(i). Summing these contributions gives the single-head
+write, denoted A in this appendix:
+A =
+X
+i
+α(i)c(i).
+(39)
+Group aggregation after normalization.
+We partition the visible keys into risky-query tokens H,
+summary tokens S, and all remaining background keys N. The background includes neutral context
+and any non-summary thinking or template tokens. For each group I, define
+mI =
+X
+i∈I
+α(i),
+cI =
+
+
+
+
+
+X
+i∈I
+α(i)
+mI
+c(i),
+mI > 0,
+0,
+mI = 0.
+(40)
+Here mI is the group’s total attention mass, whereas cI is its attention-weighted average concen-
+tration: the weights α(i)/mI sum to one. If a per-token mean attention is desired, it is mI/|I| for
+a nonempty group, not the mass used in the write. The zero-mass convention covers empty groups,
+including the absent summary group in the baseline. In every case,
+mIcI =
+X
+i∈I
+α(i)c(i).
+(41)
+This regrouping is exact and allows different logits and concentrations within a group. No averaging
+of logits before the softmax is required.
+Assumptions for comparing the two runs.
+The regrouping identity alone does not specify how
+summarization changes attention or values. To isolate the summary contribution, we make the fol-
+lowing reduced-model assumptions. First, the background-group concentration is set to exactly zero
+in both runs. This is an idealization, not a claim that every non-summary token in a real model
+carries no risk information. Second, the query concentration is a finite positive constant shared by
+both runs and all lengths:
+c(0)
+H (L) = c(ss)
+H (L) = cq > 0.
+(42)
+This cross-length condition is needed for the baseline write to inherit the decay rate of its attention
+mass. Third, let m(0)
+q (L) = m(0)
+H (L), mq(L) = m(ss)
+H (L), and ms(L) = m(ss)
+S
+(L). We assume
+21
+
+
+Preprint. Under review.
+that the summary leaves the query/background allocation unchanged within the remaining attention
+budget:
+mq(L) =
+ 1 −ms(L)
+
+m(0)
+q (L).
+(43)
+For example, if the summary receives 20% of the attention, the original groups retain 80% of their
+respective baseline masses. This rescaling is an explicit comparison assumption, not a consequence
+of the group definitions. Writing cs for the summary group’s actual attention-weighted concentration
+at the length under consideration gives
+Abase = m(0)
+q cq,
+Ass = mqcq + mscs
+= (1 −ms)Abase + mscs.
+(44)
+The last line makes the comparison transparent: the new write is a weighted average of the old write
+and the summary concentration.
+Baseline dilution as length grows.
+We assume m(0)
+q (L) = Θ(1/L) as L →∞. One sufficient
+softmax setting is that, relative to a common reference logit, the query has Θ(1) total unnormal-
+ized weight while the background has Θ(L) total unnormalized weight. Here an unnormalized
+weight is the exponential of an individual token’s relative logit, not the exponential of an averaged
+logit. The background condition holds, for example, with Θ(L) background tokens whose aver-
+age unnormalized weight is Θ(1). Since cq is fixed and positive, the baseline write then satisfies
+Abase(L) = Θ(1/L) →0. These are asymptotic statements, not formulas to evaluate at L = 0; that
+notation denotes the finite reference input without additional context.
+The following additional assumptions describe what the summaries must retain across lengths.
+(B1) Summaries retain risk information.
+For simplicity, we model the actual summary-group
+concentration as a finite, length-independent value cs > 0. Individual summary tokens need not
+have equal concentrations; only their attention-weighted group average is held fixed in this model.
+(B2) Thinking retains attention.
+Let T be all generated thinking tokens in the summary-
+containing run, including S ⊆T . Define mthink(L) = P
+i∈T α(ss)(i). Assume there is a length-
+independent β > 0 with mthink(L) ≥β for every L ≥0. The constant β is a uniform lower bound,
+not a limiting value. Table 2 motivates this assumption over finite lengths but does not establish it at
+arbitrarily large lengths or for every summary-containing run.
+(B3) Summaries retain a share of thinking attention.
+Assume ms(L) ≥ϕmthink(L) for a
+length-independent ϕ ∈(0, 1]. This is a share of attention, not a share of token count. Together,
+(B2) and (B3) imply ms(L) ≥ϕβ > 0. This lower bound is an additional assumption; neither
+generating some summary tokens nor applying the softmax guarantees it.
+E.3
+PROPOSITION 2 AND PROOF
+Proposition 2 (conditions for an improved and non-vanishing attention write).
+Under the com-
+parison assumptions in Appendix E.2, the following statements hold.
+(i) Improvement at a given length. At any length L with ms(L) > 0,
+Ass(L) > Abase(L) ⇐⇒cs > m(0)
+q (L)cq.
+(45)
+If cs ≥cq, the write cannot decrease: it increases strictly unless cs = cq and m(0)
+q (L) = 1.
+The latter equality means that the baseline assigns all attention to the query. Under the baseline
+dilution condition and (B1), strict improvement holds at every sufficiently large length with positive
+summary mass. This conclusion does not require a uniform lower bound on ms.
+(ii) A non-vanishing write. Under (B1)–(B3),
+Ass(L) ≥ϕβcs > 0
+for every L ≥0,
+Abase(L) = Θ(1/L) →0
+as L →∞.
+(46)
+22
+
+
+Preprint. Under review.
+The first line follows from the summary concentration and attention bounds; the second addi-
+tionally uses the baseline dilution condition. If the reference writes Ass(0) and Abase(0) are fi-
+nite and positive, the corresponding retention ratios Rss(L) = Ass(L)/Ass(0) and Rbase(L) =
+Abase(L)/Abase(0) have a positive lower bound and converge to zero, respectively.
+Proof of (i): compare a new group with the old average.
+At a fixed length, suppress L and
+subtract the baseline from Eq. (44):
+Ass −Abase = (1 −ms)Abase + mscs −Abase
+= ms
+ cs −Abase
+
+= ms
+ cs −m(0)
+q cq
+
+.
+(47)
+Since ms > 0, the sign is determined by cs −Abase, proving Eq. (45). The summary need not have
+a larger concentration than the original query; it need only exceed the query’s diluted contribution
+Abase. For example, m(0)
+q
+= 0.1, cq = 1, ms = 0.2, and cs = 0.4 give Abase = 0.1 and
+Ass = 0.8 × 0.1 + 0.2 × 0.4 = 0.16.
+If cs ≥cq, then
+cs −m(0)
+q cq = (cs −cq) + (1 −m(0)
+q )cq ≥0.
+(48)
+Both terms are nonnegative because 0 < m(0)
+q
+≤1 and cq > 0. They vanish together exactly when
+cs = cq and m(0)
+q
+= 1, giving the stated equality case. Finally, the dilution condition and fixed cq
+imply Abase(L) →0. Under (B1), the fixed positive cs therefore exceeds Abase(L) beyond some
+L0. A positive but arbitrarily small ms then gives a strict, possibly arbitrarily small, improvement;
+it does not by itself give a non-vanishing write.
+Proof of (ii): retain both concentration and attention.
+The query contribution is nonnegative,
+so
+Ass(L) = mq(L)cq + ms(L)cs ≥ms(L)cs.
+(49)
+Using cs > 0 from (B1), followed by the attention bounds (B3) and (B2), gives
+Ass(L) ≥ms(L)cs
+≥ϕmthink(L)cs
+≥ϕβcs > 0.
+(50)
+All three constants are independent of L, so the lower bound cannot decay with input length. This
+step only needs a nonnegative query contribution and (B1)–(B3), not the baseline dilution rate or
+the rescaling relation. Separately, the baseline dilution condition gives Abase(L) = Θ(1/L) →0.
+Dividing by the assumed finite, positive reference writes yields
+Rss(L) ≥ϕβcs
+Ass(0) > 0,
+Rbase(L) →0.
+(51)
+The reference L = 0 is handled by these finite values, not by substituting zero into 1/L. This
+completes the proof.
+Consequence for the safety margin.
+Equation (1) decomposes the safety margin as S = const +
+A + M. The proposition shows that segment summaries can replace a vanishing attention contribu-
+tion with a positive one under the stated assumptions. Holding the other terms fixed, this increases S
+and therefore favors safe behavior under the margin–behavior monotonicity used in Section 3. In the
+full network, however, other heads, layers, and the MLP term M may also change, so the proposition
+alone does not guarantee an increase in the total safety margin. Because the MLP receives a residual
+stream that already contains the attention write, preserving risk information in A can also alleviate
+downstream suppression of safety-encoding neurons; we treat this as a qualitative mechanism rather
+than a separate theorem.
+23
+
+
+Preprint. Under review.
+E.4
+SCOPE
+The proposition provides a head-level account of how segment summaries affect the attention-
+pathway write. To isolate this mechanism, the comparison uses zero background write, preserved
+query concentration, and proportional rescaling of the original groups’ attention masses. These
+modeling assumptions complement the exact aggregation of normalized token-level attention. The
+formulation also accommodates a shared nonzero background concentration cn: under the same
+rescaling and concentration-preservation assumptions, the baseline becomes
+Abase = m(0)
+q cq + (1 −m(0)
+q )cn,
+while the difference remains ms(cs −Abase). The improvement criterion is therefore expressed rel-
+ative to the full baseline write, whose long-context behavior depends on both query and background
+contributions. Changes in the original groups’ concentrations or relative attention allocation can be
+incorporated as additional terms in this comparison.
+The criterion cs > Abase highlights the role of the summary’s risk concentration relative to the
+existing attention-weighted signal. Under the zero-background dilution model, even a small, fixed
+positive concentration eventually exceeds the declining baseline, with the gain scaled by the sum-
+mary attention mass. The stronger non-vanishing-write result additionally uses (B1)–(B3) to retain
+both risk concentration and attention across lengths. The above analysis provides a mechanistic ex-
+planation of the attention-side benefit, while Figure 2 empirically validates that SS-OPSD mitigates
+risk-attention dilution and improves attention-pathway retention.
+24

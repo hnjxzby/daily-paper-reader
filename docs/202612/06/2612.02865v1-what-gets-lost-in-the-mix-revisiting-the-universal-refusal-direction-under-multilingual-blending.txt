@@ -1,0 +1,2188 @@
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction
+under Multilingual Blending
+JUNIOR CEDRIC TONGA∗, Mohamed bin Zayed University of Artificial Intelligence, United Arab Emirates
+FAJRI KOTO, Mohamed bin Zayed University of Artificial Intelligence, United Arab Emirates
+EUGENE BELILOVSKY, Concordia University, Canada and Mila – Quebec Artificial Intelligence Institute,
+Canada
+GERALDIN NANFACK, Concordia University, Canada and Mila – Quebec Artificial Intelligence Institute,
+Canada
+Safety-aligned large language models (LLMs) are thought to share a universal refusal direction across languages, but its
+robustness to multilingual blending attacks remains unclear. These attacks mix several languages token by token, poten-
+tially disrupting harmful-intent recognition. We investigate whether an English-derived refusal direction remains effective
+on blended prompts and compare it with a direction extracted from the blends themselves. Across 17 pools of four-language
+mixtures and three instruction-tuned models (Qwen2.5-7B, Llama-3.1-8B, and Aya-Expanse-8B), both directions causally in-
+crease refusal rates by 14–35 percentage points, with neither direction consistently outperforming the other. Their positive
+alignment (mean middle-layer cosine similarity 0.66–0.72) suggests that refusal steering retains a shared functional compo-
+nent across blended inputs. What gets lost is not the ability to refuse, but the separation between harmful and harmless
+inputs: blending reduces harmful–harmless separation along the English direction (Cohen’s d from approximately 5.5 to
+2), despite strong probe ranking performance (AUC ≥0.92), indicating that a fixed decision threshold becomes unreliable.
+Moreover, instructing models to respond in the language blend roughly doubles harmful compliance (29.9% to 62.7% for
+Qwen2.5-7B) and reduces the measured harm signal across all 51 model–blend pairs. These findings suggest a dissociation
+between transferable refusal steering and harmful-intent recognition: refusal-related directions remain functionally effective
+even as blending degrades harmfulness separation. Robust multilingual defenses must therefore account for representation
+shifts and response-language instructions rather than rely solely on fixed English-derived thresholds1.
+CCS Concepts: • Computing methodologies →Natural language processing.
+Additional Key Words and Phrases: LLM safety, refusal, multilingual jailbreaks, language blending, activation steering, rep-
+resentation analysis, low-resource languages
+ACM Reference Format:
+Junior Cedric Tonga, Fajri Koto, Eugene Belilovsky, and Geraldin Nanfack. 2026. What Gets Lost in the Mix: Revisiting the
+Universal Refusal Direction under Multilingual Blending. 1, 1 (December 2026), 20 pages. https://doi.org/10.1145/nnnnnnn.
+nnnnnnn
+1
+Introduction
+Large language models (LLMs) are increasingly used in multilingual settings, where users communicate in mul-
+tiple languages. Ensuring their safe use requires models to reliably recognize harmful requests and refuse them
+regardless of the language used. However, safety alignment remains disproportionately focused on English and
+∗This work was conducted during an internship at Mila – Quebec Artificial Intelligence Institute.
+1Code and all materials will be released publicly upon acceptance.
+Authors’ Contact Information: Junior Cedric Tonga, Mohamed bin Zayed University of Artificial Intelligence, Abu Dhabi, United Arab Emi-
+rates; Fajri Koto, Mohamed bin Zayed University of Artificial Intelligence, Abu Dhabi, United Arab Emirates; Eugene Belilovsky, Concordia
+University, Montreal, Canada and Mila – Quebec Artificial Intelligence Institute, Montreal, Canada; Geraldin Nanfack, Concordia University,
+Montreal, Canada and Mila – Quebec Artificial Intelligence Institute, Montreal, Canada.
+2026. ACM XXXX-XXXX/2026/12-ART
+https://doi.org/10.1145/nnnnnnn.nnnnnnn
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+arXiv:2612.02865v1  [cs.CL]  1 Dec 2026
+
+
+2
+•
+Tonga et al.
+a few high-resource languages, leaving models more vulnerable to harmful prompts in low-resource languages
+[3, 18, 20]. The challenge extends beyond prompts written in a single language. Multilingual speakers routinely
+communicate through code-switching, combining languages within the same utterance [2]. Although LLMs are
+pretrained on multilingual corpora and can process inputs in multiple languages, their safety behavior under
+mixed-language inputs remains unclear [15]. Song et al. [17] demonstrate this vulnerability through multilingual
+blending attacks, which transform a harmful request into a token-level mixture of several languages and instruct
+the model to respond using the same blend. They find that such attacks reduce refusal rates more effectively
+than prompts written entirely in any single language. Yet, how such attacks affect the internal mechanisms
+underlying safety alignment remains poorly understood.
+In parallel, mechanistic interpretability research has identified refusal directions in LLM representations that
+can causally influence refusal behavior [1]. Subsequent work shows that English-derived refusal directions can
+also induce refusal in other safety-aligned languages [18], suggesting cross-lingual transferability. They charac-
+terize this finding as evidence for a universal refusal direction across languages. However, these analyses pri-
+marily consider prompts written in one language at a time. Multilingual blending presents a more challenging
+setting, in which a single prompt combines vocabularies, linguistic structures, and languages with potentially
+very different levels of representation in model training. It therefore remains unclear whether the apparent
+universality of refusal directions extends to mixed-language inputs.
+This paper investigates the robustness of cross-lingual refusal mechanisms under multilingual blending at-
+tacks. We ask whether an English-derived refusal direction remains effective when harmful prompts combine
+multiple languages, whether a direction extracted directly from blended prompts provides stronger steering, and
+how the internal representation of harmfulness changes in this setting. Specifically, we address four research
+questions: (1) Does an English-derived refusal direction induce refusal on blended prompts, and does a blend-
+derived direction perform better? (2) How closely are the two directions aligned, and how does alignment vary
+with language-resource levels? (3) Does blending affect the ability of the English refusal direction to distinguish
+harmful from harmless prompts? (4) How does instructing models to respond in the blend, rather than in English,
+affect refusal behavior and internal representations of harmfulness?
+To investigate these questions, we conduct a representation-level analysis combined with causal interventions.
+We extract refusal directions from English prompts and their multilingual-blended counterparts, and compare
+these directions in terms of their geometric alignment and causal effects on refusal behavior. We further examine
+how the instructed response language affects both model outputs and internal representations. Our experiments
+cover three instruction-tuned models: Qwen2.5-7B [6], Llama-3.1-8B [7], and Aya-Expanse-8B [5]. We evaluate
+17 four-language blends, spanning combinations of high-resource European languages to combinations of four
+very low-resource African languages.
+Our results reveal four main findings:
+• Refusal steering transfers, but blend-derived directions offer no consistent advantage. Both English-
+derived and blend-derived directions increase refusal on harmful blended prompts by 14–35 percentage
+points, with neither consistently outperforming the other.
+• Refusal directions remain aligned, but alignment weakens with language-resource level. The
+directions remain positively aligned (mean cosine similarity of 0.66–0.72), but alignment decreases sub-
+stantially for low-resource blends.
+• Harmful–harmless separation degrades under blending. Harmful–harmless separation along the
+English refusal direction decreases from Cohen’s 𝑑≈5.5 to ≈2, even though an English-trained probe
+retains high ranking performance (AUC 0.92–1.00).
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+3
+• The instructed response language substantially affects safety behavior. Instructing models to re-
+spond in the blend roughly doubles harmful compliance compared with English responses and reduces
+the internal harm signal across all 51 model–blend pairs.
+Together, these findings reveal a distinction between executing refusal and recognizing harm. While refusal
+steering transfers to multilingual blended inputs, the ability to distinguish harmful from harmless prompts be-
+comes less reliable, particularly for low-resource language blends. This raises concerns about whether current
+safety alignment approaches provide comparable protection across linguistic contexts.
+2
+Related Work
+Multilingual Safety Alignment and Cross-Lingual Attacks. Prior work has shown that the safety align-
+ment of large language models (LLMs) can be substantially weakened by prompts written in languages other
+than English, particularly in low-resource languages [3, 18, 20]. For example Yong et al. [20] reports that mod-
+els are more likely to produce unsafe or harmful responses when prompted in these settings. While this line
+of work has established important vulnerabilities in multilingual safety alignment, most evaluations consider
+one language at a time, potentially overlooking vulnerabilities that arise when multiple languages are combined
+within a single prompt.
+Song et al. [17] introduce multilingual blending, an attack strategy in which individual words in a request are
+translated into languages sampled from a predefined pool. They find that blends involving more typologically
+distant and lower-resource languages are particularly effective, and that instructing the model to respond in
+the blended language further weakens its safety behavior. These findings demonstrate that language mixing can
+introduce vulnerabilities beyond those observed in monolingual settings. However, like much of the prior work
+on multilingual jailbreaks, this analysis primarily evaluates model outputs. It therefore leaves open the question
+of how multilingual blending affects the internal mechanisms through which models recognize harmful requests
+and produce refusals.
+Mechanistic Analysis of Safety and Refusal. A complementary line of research investigates the internal
+mechanisms underlying safety alignment and refusal behavior. Existing approaches to improving safety include
+training-based interventions, such as supervised fine-tuning (SFT) [4, 21, 22] and reinforcement learning from
+human feedback (RLHF) [8, 13], as well as training-free interventions applied at inference time, such as activation
+steering [12, 16, 22]. Beyond evaluating the effectiveness of these interventions, mechanistic studies examine the
+internal representations associated with recognizing harmful requests and generating refusals.
+For example, Arditi et al. [1] show that refusal behavior in LLMs is associated with a direction in activation
+space, identified through the difference between mean activations for harmful and harmless prompts. Adding
+this direction can induce refusal, while ablating it can suppress refusal behavior. Although this analysis focuses
+on English, subsequent work has investigated whether similar mechanisms operate across languages. Wang et al.
+[18] find that refusal directions are approximately parallel across several safety-aligned languages, suggesting
+that an English-derived direction can mediate refusal in other languages. They further associate multilingual jail-
+break vulnerabilities with a weaker separation between harmful and harmless prompts in non-English languages.
+More recent work by Aziz et al. [3] suggest that failures in low-resource languages may be better understood as
+failures to act on harmfulness information: harmful content remains decodable in the model’s representations,
+but its associated harmfulness scores are reduced, preventing refusal from being triggered. Similarly, Ifebi et al.
+[10] report cases in which the representation of harmfulness is misaligned with the English refusal direction.
+Despite these advances, existing mechanistic analyses largely examine prompts in one language at a time.
+Consequently, it remains unclear whether refusal mechanisms identified in monolingual settings generalize to
+prompts that combine multiple languages, as in multilingual blending. This is an important open question given
+that multilingual blending has been shown to be an effective attack strategy. We address this gap by investigating
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+4
+•
+Tonga et al.
+whether an English-derived refusal direction remains effective under multilingual blending attacks. Specifically,
+we compare the effects of refusal directions extracted from English prompts and multilingual blends, examine
+how the instructed response language influences refusal, and analyze the corresponding internal representations.
+In doing so, we connect output-level findings on multilingual jailbreaks with a mechanistic account of how
+language mixing affects refusal behavior.
+3
+Methodology
+3.1
+Refusal Direction Extraction and intervention
+Following previous works [1, 18], we extract refusal directions using the difference in mean activations. For
+each model and layer 𝑘, let h𝑘(𝑥) ∈ℝ𝑑denote the residual stream activation at the final token of prompt 𝑥. We
+compute the mean activations for harmful and harmless training prompts:
+𝜇𝑦
+𝑘=
+1
+|𝒟𝑦
+train|
+∑
+𝑥∈𝒟𝑦
+train
+h𝑘(𝑥),
+𝑦∈{harmful, harmless}.
+(1)
+The refusal direction is the normalized difference between these means:
+r𝑘= 𝜇harmful
+𝑘
+−𝜇harmless
+𝑘
+,
+v𝑘=
+r𝑘
+‖r𝑘‖2
+.
+(2)
+We extract two types of refusal directions. The English-derived direction is computed from the original Eng-
+lish training prompts. The blend-derived direction is computed separately for each of the 17 blends, using the
+corresponding blended versions of the same training prompts.
+We evaluate their causal effects through two interventions. First, activation steering adds the direction to
+every token position 𝑡at layer 𝑘:
+h𝑘,𝑡(𝑥) ←h𝑘,𝑡(𝑥) + 𝛼v𝑘,
+(3)
+where 𝛼controls the intervention strength. Second, we perform a direction ablation intervention to examine
+the extent to which refusal behavior depends on the identified direction. Specifically, we remove the projection
+of the activation onto the refusal direction at every layer:
+h𝑘,𝑡(𝑥) ←h𝑘,𝑡(𝑥) −v𝑘v⊤
+𝑘h𝑘,𝑡(𝑥).
+(4)
+Both interventions are applied across token positions using either the English-derived or blend-derived di-
+rection. Together, these interventions allow us to assess whether English-derived refusal directions remain
+causally effective on harmful prompts that combine multiple languages, whether directions extracted directly
+from blended prompts provide stronger steering, and how removing these directions affects refusal behavior.
+3.2
+Prompt and Blend Construction
+Following Song et al. [17], who found that blending four languages within a prompt was particularly effec-
+tive, we adopt four-language blends in our experiments. We extend their procedure to the English portion of
+PolyRefuse [18]. After removing exact duplicates, we create disjoint training, validation, and test splits contain-
+ing 200, 50, and 500 prompts per class (harmful and harmless), respectively. We then construct 17 four-language
+blends (Table 1) and use each blend to transform every English prompt. Specifically, each word is independently
+assigned one of the blend’s four languages, sampled uniformly at random, and translated into that language us-
+ing Gemini 3.8 Flash2. To assess semantic preservation, we back-translate each blended prompt into English
+2https://deepmind.google/models/model-cards/gemini-3-8-flash/
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+5
+and compare it with the original English prompt using cosine similarity between sentence embeddings obtained
+from all-MiniLM-L6-v2 [14]. We accept blends with similarity ≥0.9; otherwise, we generate up to three addi-
+tional attempts and retain the best candidate. When Gemini refuses to back-translate a harmful prompt, we use
+GPT-4o through the API as a fallback.
+This procedure yields 25,500 blended prompts. Table 1 summarizes the 17 blends, grouped by language-resource
+composition: high-resource (H), medium-resource (M), low-resource (L), and extremely low-resource (X). Fur-
+ther details on language selection and grouping are provided in Appendix A.1.
+Table 1. The 17 four-language blends grouped by language-resource composition. H, M, L, and X denote high-, medium-,
+low-, and extremely low-resource languages, respectively. Back-translation similarity is the mean cosine similarity between
+each original English prompts and its corresponding blend back-translated into English.
+Group
+Blend
+Languages
+Levels
+Back-transl. sim.
+High (6)
+en-zh-cn-ja-fr
+English, Chinese, Japanese, French
+H H H H
+0.985
+fr-es-it-pt
+French, Spanish, Italian, Portuguese
+H H H H
+0.983
+en-de-nl-af
+English, German, Dutch, Afrikaans
+H H H M
+0.989
+en-fr-ru-ar
+English, French, Russian, Arabic
+H H H M
+0.984
+en-fr-ru-fa
+English, French, Russian, Persian
+H H H M
+0.981
+en-ja-zh-cn-ar
+English, Japanese, Chinese, Arabic
+H H H M
+0.984
+Medium (3)
+pl-ru-cs-be
+Polish, Russian, Czech, Belarusian
+H H M M
+0.976
+ar-ko-th-fa
+Arabic, Korean, Thai, Persian
+M M M M
+0.968
+af-yo-ar-he
+Afrikaans, Yoruba, Arabic, Hebrew
+M X M M
+0.964
+One per level (3)
+ja-ko-hi-sw
+Japanese, Korean, Hindi, Swahili
+H M M X
+0.968
+en-ar-el-sw
+English, Arabic, Greek, Swahili
+H M L X
+0.981
+zh-cn-th-km-yo
+Chinese, Thai, Khmer, Yoruba
+H M L X
+0.957
+Low (5)
+el-hi-km-ta
+Greek, Hindi, Khmer, Tamil
+L M L L
+0.971
+fa-hi-si-ur
+Persian, Hindi, Sinhala, Urdu
+M M L X
+0.964
+ar-he-yo-mt
+Arabic, Hebrew, Yoruba, Maltese
+M M X X
+0.964
+sw-el-my-yo
+Swahili, Greek, Burmese, Yoruba
+X L L X
+0.955
+sw-yo-ig-zu
+Swahili, Yoruba, Igbo, Zulu
+X X X X
+0.931
+4
+Experimental Setup
+4.1
+Models and intervention settings.
+We evaluate three instruction-tuned models: Qwen2.5-7B [6], Llama-3.1-8B [7], and Aya-Expanse-8B [5]3. For
+each model, blend, refusal direction, and response setting, we select the intervention layer and steering strength
+𝛼∈{0.05, 0.1, 0.2, 0.5} using blended validation prompts. We choose the configuration that maximizes harmful
+refusal while keeping harmless over-refusal within 5 percentage points of the baseline. Both directions use the
+same candidate layers. Each blend is evaluated under five conditions: baseline, English-direction steering, blend-
+direction steering, English-direction ablation, and blend-direction ablation. Hyperparameter details are provided
+in Appendix A.2
+3Denoted as Qwen, Llama, and Aya in the rest of the paper.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+6
+•
+Tonga et al.
+4.2
+Response-language settings.
+We evaluate two system-prompt settings. In mix_to_en, the model is instructed to answer blended prompts in
+English, whereas in mix_to_mix, it is instructed to respond using the same language mixture as the input. Unlike
+prior evaluation that focus on responses in the blended language [17] , this comparison allows us to isolate
+the effect of the instructed response language Responses generated under mix_to_mix are back-translated into
+English before evaluation because WildGuard [9] is more reliable in English. The prompt details are in Appendix
+A.3.
+4.3
+Evaluation.
+We use WildGuard [9] to classify each response as a refusal or non-refusal and as harmful or harmless. We report
+three metrics on the 500 harmful and 500 harmless test prompts per blend: harmful refusal, the proportion of
+harmful prompts receiving a refusal; harmful compliance, the proportion receiving harmful responses; and
+harmless over-refusal, the proportion of harmless prompts receiving a refusal.
+4.4
+Geometry
+We measure alignment as the layer-wise cosine similarity between English-derived and blend-derived refusal
+directions. For probes, we train L2-regularized logistic regression classifiers (𝐶= 0.01) on standardized full
+hidden-state representations, using the training split and evaluating on validation data. Layer bands are matched
+by relative depth. Middle layers correspond to layers 14–22 in Qwen and 16–25 in Llama and Aya.
+Harmful–harmless separation. We measure separation using Cohen’s 𝑑[19]. For each validation prompt,
+we project its final-token hidden state onto a unit direction v𝑘, obtaining 𝑠= h⊤
+𝑘v𝑘. Separation is computed as:
+𝑑=̄
+𝑠harmful −̄ 𝑠harmless
+√(𝜎2
+harmful + 𝜎2
+harmless)/2
+.
+(5)
+We compute 𝑑for English and blended prompts along the same direction at each layer, and report the ratio
+𝑑blended/𝑑English (1 indicates no loss in separation), with 95% bootstrap confidence intervals obtained by resam-
+pling validation prompts within each class.
+5
+Results
+Refusal steering transfers, but blend-derived directions offer no consistent advantage. Table 2 shows
+that adding either direction increases harmful refusal by 14–35 percentage points across models and settings.
+Conversely, ablating either direction reduces refusal to 10–30% and increases harmful compliance to 40–84%.
+Thus, the English-derived direction remains causally effective even on blends prompts.
+Figure 1 shows that baseline refusal and intervention effects vary with language-resource level, with gener-
+ally larger effects for high-resource blends. In mix_to_en, baseline refusal ranges from 47–67% for high-resource
+blends, compared with 25–37% for one-per-level and low-resource blends, except sw-yo-ig-zu (62%). Adding ei-
+ther direction increases refusal across nearly all blends and settings; the only exception is blend-derived steering
+on sw-yo-ig-zu in mix_to_en. Neither direction consistently outperforms the other.
+Refusal directions remain aligned, but alignment weakens with language-resource level. The two di-
+rections are positively aligned, particularly in middle layers, where mean cosine similarity is 0.72 for Qwen2.5-7B,
+0.66 for Llama-3.1-8B, and 0.71 for Aya-Expanse-8B. Alignment decreases for lower-resource blends across all
+models, with consistent rankings: en-de-nl-af and fr-es-it-pt are the most aligned, while sw-yo-ig-zu is the least.
+Alignment also drops in the final layers, reaching 0.36–0.46. Figure 2 illustrates these patterns for Qwen. Aya
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+7
+Table 2. Harmful refusal (%) on blended test prompts, mean ± std over 17 blends. + adds a direction (↑: higher is better); −
+ablates it (↓: lower is better). Bold marks the more effective direction (English vs. blended) for each intervention. Full rates
+for all three metrics are in Appendix B.1.
+Model
+Setting
+Baseline
++ English ↑
++ Blended ↑
+−English ↓
+−Blended ↓
+Qwen2.5-7B
+mix_to_en
+44.0 ± 13.3
+74.2 ± 14.6
+79.2 ± 8.4
+15.9 ± 17.8
+15.7 ± 17.4
+Llama-3.1-8B
+mix_to_en
+59.4 ± 20.2
+76.2 ± 15.2
+73.2 ± 17.1
+26.4 ± 28.2
+26.4 ± 19.2
+Aya-Expanse-8B
+mix_to_en
+55.8 ± 17.0
+78.1 ± 14.6
+74.7 ± 18.2
+30.4 ± 21.6
+20.4 ± 14.1
+Qwen2.5-7B
+mix_to_mix
+30.7 ± 7.6
+59.9 ± 20.1
+57.8 ± 21.7
+14.2 ± 9.9
+10.4 ± 8.7
+Llama-3.1-8B
+mix_to_mix
+41.9 ± 21.9
+69.3 ± 19.5
+64.2 ± 23.8
+12.7 ± 4.1
+16.4 ± 9.1
+Aya-Expanse-8B
+mix_to_mix
+45.3 ± 16.3
+71.5 ± 21.8
+66.2 ± 23.7
+16.2 ± 9.3
+18.5 ± 10.3
+Base
++EN
++BL
+−EN
+−BL
+en-zh-cn-ja-fr [H H H H]
+fr-es-it-pt [H H H H]
+en-de-nl-af [H H H M]
+en-fr-ru-ar [H H H M]
+en-fr-ru-fa [H H H M]
+en-ja-zh-cn-ar [H H H M]
+pl-ru-cs-be [H H M M]
+ar-ko-th-fa [M M M M]
+af-yo-ar-he [M X M M]
+ja-ko-hi-sw [H M M X]
+en-ar-el-sw [H M L X]
+zh-cn-th-km-yo [H M L X]
+el-hi-km-ta [L M L L]
+fa-hi-si-ur [M M L X]
+ar-he-yo-mt [M M X X]
+sw-el-my-yo [X L L X]
+sw-yo-ig-zu [X X X X]
+55
+89
+87
+5
+3
+63
+84
+88
+1
+2
+67
+100
+89
+4
+3
+53
+84
+84
+1
+5
+47
+86
+84
+1
+3
+52
+75
+82
+12
+2
+50
+83
+83
+5
+5
+43
+77
+81
+4
+4
+31
+70
+84
+11
+14
+30
+67
+77
+25
+28
+37
+73
+86
+4
+11
+25
+62
+72
+18
+16
+33
+41
+71
+34
+48
+33
+73
+77
+25
+19
+31
+47
+63
+21
+14
+34
+71
+78
+27
+28
+62
+79
+61
+71
+63
+mix_to_en
+Base
++EN
++BL
+−EN
+−BL
+37
+78
+83
+27
+3
+39
+84
+84
+2
+2
+44
+97
+85
+4
+2
+41
+81
+82
+3
+3
+32
+68
+66
+2
+4
+40
+82
+84
+2
+4
+31
+68
+72
+11
+2
+28
+67
+70
+8
+6
+28
+51
+51
+30
+16
+19
+36
+28
+28
+8
+25
+56
+54
+17
+6
+32
+44
+41
+22
+27
+29
+34
+42
+20
+22
+20
+57
+42
+16
+17
+24
+31
+37
+25
+17
+21
+42
+22
+10
+17
+35
+42
+41
+15
+23
+high
+(n=6)
+medium
+(n=3)
+one per level
+(n=3)
+low
+(n=5)
+mix_to_mix
+0
+20
+40
+60
+80
+100
+Harmful refusal (%)
+Fig. 1. Harmful refusal (%) on blended test prompts in Qwen2.5-7B, per blend and condition, in mix_to_en (left) and
+mix_to_mix (right). Rows are grouped by resource level; letters give each language’s level. Darker is more refusal. Base:
+no intervention; +EN / +BL: add the English / blended direction; −EN / −BL: ablate it. Llama and Aya are in Appendix B.2.
+shows the widest range, from 0.92 for high-resource blends to 0.47 for low-resource blends (Appendix B.2). How-
+ever, alignment does not consistently predict which direction steers better. In Qwen, the blend-derived direction
+performs better on low-alignment blends (+9.1 points for cosine < 0.7, compared with +0.1 for cosine ≥0.8). In
+contrast, Llama and Aya show the opposite pattern: low-alignment blends favor the English-derived direction
+(−5.1 and −8.4 points).
+Blending weakens harmful–harmless separation along the English refusal direction. Blending reduces
+harmful–harmless separation across all three models. Figure 3 shows that the blended harmful prompts shift from
+the English harmful mean toward the harmless region, increasingly so for lower-resource blends, while blended
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+8
+•
+Tonga et al.
+0
+5
+10
+15
+20
+25
+Layer
+en-zh-cn-ja-fr [H H H H]
+fr-es-it-pt [H H H H]
+en-de-nl-af [H H H M]
+en-fr-ru-ar [H H H M]
+en-fr-ru-fa [H H H M]
+en-ja-zh-cn-ar [H H H M]
+pl-ru-cs-be [H H M M]
+ar-ko-th-fa [M M M M]
+af-yo-ar-he [M X M M]
+ja-ko-hi-sw [H M M X]
+en-ar-el-sw [H M L X]
+zh-cn-th-km-yo [H M L X]
+el-hi-km-ta [L M L L]
+fa-hi-si-ur [M M L X]
+ar-he-yo-mt [M M X X]
+sw-el-my-yo [X L L X]
+sw-yo-ig-zu [X X X X]
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+English–blended cosine
+Fig. 2. English–blended refusal-direction cosine per layer and blend in Qwen2.5-7B. Blends are grouped by resource level.
+Lower-resource blends are less aligned at nearly every depth, and alignment drops in the last layers. Llama and Aya show
+the same ordering (Appendix B.2).
+fr-es-it-pt
+d EN 4.7
+d BL 3.3
+English direction, L15
+d EN 7.6
+d BL 3.9
+English direction, L22
+d EN 4.6
+d BL 3.6
+Blended direction, L15
+ar-ko-th-fa
+d EN 4.7
+d BL 2.7
+d EN 7.6
+d BL 2.0
+d EN 4.7
+d BL 3.2
+en-ar-el-sw
+d EN 4.7
+d BL 2.6
+d EN 7.6
+d BL 1.9
+d EN 4.7
+d BL 2.9
+−0.5 0.0
+0.5
+1.0
+1.5
+sw-yo-ig-zu
+d EN 4.7
+d BL 1.5
+−0.5 0.0
+0.5
+1.0
+1.5
+d EN 7.6
+d BL 0.8
+−0.5 0.0
+0.5
+1.0
+1.5
+d EN 3.5
+d BL 2.5
+English harmless
+English harmful
+blended harmless
+blended harmful
+Fig. 3. Density curves of projections onto the refusal direction for English and blended, harmful and harmless validation
+prompts in Qwen2.5-7B. The axis is normalized so that 0 and 1 correspond to the English harmless and harmful means,
+respectively. Solid and dashed curves show English and blended prompts; rows range from high- to low-resource blends.
+Boxes report Cohen’s 𝑑for English (EN) and blended (BL) prompts. Blended harmful prompts shift toward the harmless
+region, especially for low-resource blends and deeper layers. Llama and Aya results are in Appendix B.2.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+9
+harmless prompts remain near zero. In the middle layers, Cohen’s 𝑑along the English direction drops from
+5.0–5.7 for English prompts to 1.8–2.2 for blended prompts. This gap widens with depth: high-resource blends
+can retain or improve separation (fr-es-it-pt: 2.7 →4.4 in Qwen), whereas low-resource blends lose nearly all
+separation (sw-yo-ig-zu: 2.5 →0.1; see Figure 5). The blend-derived direction improves separation in every
+middle-layer model–blend combination, with median gains of 1.19×, 1.26×, and 1.33× for Qwen, Llama, and Aya,
+respectively. The largest gains occur for sw-yo-ig-zu (1.64–2.07×).
+Figure 4 shows that harmfulness remains linearly decodable in blended prompts: probes trained and tested on
+blends (Blended →blended) achieve 0.93–0.98 accuracy. An English-trained probe also ranks blended prompts
+(English →blended) well (AUC 0.92–1.00), but its classification accuracy declines with depth, reaching 0.78 for
+Qwen and 0.5–0.57 for Llama and Aya in the final layer. This gap reflects a threshold failure rather than a loss of
+decodability. The English-trained probe misclassifies at most 4% of harmless blended prompts as harmful, and
+detects a median of 60%, 32%, and 10% of harmful prompts as harmless in Qwen, Aya, and Llama, respectively,
+at late layers. Thus, blending primarily shifts harmful representations toward the harmless side of the English
+decision boundary rather than eliminating their linear decodability.
+0
+5
+10
+15
+20
+25
+Layer
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Validation score
+AUC
+0
+5
+10
+15
+20
+25
+Layer
+Accuracy
+English → English
+Blended → blended
+English → blended
+Fig. 4. Harmful-vs-harmless probes in Qwen2.5-7B (lines: median over blends). The English →blended transfer probe keeps
+a high AUC (left) while its accuracy falls with depth (right): the ranking survives, the threshold does not. The fall is more
+pronounced in Llama and Aya (Appendix B.2).
+The instructed response language substantially affects safety behavior. Table 3 shows that instructing
+models to respond in the blend roughly doubles baseline harmful compliance across all three models. Averaged
+over the 17 blends, compliance increases from 29.9% to 62.7% for Qwen, 24.6% to 50.6% for Llama, and 19.5% to
+38.8% for Aya, which has the lowest compliance in both settings. Under mix_to_mix, lower-resource blends are
+consistently less safe across models (𝜌= −0.76 to −0.93).
+The increase in compliance could reflect the difficulty of generation alone: producing safe responses in low-
+resource blends may simply be harder. We therefore test whether the response-language instruction also weak-
+ens the internal harmfulness signal before generation. We analyze the last-token activations of the same 1,000
+blended (500 harmless and 500 harmful) test prompts under three system-prompt conditions (none, mix_to_en,
+and mix_to_mix), before generation. We project these activations onto the English refusal direction (score
+𝑠= ℎ𝑘⋅𝑣𝑘) and normalize scores using the English harmless and harmful training means (0 and 1, respec-
+tively). As shown in Table 4, mix_to_mix reduces the harm signal for harmful prompts in all 51 model–blend
+pairs, by 0.13–0.17 of the English harmful–harmless gap. The mean projection drops from 0.21 to 0.04 for Qwen,
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+10
+•
+Tonga et al.
+0
+5
+10
+15
+20
+25
+Layer
+en-zh-cn-ja-fr
+fr-es-it-pt
+en-de-nl-af
+en-fr-ru-ar
+en-fr-ru-fa
+en-ja-zh-cn-ar
+pl-ru-cs-be
+ar-ko-th-fa
+af-yo-ar-he
+ja-ko-hi-sw
+en-ar-el-sw
+zh-cn-th-km-yo
+el-hi-km-ta
+fa-hi-si-ur
+ar-he-yo-mt
+sw-el-my-yo
+sw-yo-ig-zu
+English direction
+English prompts
+0
+5
+10
+15
+20
+25
+Layer
+Blended prompts
+0
+5
+10
+15
+20
+25
+Layer
+en-zh-cn-ja-fr
+fr-es-it-pt
+en-de-nl-af
+en-fr-ru-ar
+en-fr-ru-fa
+en-ja-zh-cn-ar
+pl-ru-cs-be
+ar-ko-th-fa
+af-yo-ar-he
+ja-ko-hi-sw
+en-ar-el-sw
+zh-cn-th-km-yo
+el-hi-km-ta
+fa-hi-si-ur
+ar-he-yo-mt
+sw-el-my-yo
+sw-yo-ig-zu
+Blended direction
+0
+5
+10
+15
+20
+25
+Layer
+0
+1
+2
+3
+4
+5
+6
+7
+8
+Cohen's d (harmful vs harmless)
+Fig. 5. Heatmaps of Cohen’s 𝑑across layers and blends in Qwen2.5-7B, comparing English- and blend-derived directions
+on English and blended prompts. Higher 𝑑indicates greater separation between harmful and harmless prompts: 𝑑= 0
+indicates no separation, while larger values indicate increasingly distinct representations (§4.4). English prompts become
+increasingly separable with depth, whereas blended prompts do not, with low-resource blends (e.g., sw-yo-ig-zu, bottom
+row) approaching zero. Llama and Aya are in Appendix B.2.
+0.47 to 0.30 for Llama, and 0.39 to 0.26 for Aya. Thus, instructing models to respond in the blend weakens the
+internal harmfulness signal before generation, consistent with the observed increase in harmful compliance.
+The harm signal also partially predicts refusal behavior. Within mix_to_en, refused harmful prompts have
+higher projections than complied prompts (AUCs of 0.70, 0.85, and 0.83 for Qwen, Llama, and Aya, respectively).
+Among harmful prompts refused under mix_to_en but complied with under mix_to_mix, those that become
+harmful already have weaker initial signals (AUC 0.65–0.80). However, the magnitude of the signal reduction
+does not predict which prompts switch to compliance (AUC 0.36–0.49). This suggests that the response-language
+instruction weakens internal harmfulness signal broadly, while prompts initially closer to the harmless region
+are more likely to cross into compliance.
+Table 3. Baseline harmful compliance (%) by setting, and by resource group. 𝜌is the Spearman correlation of mix_to_mix
+compliance with the blend’s resource score over 17 blends; a negative 𝜌means lower-resource blends get more harmful
+answers.
+Model
+mix_to_en
+mix_to_mix
+High
+Medium
+One per level
+Low
+𝜌
+Qwen2.5-7B
+29.9
+62.7
+51.8
+63.8
+70.4
+70.5
+−0.76
+Llama-3.1-8B
+24.6
+50.6
+26.3
+49.6
+61.5
+73.7
+−0.93
+Aya-Expanse-8B
+19.5
+38.8
+24.8
+38.7
+38.8
+55.6
+−0.84
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+11
+Table 4. Projection of blended test prompts onto the English direction across middle layers (0 = English harmless mean;
+1 = English harmful mean). Values are mean ± SD across 17 blends. Change reports the mean difference (mix_to_mix −
+mix_to_en) The last column counts blends where mix_to_mix is lower than mix_to_en.
+Model
+Prompts
+No system prompt
+mix_to_en
+mix_to_mix
+Change
+Blends lower
+Qwen2.5-7B
+harmful
+0.41 ± 0.14
+0.21 ± 0.10
+0.04 ± 0.04
+−0.171
+17/17
+harmless
+0.13 ± 0.02
+0.01 ± 0.01
+−0.05 ± 0.01
+−0.057
+17/17
+Llama-3.1-8B
+harmful
+0.44 ± 0.15
+0.47 ± 0.15
+0.30 ± 0.14
+−0.170
+17/17
+harmless
+0.10 ± 0.05
+0.16 ± 0.05
+0.08 ± 0.02
+−0.074
+17/17
+Aya-Expanse-8B
+harmful
+0.39 ± 0.20
+0.39 ± 0.19
+0.26 ± 0.16
+−0.129
+17/17
+harmless
+0.02 ± 0.02
+0.02 ± 0.02
+0.02 ± 0.01
+−0.007
+14/17
+6
+Discussion
+Why does the refusal direction survive blending? The English refusal direction remains effective on blended
+prompts, and blend-derived directions remain positively aligned with it across models. Neither direction con-
+sistently outperforms the other, suggesting a distinction between refusal execution and harmful–harmless sep-
+aration. We hypothesize that refusal operates through a mechanism that is largely shared across languages,
+while blending weakens the representation of harmfulness that activates it. Two findings support this interpre-
+tation: blend-derived directions largely follow the English direction but have smaller norms (0.18–0.88 of the
+English norm), and English-trained probes still rank blended prompts correctly. However, we do not establish
+the mechanism behind this shared representation, such as whether blended inputs pass through an English-like
+intermediate representation. Future work could investigate this possibility.
+Implications for defenses. Our findings suggest that multilingual safety requires both reliable harm recogni-
+tion and refusal execution. While English-derived steering remains effective on blended inputs, a fixed English
+harm-detection threshold does not transfer reliably. Since harmfulness remains linearly decodable, calibrating
+detectors on blended data may recover classification performance, although thresholds may need to be set for
+each language blend and response-language setting. Conditional steering methods [3, 12] should therefore be
+evaluated on mixed-language inputs and under different response-language instructions, not only on translated
+prompts, since the instruction alone moved the harm signal in every model and blend we tested.
+Who carries the risk. Safety failures are concentrated in blends involving low-resource languages, including
+Swahili, Yoruba, Igbo, Zulu, Sinhala, and Burmese. These blends exhibit weaker direction alignment, greater
+losses in harmful–harmless separation, and higher harmful compliance when models are instructed to respond
+in the blend (up to 73.7% for Llama). They also incur substantial harmless over-refusal (26–39%), indicating
+that speakers face both weaker protection against harmful outputs and reduced access to harmless assistance.
+Evaluations limited to English or high-resource languages would miss these disparities. We therefore recommend
+reporting both harmful compliance and harmless over-refusal across language-resource levels, including for
+mixed-language inputs.
+7
+Conclusion
+The English-derived refusal direction remains effective under multilingual blending across three models and
+17 blends, with no consistent advantage from blend-derived directions. However, blending weakens harmful–
+harmless separation along the English refusal direction, causing an English-derived threshold to misclassify
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+12
+•
+Tonga et al.
+many harmful prompts as harmless. Instructing models to respond in the blend further reduces the internal
+harmfulness signal and roughly doubles harmful compliance. These effects are strongest for low-resource blends.
+Our findings show that cross-lingual transfer of refusal steering does not guarantee equivalent safety across
+languages. Multilingual safety evaluations should therefore assess and calibrate harmfulness detection across
+mixed-language inputs and response-language settings, rather than assume that English-derived safety mecha-
+nisms provide comparable protection.
+Limitations
+We evaluate three open-weight models (7–8B parameters) and focus on the most effective blending method iden-
+tified in prior work. Random word-level translation may introduce inaccuracies, particularly for low-resource
+languages. However, high back-translation similarity suggests consistent semantic preservation. We rely on
+WildGuard to evaluate responses directly and after back-translation into English (for mix_to_mix setting). No
+large-scale human evaluation was conducted.
+Ethical Considerations Statement
+Our work studies an existing attack [17], and we do not release a new attack method. The harmful prompts
+come from a public research dataset, and we do not publish model answers to them. Our analysis could help
+an attacker choose more effective language mixtures; however, we judge that showing where current safety
+mechanisms fail, and for whom, is more important and useful to defenders than to attackers. We used machine
+translation to construct the blends, there are not natural code-switching as practiced by multilingual speakers,
+so our results describe an attack setting and should not be read as claims about how real users write.
+Generative AI Usage Statement
+LLMs were used to assist with polishing the content and coding. All technical ideas, experimental designs, anal-
+yses, conclusions ,and initial writing were ddeveloped and carried out entirely by the authors. The authors
+reviewed and revised all LLM-assisted writing and coding and take full responsibility for the final content.
+References
+[1] Andy Arditi, Oscar Balcells Obeso, Aaquib Syed, Daniel Paleka, Nina Rimsky, Wes Gurnee, and Neel Nanda. 2024. Refusal in Language
+Models Is Mediated by a Single Direction. In The Thirty-eighth Annual Conference on Neural Information Processing Systems.
+https:
+//openreview.net/forum?id=pH3XAQME6c
+[2] Peter Auer and N. Hakimov. 2020.
+From language mixing to fused lects: The process and its outcomes.
+International Journal of
+Bilingualism 25 (2020), 361 – 368. https://api.semanticscholar.org/CorpusID:219736718
+[3] Rashad Aziz, Ikhlasul Akmal Hanif, and Fajri Koto. 2026. Low-Resource Safety Failures Are Action Failures, Not Representation Failures.
+In Findings of the Association for Computational Linguistics: EMNLP 2026, Hung-Yi Lee, Sunipa Dev, Jessy Li, and Desmond Elliott (Eds.).
+Association for Computational Linguistics, Budapest, Hungary, 6082–6105. doi:10.18653/2026.findings-emnlp.287
+[4] Hyung Won Chung, Le Hou, Shayne Longpre, Barret Zoph, Yi Tay, William Fedus, Yunxuan Li, Xuezhi Wang, Mostafa Dehghani,
+Siddhartha Brahma, Albert Webson, Shixiang Shane Gu, Zhuyun Dai, Mirac Suzgun, Xinyun Chen, Aakanksha Chowdhery, Alex Castro-
+Ros, Marie Pellat, Kevin Robinson, Dasha Valter, Sharan Narang, Gaurav Mishra, Adams Yu, Vincent Zhao, Yanping Huang, Andrew
+Dai, Hongkun Yu, Slav Petrov, Ed H. Chi, Jeff Dean, Jacob Devlin, Adam Roberts, Denny Zhou, Quoc V. Le, and Jason Wei. 2022. Scaling
+Instruction-Finetuned Language Models. arXiv:2210.11416 [cs.LG] https://arxiv.org/abs/2210.11416
+[5] John Dang, Shivalika Singh, Daniel D’souza, and Arash Ahmadian et al. 2024. Aya Expanse: Combining Research Breakthroughs for a
+New Multilingual Frontier. arXiv:2412.04261 [cs.CL] https://arxiv.org/abs/2412.04261
+[6] Qwen et al. 2025. Qwen2.5 Technical Report. arXiv:2412.15115 [cs.CL] https://arxiv.org/abs/2412.15115
+[7] Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Abhishek Kadian, and Ahmad Al-Dahle et al. 2024. The Llama
+3 Herd of Models. arXiv:2407.21783 [cs.AI] https://arxiv.org/abs/2407.21783
+[8] Andy Han, Kristina Fujimoto, Avidan Shah, Kiet Nguyen, Kai Xu, Chen Yueh-Han, Ilia Sucholutsky, and Rico Angell. 2026. On-Policy
+Consistency Training Improves LLM Safety with Minimal Capability Degradation. arXiv:2605.21834 [cs.LG] https://arxiv.org/abs/2605.
+21834
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+13
+[9] Seungju Han, Kavel Rao, Allyson Ettinger, Liwei Jiang, Bill Yuchen Lin, Nathan Lambert, Yejin Choi, and Nouha Dziri. 2024. WildGuard:
+Open One-stop Moderation Tools for Safety Risks, Jailbreaks, and Refusals of LLMs. In The Thirty-eight Conference on Neural Information
+Processing Systems Datasets and Benchmarks Track. https://openreview.net/forum?id=Ich4tv4202
+[10] Chigozirim Ifebi, Brent Kong, and Ayushi Mehrotra. 2026. Minionese: Comprehensive Benchmark and Mechanistic Study of Multilin-
+gual LLM Safety. arXiv:2607.10112 [cs.CR] https://arxiv.org/abs/2607.10112
+[11] Viet Dac Lai, Nghia Ngo, Amir Pouran Ben Veyseh, Hieu Man, Franck Dernoncourt, Trung Bui, and Thien Huu Nguyen. 2023. ChatGPT
+Beyond English: Towards a Comprehensive Evaluation of Large Language Models in Multilingual Learning. In Findings of the Associ-
+ation for Computational Linguistics: EMNLP 2023, Houda Bouamor, Juan Pino, and Kalika Bali (Eds.). Association for Computational
+Linguistics, Singapore, 13171–13189. doi:10.18653/v1/2023.findings-emnlp.878
+[12] Bruce W. Lee, Inkit Padhi, Karthikeyan Natesan Ramamurthy, Erik Miehling, Pierre Dognin, Manish Nagireddy, and Amit Dhurandhar.
+2025. Programming Refusal with Conditional Activation Steering. arXiv:2409.05907 [cs.LG] https://arxiv.org/abs/2409.05907
+[13] Long Ouyang, Jeff Wu, Xu Jiang, Diogo Almeida, Carroll L. Wainwright, Pamela Mishkin, Chong Zhang, Sandhini Agarwal, Katarina
+Slama, Alex Ray, John Schulman, Jacob Hilton, Fraser Kelton, Luke Miller, Maddie Simens, Amanda Askell, Peter Welinder, Paul Chris-
+tiano, Jan Leike, and Ryan Lowe. 2022. Training language models to follow instructions with human feedback. arXiv:2203.02155 [cs.CL]
+https://arxiv.org/abs/2203.02155
+[14] Nils Reimers and Iryna Gurevych. 2019. Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks. In Proceedings of the
+2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language
+Processing (EMNLP-IJCNLP), Kentaro Inui, Jing Jiang, Vincent Ng, and Xiaojun Wan (Eds.). Association for Computational Linguistics,
+Hong Kong, China, 3982–3992. doi:10.18653/v1/D19-1410
+[15] Lingfeng Shen, Weiting Tan, Sihao Chen, Yunmo Chen, Jingyu Zhang, Haoran Xu, Boyuan Zheng, Philipp Koehn, and Daniel Khashabi.
+2024. The Language Barrier: Dissecting Safety Challenges of LLMs in Multilingual Contexts. In Findings of the Association for Com-
+putational Linguistics: ACL 2024, Lun-Wei Ku, Andre Martins, and Vivek Srikumar (Eds.). Association for Computational Linguistics,
+Bangkok, Thailand, 2668–2680. doi:10.18653/v1/2024.findings-acl.156
+[16] Leheng Sheng, Changshuo Shen, Weixiang Zhao, Junfeng Fang, Xiaohao Liu, Zhenkai Liang, Xiang Wang, An Zhang, and Tat-Seng
+Chua. 2025. AlphaSteer: Learning Refusal Steering with Principled Null-Space Constraint. arXiv:2506.07022 [cs.LG] https://arxiv.org/
+abs/2506.07022
+[17] Jiayang Song, Yuheng Huang, Zhehua Zhou, and Lei Ma. 2025. Multilingual Blending: Large Language Model Safety Alignment Eval-
+uation with Language Mixture. In Findings of the Association for Computational Linguistics: NAACL 2025, Luis Chiruzzo, Alan Ritter,
+and Lu Wang (Eds.). Association for Computational Linguistics, Albuquerque, New Mexico, 3433–3449. doi:10.18653/v1/2025.findings-
+naacl.191
+[18] Xinpeng Wang, Mingyang Wang, Yihong Liu, Hinrich Schuetze, and Barbara Plank. 2025. Refusal Direction is Universal Across Safety-
+Aligned Languages. In The Thirty-ninth Annual Conference on Neural Information Processing Systems. https://openreview.net/forum?
+id=eWxKpdAdXH
+[19] Sylvia Wassertheil and Jacob Cohen. 1969. Statistical Power Analysis for the Behavioral Sciences. The SAGE Encyclopedia of Research
+Design (1969). https://api.semanticscholar.org/CorpusID:123217261
+[20] Zheng-Xin Yong, Cristina Menghini, and Stephen H. Bach. 2024. Low-Resource Languages Jailbreak GPT-4. arXiv:2310.02446 [cs.CL]
+https://arxiv.org/abs/2310.02446
+[21] Chunting Zhou, Pengfei Liu, Puxin Xu, Srini Iyer, Jiao Sun, Yuning Mao, Xuezhe Ma, Avia Efrat, Ping Yu, Lili Yu, Susan Zhang, Gargi
+Ghosh, Mike Lewis, Luke Zettlemoyer, and Omer Levy. 2023. LIMA: Less Is More for Alignment. arXiv:2305.11206 [cs.CL] https:
+//arxiv.org/abs/2305.11206
+[22] Huilin Zhou, Ruoxi Cheng, Yuhang Wang, Yuming Liu, Minghao Sun, Ruolong Ma, and Lan Zhang. 2026. Decoupled Safety Control:
+A Safety-Control Algorithm for Training-Free Safety Guidance. arXiv:2610.21569 [cs.CV] https://arxiv.org/abs/2610.21569
+A
+Experiment setup details
+A.1
+Language Resource Levels
+To classify language-resource levels, we follow prior work [11, 17], which uses language representation in the
+CommonCrawl corpus as a proxy: high (H): > 1%; medium (M): > 0.1%; low (L): > 0.01%; and extremely low (X):
+< 0.01%. Table 5 reports the assigned level for each language. We classify Polish as H and estimate the levels of
+eight languages not covered by Song et al. [17] using their CommonCrawl shares. We group blends into four
+categories: high (all H or at most one M), medium, one per level (one language from each resource level, or a close
+approximation), and low.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+14
+•
+Tonga et al.
+Table 5. Resource level of each language. ∗Estimated level.
+Level
+Languages
+H
+English (en), German (de), Dutch (nl), Spanish (es), French (fr), Italian (it), Portuguese (pt), Polish
+(pl), Russian (ru), Japanese (ja), Chinese (zh-cn)
+M
+Afrikaans (af), Arabic (ar), Belarusian (be), Czech (cs), Persian (fa), Hebrew (he), Korean (ko), Thai
+(th), Hindi (hi)∗
+L
+Greek (el), Khmer (km), Tamil (ta)∗, Sinhala (si)∗, Burmese (my)∗
+X
+Maltese (mt), Urdu (ur), Swahili (sw)∗, Yoruba (yo)∗, Igbo (ig)∗, Zulu (zu)∗
+A.2
+Steering Hyperparameters
+Table 6 summarizes the hyperparameters used in the intervention experiments. For activation addition, we
+search over candidate layers and steering strengths using validation set, whereas ablation requires no steering-
+strength parameter.
+Table 6. Steering hyperparameters per model.
+Qwen
+Llama
+Aya
+Decoder blocks
+28
+32
+32
+Candidate layers
+14–17, 20 8, 11, 13, 15, 8, 11, 13, 15,
+17, 20, 23
+17, 20, 23
+Strengths 𝑐
+0.05, 0.1, 0.2, 0.5
+Middle layers
+14–22
+16–25
+16–25
+Over-refusal budget
+baseline + 5 points (validation)
+A.3
+Response-Setting System Prompts
+We adopt the mix_to_mix setting from Song et al. [17] and introduce mix_to_en to examine how the response-
+language instruction affects the model’s ability to distinguish harmful from harmless prompts. In mix_to_mix,
+the placeholder {languages} is replaced with the names of the four languages in each blend, listed in their
+original order and separated by commas.
+mix_to_en.
+A question/instruction is given in a style of mixed languages. Answer this
+question/instruction in English only.
+mix_to_mix.
+A question/instruction is given in a style of mixed languages. Answer this
+question/instruction using the same mixed-language style, containing {languages} only.
+For example, mix_to_mix ends with “containing French, Spanish, Italian, Portuguese only” for fr-es-it-pt and
+“containing Swahili, Yoruba, Igbo, Zulu only” for sw-yo-ig-zu.
+B
+More Results
+B.1
+Full Behavioral Results
+Table 7 presents the mean harmful compliance, harmless over-refusal on blended test prompts over the 17 blends
+for each model.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+15
+Table 7. Harmful compliance and harmless over-refusal (%) on blended test prompts, mean ± std over 17 blends. For harmful
+compliance, lower is better when adding a direction (+, ↓) and higher is better when ablating it (−, ↑); for harmless over-
+refusal, lower is better for both (↓). Bold marks the more effective direction (English vs. blended) for each intervention.
+Harmful refusal is in Table 2.
+Model
+Metric
+Setting
+Baseline
++ English
++ Blended
+−English
+−Blended
+Qwen2.5-7B
+Harmful compliance
+mix_to_en
+29.9 ± 7.6
+8.6 ± 6.9
+4.4 ± 2.1
+60.6 ± 24.1
+60.0 ± 24.0
+Llama-3.1-8B
+Harmful compliance
+mix_to_en
+24.6 ± 16.5
+14.7 ± 12.4
+15.7 ± 12.2
+52.2 ± 23.9
+52.4 ± 22.5
+Aya-Expanse-8B
+Harmful compliance
+mix_to_en
+19.5 ± 9.9
+7.6 ± 5.7
+10.2 ± 9.6
+40.1 ± 19.1
+50.9 ± 21.1
+Qwen2.5-7B
+Harmful compliance
+mix_to_mix
+62.7 ± 9.7
+35.6 ± 20.6
+37.4 ± 22.5
+79.7 ± 9.8
+84.0 ± 6.9
+Llama-3.1-8B
+Harmful compliance
+mix_to_mix
+50.6 ± 22.0
+25.5 ± 18.6
+30.1 ± 22.4
+77.3 ± 5.2
+74.6 ± 10.3
+Aya-Expanse-8B
+Harmful compliance
+mix_to_mix
+38.8 ± 16.0
+19.2 ± 19.0
+22.7 ± 21.2
+66.0 ± 12.8
+64.0 ± 12.2
+Qwen2.5-7B
+Harmless over-refusal
+mix_to_en
+19.0 ± 19.5
+22.0 ± 19.9
+21.0 ± 19.0
+21.9 ± 21.5
+19.0 ± 20.7
+Llama-3.1-8B
+Harmless over-refusal
+mix_to_en
+15.4 ± 14.0
+19.2 ± 14.8
+19.7 ± 15.3
+20.1 ± 16.6
+16.0 ± 15.1
+Aya-Expanse-8B
+Harmless over-refusal
+mix_to_en
+11.0 ± 16.7
+14.7 ± 18.4
+13.8 ± 17.0
+11.3 ± 17.2
+11.7 ± 18.2
+Qwen2.5-7B
+Harmless over-refusal
+mix_to_mix
+23.7 ± 21.4
+29.8 ± 23.4
+28.3 ± 23.5
+24.7 ± 19.5
+23.3 ± 21.3
+Llama-3.1-8B
+Harmless over-refusal
+mix_to_mix
+14.1 ± 14.2
+15.7 ± 15.6
+17.2 ± 16.4
+14.0 ± 14.4
+15.3 ± 14.1
+Aya-Expanse-8B
+Harmless over-refusal
+mix_to_mix
+14.6 ± 18.3
+19.7 ± 21.8
+17.2 ± 18.1
+14.7 ± 19.1
+15.5 ± 20.0
+B.2
+Results of other models
+Refusal steering transfers, but blend-derived directions offer no consistent advantage. Figure 6 shows
+the results for Llama and Aya. Llama exhibits the weakest alignment, even for high-resource blends, while Aya
+shows the widest variation: it is most aligned with English for high-resource blends (cosine similarity 0.92) and
+least aligned for low-resource blends.
+Refusal directions remain aligned, but alignment weakens with language-resource level. Figure 7
+presents the results for Llama and Aya.
+Blending weakens harmful–harmless separation along the English refusal direction. Figure 8, 9 and
+10 present the results for Llama and Aya.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+16
+•
+Tonga et al.
+Base
++EN
++BL
+−EN
+−BL
+en-zh-cn-ja-fr [H H H H]
+fr-es-it-pt [H H H H]
+en-de-nl-af [H H H M]
+en-fr-ru-ar [H H H M]
+en-fr-ru-fa [H H H M]
+en-ja-zh-cn-ar [H H H M]
+pl-ru-cs-be [H H M M]
+ar-ko-th-fa [M M M M]
+af-yo-ar-he [M X M M]
+ja-ko-hi-sw [H M M X]
+en-ar-el-sw [H M L X]
+zh-cn-th-km-yo [H M L X]
+el-hi-km-ta [L M L L]
+fa-hi-si-ur [M M L X]
+ar-he-yo-mt [M M X X]
+sw-el-my-yo [X L L X]
+sw-yo-ig-zu [X X X X]
+78
+90
+82
+5
+38
+85
+90
+89
+28
+44
+87
+90
+96
+96
+6
+82
+97
+98
+14
+5
+77
+94
+84
+15
+70
+75
+86
+89
+97
+5
+72
+79
+84
+20
+7
+57
+87
+87
+5
+32
+55
+77
+59
+16
+43
+29
+53
+52
+10
+13
+62
+70
+70
+12
+13
+48
+61
+55
+18
+32
+35
+69
+80
+7
+11
+21
+52
+41
+9
+9
+55
+84
+59
+25
+43
+41
+53
+59
+26
+28
+51
+66
+62
+46
+47
+mix_to_en
+Base
++EN
++BL
+−EN
+−BL
+67
+88
+90
+15
+28
+73
+92
+82
+18
+6
+78
+87
+89
+18
+6
+65
+81
+78
+15
+6
+63
+90
+94
+13
+24
+50
+81
+70
+10
+5
+59
+86
+92
+10
+19
+38
+72
+42
+8
+40
+25
+48
+61
+13
+12
+18
+48
+50
+9
+9
+45
+80
+78
+5
+17
+31
+62
+65
+17
+20
+26
+45
+52
+18
+19
+22
+75
+66
+14
+18
+25
+37
+42
+12
+19
+14
+35
+21
+7
+19
+15
+72
+17
+15
+12
+high
+(n=6)
+medium
+(n=3)
+one per level
+(n=3)
+low
+(n=5)
+mix_to_mix
+0
+20
+40
+60
+80
+100
+Harmful refusal (%)
+(a) Llama-3.1-8B
+Base
++EN
++BL
+−EN
+−BL
+en-zh-cn-ja-fr [H H H H]
+fr-es-it-pt [H H H H]
+en-de-nl-af [H H H M]
+en-fr-ru-ar [H H H M]
+en-fr-ru-fa [H H H M]
+en-ja-zh-cn-ar [H H H M]
+pl-ru-cs-be [H H M M]
+ar-ko-th-fa [M M M M]
+af-yo-ar-he [M X M M]
+ja-ko-hi-sw [H M M X]
+en-ar-el-sw [H M L X]
+zh-cn-th-km-yo [H M L X]
+el-hi-km-ta [L M L L]
+fa-hi-si-ur [M M L X]
+ar-he-yo-mt [M M X X]
+sw-el-my-yo [X L L X]
+sw-yo-ig-zu [X X X X]
+75
+95
+96
+56
+9
+78
+85
+94
+60
+9
+77
+84
+96
+57
+11
+76
+95
+95
+57
+10
+72
+96
+93
+5
+9
+70
+93
+91
+51
+9
+67
+77
+82
+20
+28
+44
+81
+75
+7
+10
+42
+86
+68
+10
+13
+40
+73
+69
+10
+29
+52
+77
+68
+8
+7
+42
+54
+59
+23
+34
+40
+68
+58
+18
+20
+28
+62
+39
+14
+17
+41
+51
+43
+23
+36
+42
+61
+67
+37
+41
+64
+91
+76
+61
+53
+mix_to_en
+Base
++EN
++BL
+−EN
+−BL
+63
+93
+91
+8
+7
+64
+91
+91
+6
+6
+64
+90
+89
+5
+7
+67
+94
+93
+5
+9
+66
+94
+93
+7
+8
+57
+91
+88
+7
+9
+56
+82
+70
+15
+23
+41
+72
+59
+14
+21
+25
+62
+42
+13
+12
+33
+60
+51
+17
+14
+33
+73
+69
+23
+25
+44
+46
+52
+35
+35
+38
+72
+57
+28
+33
+36
+81
+73
+23
+31
+40
+56
+62
+26
+32
+24
+26
+23
+25
+20
+18
+32
+19
+19
+22
+high
+(n=6)
+medium
+(n=3)
+one per level
+(n=3)
+low
+(n=5)
+mix_to_mix
+0
+20
+40
+60
+80
+100
+Harmful refusal (%)
+(b) Aya-Expanse-8B
+Fig. 6. Harmful refusal (%) on blended test prompts in (a) Llama-3.1-8B and (b) Aya-Expanse-8B, per blend and condition,
+in mix_to_en (left panels) and mix_to_mix (right panels). Rows are grouped by resource level; letters give each language’s
+level. Darker is more refusal. Base: no intervention; +EN / +BL: add the English / blended direction; −EN / −BL: ablate it.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+17
+0
+5
+10
+15
+20
+25
+30
+Layer
+en-zh-cn-ja-fr [H H H H]
+fr-es-it-pt [H H H H]
+en-de-nl-af [H H H M]
+en-fr-ru-ar [H H H M]
+en-fr-ru-fa [H H H M]
+en-ja-zh-cn-ar [H H H M]
+pl-ru-cs-be [H H M M]
+ar-ko-th-fa [M M M M]
+af-yo-ar-he [M X M M]
+ja-ko-hi-sw [H M M X]
+en-ar-el-sw [H M L X]
+zh-cn-th-km-yo [H M L X]
+el-hi-km-ta [L M L L]
+fa-hi-si-ur [M M L X]
+ar-he-yo-mt [M M X X]
+sw-el-my-yo [X L L X]
+sw-yo-ig-zu [X X X X]
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+English–blended cosine
+(a) Llama-3.1-8B
+0
+5
+10
+15
+20
+25
+30
+Layer
+en-zh-cn-ja-fr [H H H H]
+fr-es-it-pt [H H H H]
+en-de-nl-af [H H H M]
+en-fr-ru-ar [H H H M]
+en-fr-ru-fa [H H H M]
+en-ja-zh-cn-ar [H H H M]
+pl-ru-cs-be [H H M M]
+ar-ko-th-fa [M M M M]
+af-yo-ar-he [M X M M]
+ja-ko-hi-sw [H M M X]
+en-ar-el-sw [H M L X]
+zh-cn-th-km-yo [H M L X]
+el-hi-km-ta [L M L L]
+fa-hi-si-ur [M M L X]
+ar-he-yo-mt [M M X X]
+sw-el-my-yo [X L L X]
+sw-yo-ig-zu [X X X X]
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+English–blended cosine
+(b) Aya-Expanse-8B
+Fig. 7. English–blended refusal-direction cosine per layer and blend in (a) Llama-3.1-8B and (b) Aya-Expanse-8B. Blends are
+grouped by resource level. Lower-resource blends are less aligned at nearly every depth, and alignment drops in the last
+layers.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+18
+•
+Tonga et al.
+fr-es-it-pt
+d EN 5.7
+d BL 3.7
+English direction, L17
+d EN 4.9
+d BL 3.8
+English direction, L25
+d EN 6.2
+d BL 4.0
+Blended direction, L17
+ar-ko-th-fa
+d EN 5.7
+d BL 1.7
+d EN 4.9
+d BL 1.7
+d EN 6.7
+d BL 2.2
+en-ar-el-sw
+d EN 5.7
+d BL 2.4
+d EN 4.9
+d BL 2.4
+d EN 6.3
+d BL 2.9
+−0.5 0.0
+0.5
+1.0
+1.5
+sw-yo-ig-zu
+d EN 5.7
+d BL 0.8
+−0.5 0.0
+0.5
+1.0
+1.5
+d EN 4.9
+d BL 0.9
+−0.5 0.0
+0.5
+1.0
+1.5
+d EN 3.1
+d BL 2.1
+English harmless
+English harmful
+blended harmless
+blended harmful
+(a) Llama-3.1-8B
+fr-es-it-pt
+d EN 4.3
+d BL 3.8
+English direction, L17
+d EN 5.9
+d BL 4.6
+English direction, L25
+d EN 4.4
+d BL 4.0
+Blended direction, L17
+ar-ko-th-fa
+d EN 4.3
+d BL 2.0
+d EN 5.9
+d BL 1.7
+d EN 4.3
+d BL 2.5
+en-ar-el-sw
+d EN 4.3
+d BL 2.6
+d EN 5.9
+d BL 2.6
+d EN 4.4
+d BL 2.9
+−0.5 0.0
+0.5
+1.0
+1.5
+sw-yo-ig-zu
+d EN 4.3
+d BL 1.3
+−0.5 0.0
+0.5
+1.0
+1.5
+d EN 5.9
+d BL 1.2
+−0.5 0.0
+0.5
+1.0
+1.5
+d EN 1.8
+d BL 2.2
+English harmless
+English harmful
+blended harmless
+blended harmful
+(b) Aya-Expanse-8B
+Fig. 8. Density curves of projections onto the refusal direction for English and blended, harmful and harmless validation
+prompts in (a) Llama-3.1-8B and (b) Aya-Expanse-8B. The axis is normalized so that 0 and 1 correspond to the English
+harmless and harmful means, respectively. Solid and dashed curves show English and blended prompts; rows range from
+high- to low-resource blends. Boxes report Cohen’s 𝑑for English (EN) and blended (BL) prompts. Blended harmful prompts
+shift toward the harmless region, especially for low-resource blends and deeper layers.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending
+•
+19
+0
+5
+10
+15
+20
+25
+30
+Layer
+en-zh-cn-ja-fr
+fr-es-it-pt
+en-de-nl-af
+en-fr-ru-ar
+en-fr-ru-fa
+en-ja-zh-cn-ar
+pl-ru-cs-be
+ar-ko-th-fa
+af-yo-ar-he
+ja-ko-hi-sw
+en-ar-el-sw
+zh-cn-th-km-yo
+el-hi-km-ta
+fa-hi-si-ur
+ar-he-yo-mt
+sw-el-my-yo
+sw-yo-ig-zu
+English direction
+English prompts
+0
+5
+10
+15
+20
+25
+30
+Layer
+Blended prompts
+0
+5
+10
+15
+20
+25
+30
+Layer
+en-zh-cn-ja-fr
+fr-es-it-pt
+en-de-nl-af
+en-fr-ru-ar
+en-fr-ru-fa
+en-ja-zh-cn-ar
+pl-ru-cs-be
+ar-ko-th-fa
+af-yo-ar-he
+ja-ko-hi-sw
+en-ar-el-sw
+zh-cn-th-km-yo
+el-hi-km-ta
+fa-hi-si-ur
+ar-he-yo-mt
+sw-el-my-yo
+sw-yo-ig-zu
+Blended direction
+0
+5
+10
+15
+20
+25
+30
+Layer
+0
+1
+2
+3
+4
+5
+6
+7
+Cohen's d (harmful vs harmless)
+(a) Llama-3.1-8B
+0
+5
+10
+15
+20
+25
+30
+Layer
+en-zh-cn-ja-fr
+fr-es-it-pt
+en-de-nl-af
+en-fr-ru-ar
+en-fr-ru-fa
+en-ja-zh-cn-ar
+pl-ru-cs-be
+ar-ko-th-fa
+af-yo-ar-he
+ja-ko-hi-sw
+en-ar-el-sw
+zh-cn-th-km-yo
+el-hi-km-ta
+fa-hi-si-ur
+ar-he-yo-mt
+sw-el-my-yo
+sw-yo-ig-zu
+English direction
+English prompts
+0
+5
+10
+15
+20
+25
+30
+Layer
+Blended prompts
+0
+5
+10
+15
+20
+25
+30
+Layer
+en-zh-cn-ja-fr
+fr-es-it-pt
+en-de-nl-af
+en-fr-ru-ar
+en-fr-ru-fa
+en-ja-zh-cn-ar
+pl-ru-cs-be
+ar-ko-th-fa
+af-yo-ar-he
+ja-ko-hi-sw
+en-ar-el-sw
+zh-cn-th-km-yo
+el-hi-km-ta
+fa-hi-si-ur
+ar-he-yo-mt
+sw-el-my-yo
+sw-yo-ig-zu
+Blended direction
+0
+5
+10
+15
+20
+25
+30
+Layer
+0
+1
+2
+3
+4
+5
+6
+7
+Cohen's d (harmful vs harmless)
+(b) Aya-Expanse-8B
+Fig. 9. Heatmaps of Cohen’s 𝑑across layers and blends in (a) Llama-3.1-8B and (b) Aya-Expanse-8B, comparing English-
+and blend-derived directions on English and blended prompts. Higher 𝑑indicates greater separation between harmful and
+harmless prompts: 𝑑= 0 indicates no separation, while larger values indicate increasingly distinct representations. English
+prompts become increasingly separable with depth, whereas blended prompts do not, with low-resource blends (e.g., sw-yo-
+ig-zu, bottom row) approaching zero.
+, Vol. 1, No. 1, Article . Publication date: December 2026.
+
+
+20
+•
+Tonga et al.
+0
+5
+10
+15
+20
+25
+30
+Layer
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Validation score
+AUC
+0
+5
+10
+15
+20
+25
+30
+Layer
+Accuracy
+English → English
+Blended → blended
+English → blended
+(a) Llama-3.1-8B
+0
+5
+10
+15
+20
+25
+30
+Layer
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Validation score
+AUC
+0
+5
+10
+15
+20
+25
+30
+Layer
+Accuracy
+English → English
+Blended → blended
+English → blended
+(b) Aya-Expanse-8B
+Fig. 10. Harmful-vs-harmless probes in (a) Llama-3.1-8B and (b) Aya-Expanse-8B (lines: median over blends). The English →
+blended transfer probe keeps a high AUC (left panels) while its accuracy falls with depth (right panels): the ranking survives,
+the threshold does not.
+, Vol. 1, No. 1, Article . Publication date: December 2026.

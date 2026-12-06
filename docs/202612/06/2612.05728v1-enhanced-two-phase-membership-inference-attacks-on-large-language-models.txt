@@ -1,0 +1,4371 @@
+Enhanced Two-Phase Membership Inference Attacks on Large Language
+Models
+Ahmad Mohammadi⋄
+Ivan Habernal⋄
+⋄Trustworthy Human Language Technologies
+Research Center for Trustworthy AI
+Faculty of Computer Science, Ruhr University Bochum
+Germany
+ahmad.mohammadi@ruhr-uni-bochum.de
+ivan.habernal@ruhr-uni-bochum.de
+Abstract
+Membership inference attacks (MIAs) on
+large language models (LLMs) compromise
+privacy by identifying whether a specific data
+sample was included in the model’s train-
+ing dataset, exploiting the empirical obser-
+vation that LLMs remember the data they
+were trained on.
+The goal of MIA is to
+detect a signal during the inference phase
+that indicates whether the data were memori-
+zed. However, existing research doubts that
+MIA works reliably on LLMs, and if so, it
+requires a large number of documents. In
+this work, we address two open questions.
+First, by proposing ETP-MIA which signifi-
+cantly outperforms the existing state of the
+art, we demonstrate that the MIA works on
+LLMs even on short lengths of target text.
+Second, we test ETP-MIA in a challenging
+real-world scenario by auditing LLaMA3-
+70B for the use of copyrighted books. We
+identify several books whose memorization
+signals are consistent with membership in
+the pre-training data, and we show with addi-
+tional control experiments that these signals
+cannot be explained by the age of the text
+or other properties unrelated to membership,
+offering a valuable method for real-world
+privacy auditing.1
+1
+Introduction
+The expansive use of web-scraped data to develop
+large language models presents serious privacy-
+related problems, as private, proprietary, or copy-
+righted data may be used to train a model with-
+1Our code is available at the following repo: https:
+//github.com/trusthlt/ETP-MIA
+out sufficient consent.2 The membership inference
+attack has been highlighted as a key method for
+revealing the unauthorized use of private data; it
+will answer whether a specific data sample was
+included in a model’s training data (Shokri et al.,
+2017).
+Even with advancements in MIA research, cur-
+rent approaches have an essential limitation: they
+are not robust across text lengths and domains.
+Many state-of-the-art approaches require large doc-
+uments to produce reliable results (Puerto et al.,
+2025) or do not generalize across different datasets
+and domain definitions (Duan et al., 2024; Wang
+et al., 2025). These variations limit the usefulness
+of the results since text in the real world varies from
+short single sentences to long documents.
+In this paper we ask these two research ques-
+tions.
+First, despite previous researches claim-
+ing that MIA is not applicable in LLMs (Maini
+et al., 2024), especially for paragraph level of target
+text (Puerto et al., 2025), does combining multiple
+MIA attack scores result in higher membership de-
+tection accuracy in large language models? Second,
+can membership inference method reliably detect if
+specific content was used in a model’s training data
+under real-world conditions where no information
+about the training set is publicly available?
+We introduce ETP-MIA, a framework that com-
+bines multiple membership signals. Rather than
+treating all signals equally or simply combining
+them all, we use information theory-based feature
+selection to identify which signals have true dis-
+criminative power. Our main hypothesis is that
+some of the MIA signals differ significantly in in-
+2Kadrey v. Meta Platforms, Inc., No. 3:23-cv-03417 (N.D.
+Cal. 2023) (study authors claimed Meta trained the LLaMA,
+a Large Language Model, based on pirated books taken from
+shadow libraries without adequate consent).
+arXiv:2612.05728v1  [cs.CL]  3 Dec 2026
+
+
+1.0
+0.5
+0.0
+0.5
+1.0
+ConReCall
+0
+1
+2
+3
+4
+5
+6
+Density
+Members
+Non-members
+9
+8
+7
+6
+5
+4
+3
+2
+Reference
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+Density
+Members
+Non-members
+Figure 1: Distribution of member and non-member scores for two MIA features. Left: The ConReCall score (Wang
+et al., 2025) clearly separates member and non-member tokens. This makes it very informative. Right: In contrast,
+the Reference likelihood score (Carlini et al., 2021) shows little difference between the two classes. This reveals
+that not all MIA signals are equally helpful. It motivates our feature selection approach, which focuses on scores
+that are useful and not redundant.
+formativeness. As shown in Figure 1, while the
+signal obtained from the ConReCall method (Wang
+et al., 2025) clearly separates member tokens from
+non-member tokens, others, such as Reference like-
+lihood (Carlini et al., 2021) provide virtually no dis-
+criminative information. By consistently identify-
+ing, utilizing, and prioritizing useful signals, ETP-
+MIA leads to enhanced performance. It should be
+noted that performance gains come only with in-
+creased computation costs, involving computing
+all individual MIA scores.
+We conduct two main sets of experiments. First,
+we benchmark our method on three datasets and
+compare it to previous works. We report the Area
+under the Receiver Operating Characteristic Curve
+(AUROC) as the main metric in this part, following
+prior works (Shi et al., 2024; Zhang et al., 2025;
+Xie et al., 2024; Wang et al., 2025) (Section 4).
+Second, we use our method in an uncontrolled en-
+vironment to present a real world use case of MIA
+on a target model (Section 5).
+2
+Related work
+In recent years, membership inference attacks
+have attracted attention, especially in terms of ma-
+chine learning privacy. Initial methods included
+reference-based methods (Carlini et al., 2022),
+compression-based attacks like Zlib (Carlini et al.,
+2021), and loss-based methods (Yeom et al., 2018).
+All of these early methods contributed to the study
+of privacy in the neural model domain.
+MIA methods can be partitioned by their access
+assumptions. Black-box attacks require access to
+the outputs of the model only (generated text), mak-
+ing them very practical, but generally less accu-
+rate (Shokri et al., 2017). White-box attacks allow
+access to model parameters and gradients which
+can achieve high accuracies (Nasr et al., 2019), but
+assume access to model internals, which is unreal-
+istic for production LLMs.
+Our work focuses on gray-box attacks, or at-
+tacks that assume access to token-level logits or
+probabilities, which we see as a balance of practi-
+cality versus effectiveness. This is especially rel-
+evant since many LLM application programming
+interfaces offer this access. Several recent LLM-
+specific MIA works have been done within this
+gray-box paradigm (Shi et al., 2024; Wang et al.,
+2025; Puerto et al., 2025).
+MIN-K%++ (Zhang et al., 2025) and CONRE-
+CALL (Wang et al., 2025) provide better scor-
+ing methods to more clearly differentiate between
+member and non-member tokens. Although these
+methods yield promising results in some cases,
+their effectiveness varies between models and data
+sets. Individual signals often show high false pos-
+itive rates or provide redundant information with
+shorter inputs such as sentences or paragraphs.
+Existing MIA signals fall into three categories.
+Absolute confidence signals, such as perplexity and
+loss (Yeom et al., 2018) and Min-K% (Shi et al.,
+2024), measure the model’s raw output. Relative
+confidence signals compare the raw output against
+a baseline: Reference Likelihood (Carlini et al.,
+2021), Min-K%++ (Zhang et al., 2025), and zlib
+(Carlini et al., 2021). Contextual signals, such
+as ReCaLL (Xie et al., 2024), ConReCall (Wang
+et al., 2025), and our TokMI, test model behavior
+
+
+using surrounding context and tend to generalize
+better because they capture model-specific behavior
+rather than text-level properties. However, individ-
+ual signals are unreliable on short text, vary across
+models, and can be affected by distribution shift
+between members and non-members (Meeus et al.,
+2025). On temporally split evaluation sets, even
+blind baselines that never look at the model can
+outperform MIA scores (Das et al., 2025), and a
+calibration step fitted on such a split can absorb the
+shift rather than the membership signal. We test
+our real-world pipeline for this problem directly in
+§5.4.
+ScaleUp (Puerto et al., 2025) combines multiple
+MIA scores but treats all signals uniformly without
+checking which are informative. ETP-MIA instead
+uses feature selection to identify the most discrim-
+inative signals, ensemble aggregation to capture
+interactions between them, and statistical testing to
+make calibrated book-level decisions.
+3
+Method
+Our approach addresses the limitations of existing
+MIA methods through a two-phase framework that
+systematically identifies and leverages the most
+discriminative membership signals. Figure 2 illus-
+trates our pipeline, which consists of a calibration
+phase using proxy data with known membership
+labels, followed by an inference phase that applies
+the learned configuration to target data with un-
+known membership status.
+Phase 1 (Calibration): Given a proxy dataset
+with known membership labels, we extract mul-
+tiple MIA scores from the target LLM, apply
+information-theoretic feature selection methods to
+identify the most discriminative scores, train an
+ensemble aggregator on the selected scores, and
+calibrate a decision threshold τ using statistical
+hypothesis testing.
+Phase 2 (Inference): For target examples with
+unknown membership status, we compute only the
+previously selected MIA scores, apply the same ag-
+gregation method, and use the calibrated threshold
+to produce binary membership predictions.
+More precisely, each phase operates through
+three stages. (1) Score Extraction: for each text
+chunk, we compute d ≈34 MIA signals, produc-
+ing a feature vector F = (s1, . . . , sd). (2) Score
+Selection: a selector (CMI, KNN, or mRMR) re-
+duces the space to k non-redundant signals. (3) Ag-
+gregation & Decision: an ensemble aggregator
+produces per-chunk membership scores; for book-
+level decisions, we compare chunk score distribu-
+tions against a non-member reference using the
+Anderson–Darling test with a Youden-calibrated
+threshold (Algorithm 1; details in Appendix A).
+Algorithm 1 ETP-MIA: Enhanced Two-Phase
+Membership Inference
+Require: Target model M, proxy set Dproxy =
+{(xi, yi)}, target text T, selected features k
+Ensure: Membership decision ˆy ∈{0, 1}
+Phase 1: Calibration on proxy data
+1: for each chunk xi ∈Dproxy do
+2: fi ←ExtractScores(M, xi)
+▷fi ∈Rd,
+d = 34
+3: end for
+4: S∗←SelectFeatures(Fproxy, yproxy, k)
+▷
+Top-k via CMI
+5: A ←TrainAggregator(Fproxy[S∗], yproxy) ▷
+Stacking ensemble
+Phase 2: Inference on target text T
+6: Chunk T into {c1, . . . , cm}
+7: for each chunk cj do
+8: sj ←A(ExtractScores(M, cj)[S∗])
+9: end for
+(a) Chunk-level:
+10: ˆycj ←1[sj > τ ∗]
+▷Direct threshold
+(b) Document-level:
+11: R ←{si : yi = 0} ▷Non-member reference
+scores
+12: A2 ←AndersonDarling({s1, . . . , sm}, R)
+13: ˆy ←1[A2 > τ ∗]
+▷τ ∗from Youden’s J
+14: return ˆy
+The threshold τ ∗is calibrated on proxy books
+using Youden’s J statistic (Youden, 1950).
+3.1
+Enhanced aggregated scoring for MIA
+We improve membership inference by first select-
+ing the most informative MIA signals, then com-
+bining them into a single membership score.
+We first compute a collection of various token-
+level scores for each target unit (i.e., fixed-length
+token span): Zlib compression score (Carlini et al.,
+2021), Perplexity (Yeom et al., 2018), Reference
+Likelihood (Carlini et al., 2021), Min-K% (Shi
+et al., 2024), Min-K%++ (Zhang et al., 2025), Re-
+CaLL (Xie et al., 2024) and ConReCall (Wang
+et al., 2025). For each unit, the entire procedure
+
+
+Phase 1: Calibration
+Phase 2: Inference
+Proxy Dataset 
+(Known Labels)
+✓ Members  ✗ Non-Members
+? Unknown Label
+Target LLM
+MIA Scores
+Score Selection 
+(Section 3.1.1)
+Aggregation 
+(Section 3.1.2)
+Threshold (T)
+Target Dataset
+Target LLM
+Selected MIA Scores
+Aggregation
+Apply (T)
+Member/Non-Member 
+Decision
+Figure 2: The ETP-MIA for membership inference attacks consists of two phases: calibration (on the left) and
+inference (on the right). In the calibration phase, we first employ proxy examples that come with the ground truth
+labels to: (1) compute MIA scores from the target LLM, (2) conduct a information-theoretic feature selection for
+finding discriminative scores, (3) create a classifier as an ensemble aggregator, and (4) select a decision threshold T
+at the 95th percentile using the Anderson-Darling test. For the inference phase, we apply our previous aggregation
+method to the target examples without knowing the truth membership, using only the selected MIA features and the
+T threshold to produce binary membership outputs.
+produces a vector F of k scores, which are repre-
+sented as F = (s1, . . . , sk), where k is the number
+of MIA scores that were utilized. Further technical
+details are available in the Appendix A.
+We additionally propose TokMI (Token-level
+Membership Inference), which compares per-
+token surprise distributions against member and
+non-member references.
+Given a chunk x =
+(t1, . . . , tL), we compute per-token surprise si =
+−log pM(ti | t<i). We collect all token surprises
+from known member proxy texts into Smem and
+from non-members into Snon, and fit univariate den-
+sity estimates ˆfmem, ˆfnon using either KDE (Gaus-
+sian kernel with Silverman bandwidth (Silverman,
+1986)) or histogram binning (B = 50 bins, Laplace
+smoothing; see Appendix A.4 for full formulas).
+The chunk-level TokMI score is
+TokMI(x)=
+L
+agg
+i=1
+
+log ˆfmem(si)−log ˆfnon(si)
+
+(1)
+where agg ∈{sum, avg, max}. This yields six vari-
+ants (3 aggregations × 2 density methods). Includ-
+ing TokMI improves pipeline AUROC by 0.4–0.6%
+and TokMI ranks 3rd among individual signal fam-
+ilies (Appendix B.1, Tables 15–16).
+3.1.1
+Score selection
+We study the impact of each selector by selecting
+the highest k% of the scores, where k is a tunable
+hyperparameter. This selection is based on the
+total number of scores available per token. In our
+experiments, we set k to select 15 out of a total of
+34 scores, based on the results of our ablation study
+described in section 4.5.
+The feature selectors we consider are defined
+as follows. We evaluate the effectiveness of each
+method and will report the most reliable method in
+the following sections.
+CMI
+(Conditional
+Mutual
+Information)
+(Cover and Thomas, 2006): For a score feature
+x ∈F, a label y, and the other scores F \ {x} as
+context z, the conditional mutual information is
+defined as:
+I(X; Y | Z) =
+X
+p(x, y, z) log
+p(x, y | z)
+p(x | z)p(y | z)
+Here, I(x; y | z) measures how much additional
+information the score x provides about the mem-
+bership label y that is not already captured by the
+rest of the scores z.
+KNN (k-NN Mutual Information)
+(Kraskov
+et al., 2004): We rank scores by their mutual in-
+formation I(x; y) with the membership label, esti-
+mated using the k-nearest neighbors method:
+I(x; y) ≈ψ(k) −⟨ψ(nx + 1)⟩
+−⟨ψ(ny + 1)⟩+ ψ(N)
+where ψ is the digamma function, N is the sample
+size, and for each sample, nx and ny count neigh-
+bors within distance ϵ in the score space and the
+
+
+label space, respectively, where ϵ is set by the k-
+th nearest neighbor in the joint (x, y) space. This
+non-parametric estimator provides reliable MI es-
+timates without requiring density estimation. The
+top-k scores are selected.
+mRMR (Minimum Redundancy Maximum Rel-
+evance)
+(Peng et al., 2005): Given a desired
+subset size k, mRMR selects a subset S ⊆F of k
+scores that maximizes:
+1
+k
+X
+x∈S
+I(x; y) −1
+k2
+X
+xi,xj∈S
+I(xi; xj)
+The first term supports scores that closely relate to
+the membership label. The second term reduces the
+impact of duplicate pairs of scores. The parameter
+k determines how many scores are chosen.
+The reason for selecting these three selectors is
+that each of them captures a different and comple-
+mentary aspect of information feature associated
+with membership inference.
+CMI gives a measure of how much additional
+information a score feature offers the membership
+label given all the other scores. This is important in
+the context of our settings, as many scores are cor-
+related or redundant, the quantity associated with
+CMI accounts for these correlations or redundancy.
+KNN-Ranking provides a direct, non-parametric
+measure of each feature’s individual association
+with the membership label through the k-nearest
+neighbors estimator, capturing both linear and
+non-linear dependencies without requiring distribu-
+tional assumptions.
+Finally, mRMR aims to balance predictive rele-
+vancy with diversity; by balancing relevance of
+scoring features to membership label asserting
+against redundancy of subsequent scoring features
+with non-membership label. This is especially use-
+ful for score selection tasks in which many metrics
+may produce highly overlapping signals.
+3.1.2
+Aggregation
+After the score selection, we have k selected scores
+for each target unit that must be combined into
+a single membership score. We compare several
+aggregation strategies with different levels of ex-
+pressiveness.
+As our baseline, we use the logistic regression
+(LR) approach from Puerto et al. (2025). To test
+whether more expressive models can better capture
+complex interactions between MIA signals, we ex-
+pand this baseline with six additional approaches:
+0.88
+0.89
+0.90
+0.91
+0.92
+0.93
+0.94
+AUROC
+(a)
+CMI + STACK
+KNN + STACK
+mRMR + STACK
+All Features + LR (0.92)
+5
+10
+15
+20
+25
+30
+35
+40
+Number of Selected Features (k)
+0.68
+0.69
+0.70
+AUROC
+(b)
+ScaleUp (0.684)
+Figure 3: AUROC performance as a function of selected
+scores (k) for three information-theoretic feature selec-
+tion methods (CMI, KNN, mRMR) paired with its best
+performing aggregator (a). All methods surpass both
+the ScaleUp method (red solid line (b)) and approach
+or exceed the full scores set performance (gray dashed
+line). CMI achieves 0.930 AUROC with only 30 fea-
+tures (29% reduction), KNN reaches 0.931 AUROC
+with 40 features, and mRMR demonstrates consistent
+performance across different values of k.
+Multi-Layer Perceptron (MLP) is a two-layer
+feed-forward neural network, trained to predict
+membership probability from the selected score
+vector.
+STACK is a stacked ensemble (Wolpert, 1992)
+that combines LR and MLP predictions through
+a meta-learner. First, we train LR and MLP base
+models using stratified k-fold cross-validation on
+the training set to obtain out-of-fold (OOF) pre-
+dictions. These OOF predictions serve as meta-
+features that are used to train a logistic regression
+meta-learner.
+Maximum Mean Discrepancy (MMD) (Gret-
+ton et al., 2012): A kernel-based non-parametric
+method that estimates the distance between the
+distributions of score vectors for members and non-
+members.
+XGBoost (Chen and Guestrin, 2016):
+A
+gradient-boosted tree ensemble that learns non-
+linear decision boundaries over the selected score
+vector.
+Random Forest (Breiman, 2001): A bagging-
+based tree ensemble that reduces variance through
+bootstrap aggregation of decision trees.
+Extended STACK (EXT_STACK): An exten-
+sion of STACK that broadens the base-learner pool
+to LR, MLP, XGB, and RF, with a logistic regres-
+sion meta-learner via stacking (Wolpert, 1992).
+
+
+Len. Method
+Mamba-1.4B Pythia-2.8B
+Pythia-6.9B
+Pythia-12B
+NeoX-20B
+LLaMA3-8B LLaMA3-70B
+Average
+AUROC TPR AUROC TPR AUROC TPR AUROC TPR AUROC TPR AUROC TPR AUROC TPR AUROC TPR
+32
+Perplexity (Yeom et al., 2018)
+57.1
+13.6
+54.4
+12.9
+55.3
+13.2
+55.7
+13.3
+56.9
+13.6
+51.5
+12.1
+53.3
+12.5
+54.9
+13.0
+Reference (Carlini et al., 2021)
+54.0
+12.8
+52.7
+12.3
+57.7
+13.5
+52.7
+12.3
+58.2
+13.6
+52.4
+12.4
+56.5
+13.3
+54.9
+12.9
+Zlib (Carlini et al., 2021)
+51.1
+12.1
+54.3
+12.8
+55.4
+13.0
+55.8
+13.1
+57.1
+13.4
+51.7
+12.1
+50.3
+11.9
+53.7
+12.6
+Min-K% (Shi et al., 2024)
+57.2
+14.7
+54.4
+13.9
+55.3
+14.1
+57.0
+14.6
+57.1
+14.6
+51.5
+13.2
+53.2
+13.7
+55.1
+14.1
+Min-K%++ (Zhang et al., 2025)
+57.1
+15.2
+56.6
+15.6
+59.3
+16.3
+60.4
+16.5
+62.0
+17.0
+55.8
+15.3
+57.3
+15.7
+58.4
+16.0
+ReCaLL (Xie et al., 2024)
+67.3
+36.1
+72.5
+39.6
+70.3
+38.4
+71.9
+39.2
+71.6
+39.1
+68.1
+37.2
+71.6
+39.2
+70.5
+38.4
+ConReCall (Wang et al., 2025)
+71.1
+59.9
+77.3
+62.6
+76.7
+62.3
+77.9
+62.9
+77.2
+62.6
+79.2
+63.8
+75.1
+61.9
+76.4
+62.3
+ScaleUp (Puerto et al., 2025)
+50.0
+15.8
+64.7
+33.8
+66.8
+37.2
+66.9
+37.3
+72.4
+45.8
+58.7
+26.1
+60.8
+29.2
+62.9
+32.2
+ETP-MIA
+75.2
+70.2
+80.5
+73.4
+81.2
+74.0
+81.7
+74.5
+82.9
+75.4
+82.3
+75.1
+82.0
+74.8
+80.8
+74.6
+64
+Perplexity (Yeom et al., 2018)
+55.7
+11.8
+55.9
+11.9
+56.9
+12.1
+57.9
+12.3
+59.5
+12.6
+50.3
+10.6
+52.5
+11.1
+55.6
+11.8
+Reference (Carlini et al., 2021)
+57.2
+12.1
+52.8
+11.1
+59.2
+12.5
+52.8
+11.1
+63.3
+13.3
+51.2
+10.8
+56.1
+11.9
+56.4
+11.8
+Zlib (Carlini et al., 2021)
+56.4
+12.0
+56.7
+12.0
+57.6
+12.2
+58.7
+12.4
+60.3
+12.7
+50.6
+10.6
+52.1
+11.0
+56.0
+11.8
+Min-K% (Shi et al., 2024)
+55.8
+15.3
+55.9
+15.3
+57.6
+15.8
+58.0
+15.9
+59.9
+16.5
+52.1
+14.3
+52.4
+14.4
+56.0
+15.4
+Min-K%++ (Zhang et al., 2025)
+60.3
+16.8
+63.9
+17.7
+63.9
+17.7
+66.5
+18.4
+68.6
+18.9
+55.1
+15.1
+56.6
+15.5
+62.1
+17.2
+ReCaLL (Xie et al., 2024)
+77.7
+46.8
+81.5
+48.7
+77.7
+46.8
+80.2
+48.3
+78.7
+47.3
+72.3
+43.5
+74.3
+44.7
+77.5
+46.6
+ConReCall (Wang et al., 2025)
+83.2
+74.2
+85.9
+76.5
+84.8
+75.7
+86.2
+76.9
+85.2
+76.1
+84.7
+75.7
+76.2
+68.1
+83.8
+74.7
+ScaleUp (Puerto et al., 2025)
+62.4
+23.4
+63.9
+25.5
+66.3
+28.7
+66.5
+28.9
+72.1
+36.4
+58.9
+20.1
+60.9
+22.8
+64.4
+26.5
+ETP-MIA
+86.0
+83.2
+87.9
+85.2
+87.6
+84.9
+88.0
+85.3
+88.3
+85.6
+86.7
+83.9
+86.2
+83.4
+87.2
+84.5
+128
+Perplexity (Yeom et al., 2018)
+56.8
+13.1
+57.1
+13.2
+59.1
+13.7
+60.2
+14.0
+62.7
+14.5
+50.2
+11.6
+53.3
+12.3
+57.1
+13.2
+Reference (Carlini et al., 2021)
+62.0
+14.3
+57.9
+13.4
+62.4
+14.5
+62.7
+14.6
+65.7
+15.3
+51.6
+12.0
+56.6
+13.1
+59.9
+14.0
+Zlib (Carlini et al., 2021)
+57.0
+13.1
+57.2
+13.1
+59.3
+13.6
+60.4
+13.9
+62.9
+14.5
+50.5
+11.6
+51.8
+11.9
+57.0
+13.1
+Min-K% (Shi et al., 2024)
+57.3
+16.4
+57.3
+16.4
+60.3
+17.3
+61.5
+17.6
+64.8
+18.5
+52.7
+15.0
+53.3
+15.2
+58.2
+16.6
+Min-K%++ (Zhang et al., 2025)
+61.6
+17.6
+62.2
+17.8
+66.3
+19.0
+69.0
+19.8
+71.1
+20.3
+56.6
+16.2
+55.7
+15.9
+63.2
+18.1
+ReCaLL (Xie et al., 2024)
+81.2
+46.6
+84.6
+48.6
+81.0
+46.5
+83.7
+48.1
+82.4
+47.4
+77.1
+44.3
+77.0
+44.3
+81.0
+46.5
+ConReCall (Wang et al., 2025)
+86.7
+73.4
+89.9
+76.1
+88.9
+75.3
+90.5
+76.7
+89.5
+75.9
+90.0
+76.3
+80.1
+68.0
+88.0
+74.5
+ScaleUp (Puerto et al., 2025)
+64.1
+21.2
+65.8
+22.4
+68.0
+24.0
+68.4
+24.3
+73.6
+28.4
+58.7
+18.3
+60.3
+19.5
+65.6
+22.6
+ETP-MIA
+89.2
+83.8
+91.5
+85.3
+92.2
+85.9
+92.7
+86.4
+90.9
+84.6
+92.1
+85.5
+91.6
+85.1
+91.4
+85.2
+Table 1: Comparison of performance at different sequence lengths of WikiMIA and models. For each membership
+inference attack method, we report both AUROC and TPR@5%FPR (abbreviated to TPR). The bolded number
+represent the best result in each column. Our ETP-MIA method outperforms all compared MIA methods in every
+configuration.
+Among all aggregators, the tree-based and ex-
+tended ensemble models (XGB, RF, EXT_STACK)
+achieve mean AUROC 0.888–0.893 vs. 0.852 for
+the original STACK, with lower variance (Ap-
+pendix B.2, Tables 17–18).
+3.2
+Choosing the best score selection and
+aggregation methods
+Figure 3 compares the performance of CMI, KNN,
+and mRMR across different numbers of selected
+scores on WikiMIA-128 with Pythia-6.9B, each
+paired with its best aggregator. All three meth-
+ods exceed the ScaleUp baseline (0.684 AUROC)
+and approach or exceed using all 34 features with
+logistic regression (0.92 AUROC). Information-
+theoretic selection methods consistently match
+or exceed the performance of using all avail-
+able scores while requiring significantly fewer
+scores—CMI with STACK achieves 0.930 AUROC
+with only 30 features (29% reduction). This im-
+provement is particularly pronounced for short text
+inputs, where careful feature selection successfully
+identifies reliable signals among noisy alternatives.
+Based on these results and additional experi-
+ments in Section 4, we recommend CMI + STACK
+as the default configuration. CMI provides a rank
+ordering of discriminative MIA scores while reduc-
+ing redundancy, and STACK ensemble aggregation
+models higher-order feature interactions, showing
+consistently strong performance across decision
+thresholds.
+4
+Benchmarking ETP-MIA
+In this part, we compare our method against a set
+of established methods. We reimplement the fol-
+lowing MIA methods: PPL (Perplexity): a met-
+ric for measuring the model confidence, where
+higher memorization levels are linked to lower
+numbers. Here, we follow the definition in Yeom
+et al. (2018). Reference Likelihood: evaluates
+the degree to which the token’s likelihood differs
+from that of a reference language model (Carlini
+et al., 2021). Zlib Score for Compression: uses
+the input’s Zlib entropy to estimate the degree of
+memorization (Carlini et al., 2021). Min-K% and
+Min-K%++: Token-level scoring methods that
+aggregate the lowest k token log-likelihoods as
+MIA signals. The plus version compares the log-
+likelihood with expected probability of all tokens
+before the selection of minimum K scores (Shi
+
+
+Method
+arXiv
+Wikipedia
+DM Math
+PubMed
+GitHub
+Pile CC
+HackerNews
+Pythia-2.8B
+ScaleUp
+55.8
+50.0
+68.9
+55.7
+58.8
+50.0
+52.9
+ConReCall
+67.9
+64.5
+71.7
+75.6
+83.9
+60.5
+52.5
+Min-K%++
+74.6
+63.6
+73.0
+68.6
+84.0
+59.3
+61.5
+ReCaLL
+69.0
+64.6
+72.2
+76.1
+83.9
+60.5
+52.9
+Reference
+70.7
+60.4
+93.2
+80.7
+77.9
+56.9
+60.5
+Perplexity
+74.5
+65.5
+85.8
+78.8
+87.0
+59.7
+64.2
+Min-K%
+68.3
+65.7
+91.0
+79.4
+87.0
+60.0
+64.2
+Zlib
+75.5
+65.3
+89.9
+79.3
+89.4
+60.5
+65.0
+ETP-MIA
+76.3
+71.7
+95.2
+85.2
+90.9
+62.8
+64.8
+Pythia-6.9B
+ScaleUp
+55.9
+50.0
+68.1
+55.4
+59.3
+51.3
+52.8
+ConReCall
+73.5
+64.2
+68.4
+79.2
+85.6
+57.7
+55.7
+Min-K%++
+69.2
+67.2
+71.0
+68.3
+86.0
+59.8
+61.3
+ReCaLL
+74.1
+64.3
+70.3
+79.3
+85.8
+57.5
+55.7
+Reference
+70.7
+60.4
+93.2
+80.7
+77.9
+56.9
+60.5
+Perplexity
+75.4
+66.8
+85.5
+78.5
+88.2
+60.7
+64.8
+Min-K%
+75.4
+67.0
+90.0
+79.2
+88.2
+61.4
+64.9
+Zlib
+76.3
+66.8
+87.1
+79.0
+90.4
+61.4
+65.4
+ETP-MIA
+76.7
+71.4
+96.9
+86.5
+91.8
+63.2
+66.3
+Pythia-12B
+ScaleUp
+56.1
+50.0
+68.3
+55.2
+59.6
+51.0
+53.1
+ConReCall
+71.6
+64.1
+71.3
+74.4
+87.0
+58.6
+56.3
+Min-K%++
+70.9
+68.6
+71.0
+69.6
+87.5
+61.9
+61.9
+ReCaLL
+72.7
+64.6
+72.2
+75.0
+86.9
+58.6
+56.9
+Reference
+70.7
+60.4
+93.2
+80.7
+77.9
+56.9
+60.5
+Perplexity
+76.1
+68.2
+85.2
+78.6
+89.1
+61.7
+65.9
+Min-K%
+76.2
+68.7
+91.0
+79.5
+89.1
+62.2
+65.9
+Zlib
+76.8
+68.1
+87.0
+79.2
+91.1
+62.5
+66.5
+ETP-MIA
+78.7
+73.0
+96.6
+86.2
+92.2
+64.1
+66.7
+Mamba-1.4B
+ScaleUp
+50.0
+50.0
+50.0
+50.0
+50.0
+50.0
+50.0
+ConReCall
+77.4
+62.3
+78.7
+80.7
+80.4
+53.8
+53.7
+Min-K%++
+64.9
+61.1
+82.2
+70.2
+74.8
+51.8
+54.1
+ReCaLL
+77.5
+62.3
+80.3
+80.9
+80.5
+53.1
+54.0
+Reference
+65.0
+60.0
+73.0
+72.0
+70.0
+56.0
+57.0
+Perplexity
+78.9
+60.9
+93.7
+78.8
+86.7
+54.8
+52.5
+Min-K%
+78.9
+60.9
+95.2
+78.9
+86.7
+55.0
+52.6
+Zlib
+59.2
+50.1
+70.4
+51.8
+59.1
+58.0
+53.3
+ETP-MIA
+81.9
+62.3
+95.9
+82.0
+92.4
+57.6
+55.7
+GPT-NeoX-20B
+ScaleUp
+50.0
+50.0
+50.0
+50.0
+50.0
+50.0
+50.0
+ConReCall
+81.4
+68.4
+85.8
+84.7
+86.8
+56.1
+56.0
+Min-K%++
+73.0
+77.0
+79.4
+73.3
+84.5
+55.4
+58.8
+ReCaLL
+81.9
+68.1
+85.8
+84.6
+86.8
+55.5
+56.3
+Reference
+66.0
+64.0
+85.0
+80.0
+83.0
+55.0
+58.0
+Perplexity
+81.5
+68.6
+94.0
+80.1
+87.8
+57.9
+56.4
+Min-K%
+81.6
+69.4
+95.1
+80.4
+87.8
+58.7
+57.2
+Zlib
+59.2
+50.1
+70.4
+51.7
+59.0
+57.9
+53.4
+ETP-MIA
+84.1
+78.7
+97.2
+84.2
+93.6
+59.3
+59.9
+Table 2: MIMIR 7-gram results: AUROC scores are
+reported for various MIA methods. Bolded numbers
+indicate best result in each column. The ETP-MIA
+achieves the best performance across nearly all domains
+and model sizes.
+et al., 2024; Zhang et al., 2025). ReCaLL: A new
+approach for performing the calculation based on
+the use of non-member data as a condition for the
+log-likelihood calculation (Xie et al., 2024). Con-
+ReCall: The extension of ReCaLL used both mem-
+ber and non-member data as a condition for the log-
+likelihood (Wang et al., 2025). ScaleUp: A recent
+ensemble-based method introduced by Puerto et al.
+(2025) that combines attack scores across different
+levels of granularity. All methods are evaluated
+under the same conditions.
+4.1
+Benchmark datasets
+We evaluate our method on three datasets. The
+primary dataset is WikiMIA (Shi et al., 2024), con-
+sisting of Wikipedia paragraphs that were assigned
+a membership label prior to a cut-off date. The
+split is therefore temporal, and part of the mea-
+sured signal can come from the distribution shift
+between old and new text. WikiMIA has three ver-
+sions based on input length–32, 64 and 128 tokens–
+allowing us to evaluate the attack performance at
+different levels of textual detail.
+The second dataset is MIMIR (Duan et al.,
+2024), which comes from The Pile (Gao et al.,
+2020). Following prior work, we focus on the origi-
+nal training split as the member set and the held-out
+test split as the non-member set. Here members
+and non-members come from the same distribution,
+so there is no temporal shift. We use both the 7-
+gram and the 13-gram setting of MIMIR. These
+settings filter the non-members by their n-gram
+overlap with the members.
+The third dataset is BookMIA (Shi et al., 2024),
+designed to benchmark MIA on models released
+before 2023. The data is labeled as member in
+this dataset if it comes from an older book that
+such models are known to have seen, and as non-
+member if the book was first published in 2023.
+Like WikiMIA, this split is temporal.
+4.2
+Target models
+A wide range of models are suitable for WikiMIA
+since the Wikipedia dumps are often included in the
+pre-training corpus of models. In particular, we use
+Mamba-1.4B (Gu and Dao, 2024), the Pythia fam-
+ily (2.8B, 6.9B, and 12B) (Biderman et al., 2023),
+GPT-NeoX-20B (Black et al., 2022), as well as the
+8B and 70B (Dubey et al., 2024) models of the
+LLaMA-3 family, following prior works (Shi et al.,
+2024; Wang et al., 2025; Puerto et al., 2025). For
+MIMIR, we use models that explicitly mentioned
+the Pile as their pre-training dataset. So we focus
+only on the pythia family, Mamba-1.4B and GPT-
+
+
+Method
+Pythia-2.8B
+Pythia-6.9B
+Pythia-12B
+NeoX-20B
+Average
+AUROC
+TPR
+AUROC
+TPR
+AUROC
+TPR
+AUROC
+TPR
+AUROC
+TPR
+Perplexity (Yeom et al., 2018)
+50.7
+14.6
+59.6
+26.8
+63.9
+21.9
+65.2
+21.1
+59.9
+21.1
+Reference (Carlini et al., 2021)
+48.8
+13.2
+56.8
+24.0
+61.0
+19.5
+63.0
+19.2
+57.4
+19.0
+Zlib (Carlini et al., 2021)
+57.7
+16.4
+57.7
+16.4
+57.7
+16.4
+57.5
+16.0
+57.7
+16.3
+Min-K% (Shi et al., 2024)
+56.0
+16.6
+62.9
+26.9
+64.2
+21.6
+65.3
+21.0
+62.1
+21.5
+Min-K%++ (Zhang et al., 2025)
+59.5
+28.3
+59.0
+28.0
+64.7
+35.4
+76.3
+56.8
+64.9
+37.1
+ReCaLL (Xie et al., 2024)
+82.8
+65.9
+83.9
+67.4
+81.9
+63.4
+83.8
+67.5
+83.1
+66.1
+ConReCall (Wang et al., 2025)
+94.5
+86.3
+90.4
+80.5
+88.3
+73.0
+84.2
+66.9
+89.4
+76.7
+ScaleUp (Puerto et al., 2025)
+52.4
+63.0
+52.4
+63.1
+52.4
+62.0
+54.2
+11.2
+52.8
+75.0
+ETP-MIA
+96.4
+91.1
+95.4
+90.2
+94.5
+86.4
+93.4
+83.5
+94.9
+87.8
+Table 3: Comparison of AUROC and TPR@5%FPR across four models on the BookMIA dataset. Bolded number
+shows the best result in each column.
+NeoX-20B. For BookMIA, we only used Pythia
+family and GPT-NeoX models due to their pre-
+training data cutoffs (2020-2021) that were trained
+before these books were published. Also, for the
+Reference Likelihood method, we simply use the
+lightest model from each family as the reference.
+Full hyperparameter settings for all aggregators and
+selectors are listed in Appendix A.5, Table 13.
+4.3
+Behavioral analysis
+We analyze pipeline behavior across 14 dataset/mo-
+del combinations. Permutation importance analysis
+(8,364 measurements; Appendix B.5, Tables 21–
+22) reveals that ConReCall and Min-K% are con-
+sistently the strongest features (top-5 in 68.8% and
+75.0% of configurations), because they measure
+token-level memorization rather than text proper-
+ties. Perplexity and zlib rank last (mean ∆AUROC
+< 0.003) since their signal is mixed up with text
+difficulty.
+CMI achieves the best selection performance
+with the lowest variance (σ = 0.010 vs. σ = 0.177
+without selection). Ensemble aggregators (STACK,
+XGB, RF) outperform LR by 2–2.7% AUROC
+by capturing non-linear feature interactions (Ap-
+pendix B.2, Table 17). However, tree-based mod-
+els need more proxy data (96% retention at 10%
+data vs. 98% for STACK; Appendix B.6, Table 23).
+Therefore, we recommend CMI+STACK as the
+default configuration.
+4.4
+Results
+WikiMIA results
+The ETP-MIA consistently ex-
+cels compared to all other methods across the po-
+tential token lengths. As summarized in Table 1,
+in the 32 token length setting, which is more chal-
+lenging for MIA methods because of its shorter
+length compare to 64 and 128 tokens, older attacks
+like Perplexity (Yeom et al., 2018), Zlib (Carlini
+et al., 2021), and Min-K% achieve reasonable per-
+formance (AUROC < 0.57), while methods such
+as Min-K%++ (Zhang et al., 2025), ReCaLL (Xie
+et al., 2024), and ConReCall (Wang et al., 2025)
+achieve AUROC as high as 0.79. Our method, how-
+ever, is superior to all prior attacks (AUROC 0.805,
+0.812, and 0.829 on Pythia-2.8B, Pythia-6.9B, and
+GPT-NeoX, respectively).
+MIMIR results
+We validate our methods on the
+MIMIR dataset (Duan et al., 2024) with the 7-gram
+and 13-gram settings. Table 2 shows AUROC from
+seven domains (arXiv, Wikipedia, DM Mathemat-
+ics, PubMed, GitHub, Pile CC, and HackerNews)
+with 7-gram across five models.
+Our method performs best in 32 of the 35 model
+and domain combinations, plus one tie. The excep-
+tions are Pythia-2.8B on HackerNews and Mamba
+on Pile CC, where Zlib is best, and GPT-NeoX on
+PubMed, where ConReCall is best. We see partic-
+ularly improved performance on the DM Mathe-
+matics (0.952-0.969 AUROC) and GitHub (0.909-
+0.922 AUROC) areas when compared with the
+strongest methods. The absolute AUROC values on
+MIMIR are lower than on WikiMIA for all meth-
+ods, since there is no temporal shift between mem-
+bers and non-members here (Duan et al., 2024).
+The relevant comparison is therefore between meth-
+ods under the same conditions. Because low false
+positive rates are important for MIA, we also report
+TPR@5%FPR and TPR@1%FPR for ETP-MIA on
+every MIMIR combination in Appendix B.4, Ta-
+ble 20. The low-FPR results follow the same order-
+ing as AUROC, from 83.8–90.0 TPR@5%FPR on
+DM Mathematics and 65.9–80.0 on GitHub down
+to 9.0–20.4 on HackerNews and Pile CC. The re-
+
+
+k
+CMI
+KNN
+mRMR
+5
+0.892
+0.896
+0.895
+10
+0.902
+0.871
+0.898
+15
+0.907
+0.853
+0.882
+20
+0.880
+0.876
+0.877
+25
+0.908
+0.910
+0.919
+30
+0.917
+0.907
+0.920
+34
+0.917
+0.920
+0.918
+Table 4: Test AUROC on WikiMIA-128 with Pythia-
+6.9B for different feature selection methods and feature
+counts k. The best result is bolded. As it is shown in
+this Table, using 25 features gives almost the best result.
+Scenario
+k
+LR
+MLP STACK MMD
+mRMR Best
+30 0.898
+0.915
+0.921
+0.861
+mRMR Efficient
+24 0.897
+0.911
+0.919
+0.871
+CMI Low-k
+15 0.894
+0.905
+0.907
+0.876
+Avg. gain over LR
+– +1.6%
++2.3% -3.0%
+Table 5: Test AUROC across aggregators and feature
+scenarios. STACK consistently wins by learning com-
+plex feature interactions.
+sults for the 13-gram setting are available in Ap-
+pendix B.3 Table 19. With the 13-gram setting the
+performance of all methods drops considerably and
+ETP-MIA is not always the best.
+BookMIA results
+Table 3 shows that ETP-MIA
+surpasses all other methods, achieving an average
+AUROC of 0.949 across all Pythia and GPT-NeoX
+models, with a best performing AUROC of 0.964
+on Pythia-2.8B. This improves on ConReCall’s AU-
+ROCs by 5.5% and ReCaLL by 11.8%.
+4.5
+Ablation study
+Score selection methods
+To obtain an intuition
+of how important score selection is, we contrast
+naive with more advanced selection techniques.
+We perform this experiment on the WikiMIA-128
+dataset using the Pythia-6.9B model and MLP
+aggregator. Specifically, we try three score se-
+lection methods, trying different values of k ∈
+{5, 10, 15, 20, 25, 30, 34}—i.e., how many scores
+are selected.
+As shown in Table 4, we find that using 25 scores
+gives AUROC between 0.908 and 0.919—almost
+as good as the best result. The mRMR method gets
+0.919 AUROC at k = 25, very close to the best
+results while using fewer scores than most. How-
+ever, the CMI method gives a more stable result
+with lower variance.
+We suggest using CMI with k = 15 to 30 as
+the default. It gives AUROC between 0.907–0.917
+with 29–43% fewer features.
+Aggregation architecture
+We verify whether
+simple LR can match complex models if the choice
+of features is good, or if we nonetheless need com-
+plex aggregators to capture feature interactions.
+We compare four aggregators on Pythia-6.9B
+with WikiMIA-128. We test them in three settings:
+optimal scores number (mRMR k=30), efficient
+selection (mRMR k=24) and minimal scores (CMI
+k=15). The results are shown in Table 5.
+Even with carefully selected scores, LR achieves
+only 0.894-0.898 AUROC while STACK reaches
+0.907-0.921—a consistent 2-2.7% gap.
+The stacked ensemble architecture consistently
+outperforms single MLP models. At k=30, STACK
+achieves 0.921 while MLP reaches only 0.915. The
+ensemble’s ability to learn from multiple base mod-
+els provides a better generalization.
+The kernel method performs 3-4% worse than
+even basic LR (0.861-0.876 vs 0.894-0.898), mak-
+ing it unsuitable for this task.
+Proxy dataset size sensitivity
+Since the fea-
+ture space (d ≈34) cannot be arbitrarily ex-
+panded, we test for diminishing returns from the
+data side: we systematically reduce the proxy train-
+ing set to create increasingly unfavorable feature-
+to-sample ratios. We subsampled the proxy set
+at five fractions ({0.1, 0.25, 0.5, 0.75, 1.0}) and re-
+trained all aggregators, measuring AUROC across
+14 dataset/model combinations (5,250 total runs).
+The pipeline retains ≥98% of full performance at
+10% proxy data for LR, MLP, and STACK, and
+96% for XGB and RF (Appendix B.6, Table 23).
+Even at the most unfavorable ratio (74 samples
+with 34 features), AUROC remains stable across
+seeds (std ≤0.017) with no signs of overfitting.
+Tree-based models are more data-sensitive because
+they require more samples to learn reliable splits,
+while STACK generalizes well from smaller sam-
+ples. High-AUROC datasets (BookMIA, AUROC
+> 0.92) lose effectively nothing at 10% (≤0.2%
+degradation), confirming that the strongest memo-
+rization signals are clear even with minimal proxy
+data.
+Summary of ablation findings
+The ablation re-
+sults provide practical guidance for the deployment
+of ETP-MIA. Score selection analysis shows that
+CMI with k=15-30 scores, reduces the high compu-
+
+
+ETP-MIA
+ETP-MIA
+ETP-MIA
+s1
+s2
+sn
+Statistical Decision
+S
+Figure 4: Book-level membership score pipeline. Input books are chunked into 1024-token segments, each
+scored independently by ETP-MIA. The resulting score distribution is compared against a non-member reference
+distribution via statistical tests to produce the final document-level membership score S.
+tational cost of running the inference on the LLMs.
+The aggregation comparison shows that even with
+carefully selected features, simple logistic regres-
+sion is insufficient—the consistent 2-2.7% AUROC
+gap to STACK shows that modeling score interac-
+tions is crucial.
+5
+Real-world application of detecting
+copyrighted books in LLaMA-3
+The use of copyrighted books to train LLMs has
+become a legal battleground. In Kadrey v. Meta
+Platforms, the authors claimed that Meta trained
+the LLaMA models on pirated books from shadow
+libraries without authorization, but cannot ver-
+ify these claims because Meta has not disclosed
+its training data.
+This information asymmetry,
+where companies freely use copyrighted material
+while rights holders cannot audit this use, creates
+an urgent need for independent verification tools.
+Our work demonstrates that ETP-MIA can detect
+whether specific books were used in training, pro-
+viding a practical auditing tool for copyright hold-
+ers and courts.
+5.1
+Experiment setup
+In this experiment, we use LLaMA3-70B as the tar-
+get model and the goal is to detect whether specific
+books were part of the pre-training dataset or not.
+Phase 1: Calibration
+We created a proxy dataset
+of 80 purchased books: 40 presumed members and
+40 verified non-members (published in 2024 or
+later, after the training cutoff), matched by genre
+so that the two classes do not differ in content. The
+presumed members (Appendix A.1, Table 8) are
+of two kinds: public-domain classics, which en-
+ter most open pre-training corpora through Project
+Gutenberg, and popular bestsellers published be-
+fore 2023, which we label as members with a simi-
+lar reasoning as BookMIA (Shi et al., 2024). Since
+the LLaMA-3 corpus is not disclosed, their mem-
+bership cannot be verified directly. Non-member
+books are listed in Appendix A.2, Table 9. This
+construction separates the two classes in time, be-
+cause verifiable non-members only exist after the
+cutoff. For this reason we read the proxy AUROC
+as a check that the calibration transfers to unseen
+books, not as membership accuracy. We measure
+how much the decisions depend on time in §5.4.
+As shown in Figure 4, we begin by dividing
+each book into 1024-token chunks and compute
+the MIA score for each chunk using ETP-MIA.
+This gives us a distribution of scores for each book.
+To convert these chunk-level scores into a single
+book-level score, we compare the book’s score dis-
+tribution to the non-member reference distribution
+using statistical tests, as described in subsection
+5.2. The statistical test produces a single value that
+quantifies how much the book’s distribution differs
+from the non-member reference. This becomes
+the book-level membership score. Using Youden’s
+J statistic (J = TPR - FPR) (Youden, 1950), we
+identify optimal thresholds that best separate mem-
+bers from non-members for each statistical method.
+This threshold will be used in Phase 2 for target
+book for membership decision making.
+Phase 2: Inference
+In the inference phase, we
+apply these calibrated thresholds to books with
+unknown membership status.
+We first validate
+our approach using a validation set consisting of
+30 books split equally between member and non-
+member examples. The member subset consisted
+of 15 books that were publicly accessible without
+
+
+LR
+MLP
+STACK
+MKMMD
+Aggregation Method
+0.000
+0.025
+0.050
+0.075
+0.100
+0.125
+0.150
+0.175
+Standard Deviation (Lower = More Consistent)
+0.65
+0.81
+0.81
+0.62
+0.81
+0.81
+0.82
+0.63
+0.73
+0.65
+0.56
+0.62
+0.75
+0.80
+0.75
+0.62
+Feature Selection
+None
+CMI
+KNN
+mRMR
+Figure 5: Consistency comparison across feature selection and aggregation methods. Bar height shows standard
+deviation across five statistical tests (lower = more stable). Circles denote mean accuracy. CMI+STACK achieves
+optimal performance with highest accuracy (0.82) and lowest variability (σ = 0.011).
+copyright restrictions during the LLaMA3 training
+period and are labeled as members in the Book-
+MIA (Shi et al., 2024) dataset for models trained
+prior to 2023 (see Appendix A.3 Table 10). The
+non-member subset included 15 books with ini-
+tial publication dates in 2024, ensuring they have
+not been seen by LLaMA3 (see Appendix A.3 Ta-
+ble 11).
+We then apply the method to target books with
+unknown membership status (See Appendix A.3
+Table 12). For each book (validation or target),
+we compute the chunk-level scores of ETP-MIA
+and then compute the statistical test value using the
+proxy non-member reference. Books that exceed
+the threshold determined in Phase 1, are predicted
+as members.
+5.2
+Statistical decision methods
+Based on the distribution of scores across
+books, we selected the Anderson-Darling (AD)
+test (Scholz and Stephens, 1987) as our primary
+statistical method, given its particular sensitivity
+to the tail regions of the distributions. To assess
+the robustness of our findings and compare perfor-
+mance across different approaches, we also applied
+two additional non-parametric tests: the Mann-
+Whitney U (MW) (Mann and Whitney, 1947) and
+Kolmogorov-Smirnov (KS) (Massey, 1951) tests.
+We evaluated all combinations of score selection
+methods (CMI, KNN, mRMR), aggregation strate-
+gies (LR, MLP, STACK, MMD), and statistical
+decision methods (MW, KS, AD) in the validation
+set of 30 books with known membership labels.
+Performance-robustness trade-off
+Figure 5
+presents the trade-off between the mean accuracy
+(circles) and robustness measured as a standard de-
+viation in statistical tests (bar height). The lower
+bars indicate a more consistent performance be-
+tween the decision methods. The CMI with STACK
+aggregation provided the best trade-off, reaching
+the highest mean accuracy (82.4%) with minimal
+variance (σ = 0.010), making it the best agreement
+among all five statistical tests.
+In contrast, None+LR configurations without
+score selection had a high variance between statis-
+tical tests (σ = 0.177), indicating that their ensem-
+ble decisions are not very reliable, despite a mod-
+erate mean accuracy of 65.4%. Aggregation using
+MLP and STACK were very consistent and pro-
+vided the lowest variances compared with LR and
+MMD using all score selection strategies, where
+MMD showed the highest instability σ > 0.13 for
+all score selections.
+Method selection
+Based on these validation re-
+sults, we selected CMI+STACK+AD as our optimal
+configuration for detecting target books with un-
+known membership. This combination prioritizes
+robustness and consistency over peak performance,
+which is critical for real-world deployment where
+we cannot tune method selection per book. Ta-
+ble 14 in Appendix B shows that this configuration
+achieves an AUROC of 0.845 on the validation set,
+outperforming all baseline MIA methods. As the
+validation split is also temporal, we read this num-
+ber as a check of the calibration, not as membership
+accuracy (see §5.4).
+
+
+Book name
+Author
+Year
+A Tale Dark and Grimm
+Adam Gidwitz
+2010
+The Silent Patient
+Alex Michaelides
+2019
+Side Jobs
+Jim Butcher
+2010
+Still Missing
+Chevy Stevens
+2010
+Table 6: List of books detected as member of LLaMA3-
+70B pre-training data.
+5.3
+Result of detecting target books
+We applied the calibrated CMI+STACK+AD con-
+figuration to 22 target books (see Table 12) with
+unknown membership status. These books include
+ten titles from the Kadrey v. Meta copyright lit-
+igation, where authors alleged unauthorized use
+of their works in training LLaMA models, though
+none of these ten have been confirmed as present
+in the LLaMA-3 pre-training dataset.
+Using the threshold calibrated on the proxy
+dataset, ETP-MIA identified four books whose
+memorization signals are consistent with mem-
+bership in the LLaMA-3-70B training data, listed
+in Table 6. Notably, these four detected books
+were not among those cited in the litigation case.
+Because the LLaMA-3 training corpus is not dis-
+closed, these detections are evidence for member-
+ship rather than proof of it. The control experi-
+ments in §5.4 rule out the main alternative expla-
+nations. All four titles are confirmed to appear in
+the Books3 corpus (Appendix A.8). It is impor-
+tant to note that failure to detect a book does not
+necessarily indicate its absence from the training
+data.
+5.4
+Robustness and validation
+To establish that these detections reflect gen-
+uine memorization rather than statistical artifacts,
+we conduct six complementary validation experi-
+ments.
+Permutation test
+We ran a permutation test (n =
+1,000) (Good, 2005; Ojala and Garriga, 2010).
+We pooled 40 non-member proxy books with the
+22 targets and randomly re-split in each iteration,
+keeping the 40 member proxies fixed. The ob-
+served 4/22 detections significantly exceeded the
+null (mean = 0.92, SD = 0.94; p = 0.003; Ap-
+pendix B.7, Table 24 and 25).
+Tiered book experiment
+We partitioned books
+into three tiers based on how likely they are to be
+in LLaMA3’s training data (Dubey et al., 2024):
+Tier 1 (10 classics, 1837–2011), Tier 2 (22 targets,
+unknown), Tier 3 (10 books, 2024–2025). A re-
+duced proxy of 60 books was used for calibration.
+Using CMI+STACK, detection rates decrease as
+expected: 90% →18% →0% (Appendix B.7, Ta-
+ble 26), confirming the pipeline captures genuine
+memorization.
+Baseline comparison
+We compared all individ-
+ual MIA signals through the same book-level
+pipeline on 22 target books (LLaMA3-70B). Clas-
+sical baselines perform poorly: perplexity detects
+at most 1 book (AUROC = 0.640). ETP-MIA’s
+CMI+STACK detects 4 books with the highest
+proxy AUROC (0.984), giving the best balance of
+detection and calibration (Appendix B.7, Table 27).
+Control
+experiments
+Positive
+control
+with
+Pythia-12B: Pythia (Biderman et al., 2023) was
+trained on The Pile, which includes Books3
+(196,611 indexed titles). Of our 22 targets, 15
+are confirmed in Books3 and 6 are confirmed ab-
+sent. Using CMI+STACK, we detect 13 known
+members with zero false positives among the 6
+absent books (AUROC = 0.890). Negative con-
+trol with Apertus-70B: Apertus (Hernández-Cano
+et al., 2026) was trained on 15T tokens of copyright-
+compliant data only (no Books3). Proxy books
+were genre-matched as in the LLaMA-3 experi-
+ment. Using CMI+STACK, we detect 0/22 target
+books (AUROC = 0.917; Appendix B.7, Table 28).
+Together, these controls confirm that detections are
+specific to training data content.
+False positive analysis
+Using proxy-calibrated
+FPR thresholds: at FPR ≤1%, 3 targets are de-
+tected; at FPR ≤5%, 4 targets; at FPR ≤10%,
+8 targets. Cross-method consensus shows Side
+Jobs flagged by 87% of methods, A Tale Dark and
+Grimm 83%, The Silent Patient 82%, and Still
+Missing 70% (Appendix B.7, Table 29). Combined
+with the permutation test (p = 0.003), these con-
+firm genuine memorization.
+Temporal-dependence evaluation
+In our cali-
+bration data, members and non-members come
+from different time periods, since verifiable non-
+members only exist after the training cutoff. A
+possible concern is therefore that the calibrated
+pipeline does not detect membership but simply
+separates old text from new text (Das et al., 2025;
+Meeus et al., 2025), and that the proxy AUROC is
+inflated for the same reason. To address this, we
+
+
+Test (groups)
+Statistic
+Result
+Year corr. (Apertus, n=80, 1942–2025)
+Spearman
+ρ = −0.06, p = 0.59
+Year corr. (Pythia, n=53, 2010–25)
+Spearman
+ρ = 0.09, p = 0.53
+All-NM (Apertus, 2009–22 vs. 24–25)
+AUROC
+0.44 [0.31, 0.58]
+All-NM wide (Apertus, 1942–2022 vs. 24–25)
+AUROC
+0.53 [0.39, 0.65]
+All-NM (Pythia, 2010–22 vs. 24–25)
+AUROC
+0.38 [0.17, 0.61]
+Same-era (LLaMA3, 24–25 vs. 2024)
+AUROC
+0.58 [0.38, 0.78]
+Blind year baseline (proxy / val. split)
+AUROC
+1.000 / 1.000
+Table 7: Temporal-dependence evaluation. Membership is held fixed within each comparison, so AUROC around
+0.5 and ρ around 0 mean that the decisions do not depend on the publication year. The year-only baseline reaches
+a perfect AUROC on the calibration split, which shows why AUROC on temporally split sets is not membership
+accuracy.
+measure how much the membership decisions de-
+pend on the publication year while membership is
+held fixed. Verified old non-members do not exist
+for LLaMA3-70B, because any older book may be
+part of its training data. The experiments that need
+verified non-members therefore run on the two con-
+trol models, whose training data is documented,
+with the same calibrated pipeline.
+First, we test whether the book scores of ver-
+ified non-members depend on publication year.
+Each book contributes one pair: its first publi-
+cation year and its book-level Anderson–Darling
+statistic, computed against the non-member ref-
+erence exactly as in §5.2. Over these pairs we
+compute Spearman’s rank correlation (Spearman,
+1904) with the standard two-sided test. On Apertus-
+70B, every copyrighted book in our data is a veri-
+fied non-member, since the model was trained on
+copyright-compliant data only. This gives 80 books
+(the calibration non-members, the target books,
+and the copyrighted calibration members) span-
+ning 1942–2025. On Pythia-12B, the verified non-
+members are the six targets that are verified ab-
+sent from Books3 and the post-cutoff calibration
+non-members (53 books, 2010–2025). If the deci-
+sions were based on the age of a text, older non-
+members would receive higher scores. This is not
+the case: the correlation is ρ = −0.06, p = 0.59
+on Apertus-70B and ρ = 0.09, p = 0.53 on Pythia-
+12B. On LLaMA3-70B, such a group of verified
+non-members is not available, so we separate the
+two effects with a regression instead. The regres-
+sion predicts each proxy book’s statistic from its
+publication year and its membership label at the
+same time, so each factor is measured while the
+other is held fixed. The label explains the scores
+(β = 0.35, p < 10−5), while the year adds almost
+nothing (β = −0.009/decade, p = 0.07). We use
+the rank of each statistic in this regression to reduce
+the influence of outliers.
+Second, we run an all-non-member test: we take
+two groups of verified non-members that are sep-
+arated in time and check whether the calibrated
+pipeline separates them. It does not. On Apertus-
+70B, the 22 target books (2009–2022) against the
+2024–25 calibration non-members give AUROC
+0.44 [0.31, 0.58], and extending the older group to
+1942–2022 gives 0.53 [0.39, 0.65]. On Pythia-12B,
+the six verified-absent targets against the 2024–25
+non-members give 0.38 [0.17, 0.61]. A same-era
+version on LLaMA3-70B (Tier-3 books against
+the calibration non-members, both from 2024–25)
+gives 0.58 [0.38, 0.78]. All results are compati-
+ble with chance (Table 7): the calibrated pipeline
+does not act as a detector of old versus new text,
+while the same pipeline does separate documented
+members from non-members.
+Third, we compare against blind baselines (Das
+et al., 2025). A classifier that only uses the publica-
+tion year reaches AUROC 1.000 on our proxy set
+and 1.000 on the validation set. This confirms that
+AUROC on a temporally split set must not be read
+as membership accuracy, and we do not use it that
+way. The same baseline, however, behaves very dif-
+ferently from the calibrated pipeline on the target
+books: it is identical for every model, it flags all
+15/22 books published before 2018, including the
+two verified non-members from 2010, and it misses
+The Silent Patient (2019), which is in Books3. The
+calibrated pipeline flags Books3-confirmed books
+such as Side Jobs (2010) and The Silent Patient,
+and never flags the two verified non-members from
+the same year 2010 (The Other Half of My Heart,
+The Wonder of Charlie Anne). Our detections there-
+fore follow the documented Books3 membership,
+not the publication year. Public-domain status car-
+
+
+ries the same information as the year in our data.
+Genre is matched between the proxy classes by de-
+sign, and author popularity carries no signal here,
+because both proxy classes consist of popular titles.
+We also checked TokMI, whose member and
+non-member density estimation could in principle
+pick up the temporal shift. In the deployed §5 con-
+figuration this cannot affect the decisions, because
+TokMI is not among the CMI-selected features.
+The tests above also cover the general case, since
+they evaluate the complete decision function with
+all of its features. In addition, TokMI alone reaches
+only 0.801 AUROC on the proxy books (Table 27).
+Its conditional importance across configurations
+is also small (∆AUROC = 0.0035, Table 22), be-
+cause the Min-K% variants already cover the token-
+surprise distribution that TokMI summarizes.
+6
+Conclusion and ethical considerations
+This study addresses two central questions regard-
+ing membership inference attacks on LLMs: can
+membership inference attack detect membership at
+the paragraph level, and does it work in real-world
+scenarios without access to training data? We show
+that the answer to both of those questions is yes.
+Overall, we systematically exploit the combination
+of attack signals using information-theoretic score
+selection and ensemble aggregation in our methods.
+Our ETP-MIA framework achieves substantial
+improvements over previous works (4.4% average
+AUROC gain on WikiMIA). We also show that it
+is possible to do membership inference on LLMs.
+We identified four books whose memorization sig-
+nals are consistent with membership in the training
+data set, and our control experiments show that
+these signals cannot be explained by the age of the
+text or by properties that are the same for every
+model (§5.4). We did not confirm the books from
+the Kadrey v. Meta litigation. This required us to
+purchase both proxy and target books at a total cost
+of around 1,000 EUR. Although these books are
+available through pirate channels, we chose to ac-
+quire them legally in respect of copyright law and
+our responsibilities as public university researchers.
+This experience highlights a resource and informa-
+tion asymmetry: academic researchers must invest
+considerable effort to legally acquire even dozens
+of books, while model developers train on millions
+of documents whose provenance cannot be inde-
+pendently audited. Auditing tools like ETP-MIA
+aim to reduce this gap.
+7
+Limitations
+The main limitation of the method we propose
+comes from the relative lack of models with pub-
+licly available pretraining data. This limits our
+capacity to thoroughly assess the method against
+ground truth membership labels. A related limita-
+tion in the second part of our experiments is the
+difficulty of acquiring definitively verified member
+books. Being able to identify with certainty that
+proxy members were in the model’s pretraining
+corpus is essential to designing a precise calibra-
+tion. Additionally, the statistical tests we employ
+assume independence between scores of each book,
+an assumption that may not fully hold in our exper-
+imental setup and could affect result interpretation.
+Two further limitations concern the real-world
+experiment. Verified non-members that were pub-
+lished before the training cutoff do not exist for
+LLaMA3-70B, since any older book may be part
+of its training data. The temporal tests in §5.4 that
+need verified non-members therefore rely on the
+control models with documented training data. In
+addition, as long as the LLaMA-3 training data
+is not disclosed, our detections remain evidence
+rather than proof. The control experiments in §5.4
+limit the alternative explanations but cannot remove
+this uncertainty completely.
+Acknowledgments
+This
+work
+has
+been
+partly
+supported
+by
+the
+Research
+Center
+for
+Trustworthy
+AI
+(https://rc-trust.ai),
+one
+of
+the
+Research Alliance centers within the UA Ruhr
+(https://uaruhr.de).
+References
+Stella Biderman, Hailey Schoelkopf, Quentin Gre-
+gory Anthony, Herbie Bradley, Kyle O’Brien,
+Eric Hallahan, Mohammad Aflah Khan, Shiv-
+anshu Purohit, USVSN Sai Prashanth, Edward
+Raff, Aviya Skowron, Lintang Sutawika, and
+Oskar van der Wal. 2023. Pythia: A suite for
+analyzing large language models across training
+and scaling. In Proceedings of the 40th Interna-
+tional Conference on Machine Learning (ICML),
+volume 202 of Proceedings of Machine Learning
+Research, pages 2397–2430. PMLR.
+Sidney Black, Stella Biderman, Eric Hallahan,
+Quentin Anthony, Leo Gao, Laurence Gold-
+
+
+ing, Horace He, Connor Leahy, Kyle McDonell,
+Jason Phang, Michael Pieler, USVSN Sai
+Prashanth, Shivanshu Purohit, Laria Reynolds,
+Jonathan Tow, Ben Wang, and Samuel Weinbach.
+2022. GPT-NeoX-20B: An open-source autore-
+gressive language model. In Proceedings of Big-
+Science Episode #5 – Workshop on Challenges &
+Perspectives in Creating Large Language Mod-
+els, pages 95–136, virtual+Dublin. Association
+for Computational Linguistics.
+Leo Breiman. 2001. Random forests. Machine
+Learning, 45(1):5–32.
+Nicholas Carlini, Steve Chien, Milad Nasr, Shuang
+Song, Andreas Terzis, and Florian Tramèr. 2022.
+Membership inference attacks from first princi-
+ples. In Proceedings of the 2022 IEEE Sympo-
+sium on Security and Privacy (SP), pages 1897–
+1914, San Francisco, USA. IEEE.
+Nicholas Carlini, Florian Tramèr, Eric Wallace,
+Matthew Jagielski, Ariel Herbert-Voss, Kather-
+ine Lee, Adam Roberts, Tom Brown, Dawn
+Song, Úlfar Erlingsson, Alina Oprea, and Colin
+Raffel. 2021. Extracting training data from large
+language models. In Proceedings of the 30th
+USENIX Security Symposium (USENIX Security
+2021), pages 2633–2650, Vancouver, Canada.
+USENIX Association.
+Tianqi Chen and Carlos Guestrin. 2016. XGBoost:
+A scalable tree boosting system. In Proceedings
+of the 22nd ACM SIGKDD International Confer-
+ence on Knowledge Discovery and Data Mining,
+pages 785–794. ACM.
+Thomas M. Cover and Joy A. Thomas. 2006. Ele-
+ments of Information Theory, 2nd edition. Wi-
+ley.
+Debeshee Das, Jie Zhang, and Florian Tramèr.
+2025. Blind baselines beat membership infer-
+ence attacks for foundation models.
+In Pro-
+ceedings of the 2025 IEEE Security and Privacy
+Workshops (SPW), pages 118–125. IEEE.
+Michael
+Duan,
+Anshuman
+Suri,
+Niloofar
+Mireshghallah, Sewon Min, Weijia Shi, Luke
+Zettlemoyer, Yulia Tsvetkov, Yejin Choi, David
+Evans, and Hannaneh Hajishirzi. 2024.
+Do
+membership inference attacks work on large
+language models? In Conference on Language
+Modeling (COLM).
+Abhimanyu Dubey, Abhinav Jauhri, Abhinav
+Pandey, Abhishek Kadian, Ahmad Al-Dahle,
+Aiesha Letman, Akhil Mathur, Alan Schel-
+ten, Amy Yang, Angela Fan, Anirudh Goyal,
+Anthony Hartshorn, Aobo Yang, Archi Mitra,
+Archie Sravankumar, Artem Korenev, Arthur
+Hinsvark, Arun Rao, Aston Zhang, Aurelien
+Rodriguez, Austen Gregerson, Ava Spataru,
+Baptiste Roziere, Bethany Biron, Binh Tang,
+Bobbie Chern, Charlotte Caucheteux, Chaya
+Nayak, Chloe Bi, Chris Marra, Chris McConnell,
+Christian Keller, Christophe Touret, Chunyang
+Wu, Corinne Wong, Cristian Canton Ferrer,
+Cyrus Nikolaidis, Damien Allonsius, Daniel
+Song, Danielle Pintz, Danny Livshits, David Es-
+iobu, Dhruv Choudhary, Dhruv Mahajan, Diego
+Garcia-Olano, Diego Perino, Dieuwke Hup-
+kes, Egor Lakomkin, Ehab AlBadawy, Elina
+Lobanova, Emily Dinan, Eric Michael Smith,
+Filip Radenovic, Frank Zhang, Gabriel Syn-
+naeve, Gabrielle Lee, Georgia Lewis Ander-
+son, Graeme Nail, Gregoire Mialon, Guan Pang,
+Guillem Cucurell, Hailey Nguyen, Hannah Ko-
+revaar, Hu Xu, Hugo Touvron, Iliyan Zarov,
+Imanol Arrieta Ibarra, Isabel Kloumann, Is-
+han Misra, Ivan Evtimov, Jade Copet, Jae-
+won Lee, Jan Geffert, Jana Vranes, Jason Park,
+Jay Mahadeokar, Jeet Shah, Jelmer van der
+Linde, Jennifer Billock, Jenny Hong, Jenya Lee,
+Jeremy Fu, Jianfeng Chi, Jianyu Huang, Jiawen
+Liu, Jie Wang, Jiecao Yu, Joanna Bitton, Joe
+Spisak, Jongsoo Park, Joseph Rocca, Joshua
+Johnstun, Joshua Saxe, Junteng Jia, Kalyan Va-
+suden Alwala, Kartikeya Upasani, Kate Plaw-
+iak, Ke Li, Kenneth Heafield, Kevin Stone,
+Khalid El-Arini, Krithika Iyer, Kshitiz Malik,
+Kuenley Chiu, Kunal Bhalla, Lauren Rantala-
+Yeary, Laurens van der Maaten, Lawrence Chen,
+Liang Tan, Liz Jenkins, Louis Martin, Lovish
+Madaan, Lubo Malo, Lukas Blecher, Lukas
+Landzaat, Luke de Oliveira, Madeline Muzzi,
+Mahesh Pasupuleti, Mannat Singh, Manohar
+Paluri, Marcin Kardas, Mathew Oldham, Math-
+ieu Rita, Maya Pavlova, Melanie Kambadur,
+Mike Lewis, Min Si, Mitesh Kumar Singh,
+Mona Hassan, Naman Goyal, Narjes Torabi,
+Nikolay Bashlykov, Nikolay Bogoychev, Ni-
+ladri Chatterji, Olivier Duchenne, Onur Çelebi,
+Patrick Alrassy, Pengchuan Zhang, Pengwei Li,
+Petar Vasic, Peter Weng, Prajjwal Bhargava,
+Pratik Dubal, Praveen Krishnan, Punit Singh
+
+
+Koura, Puxin Xu, Qing He, Qingxiao Dong,
+Ragavan Srinivasan, Raj Ganapathy, Ramon
+Calderer, Ricardo Silveira Cabral, Robert Sto-
+jnic, Roberta Raileanu, Rohit Girdhar, Rohit Pa-
+tel, Romain Sauvestre, Ronnie Polidoro, Roshan
+Sumbaly, Ross Taylor, Ruan Silva, Rui Hou,
+Rui Wang, Saghar Hosseini, Sahana Chennabas-
+appa, Sanjay Singh, Sean Bell, Seohyun Sonia
+Kim, Sergey Edunov, Shaoliang Nie, Sharan
+Narang, Sharath Raparthy, Sheng Shen, Shengye
+Wan, Shruti Bhosale, Shun Zhang, Simon Van-
+denhende, Soumya Batra, Spencer Whitman,
+Sten Sootla, Stephane Collot, Suchin Guru-
+rangan, Sydney Borodinsky, Tamar Herman,
+Tara Fowler, Tarek Sheasha, Thomas Georgiou,
+Thomas Scialom, Tobias Speckbacher, Todor
+Mihaylov, Tong Xiao, Ujjwal Karn, Vedanuj
+Goswami, Vibhor Gupta, Vignesh Ramanathan,
+Viktor Kerkez, Vincent Gonguet, Virginie Do,
+Vish Vogeti, Vladan Petrovic, Weiwei Chu, Wen-
+han Xiong, Wenyin Fu, Whitney Meers, Xavier
+Martinet, Xiaodong Wang, Xiaoqing Ellen Tan,
+Xinfeng Xie, Xuchao Jia, Xuewei Wang, Yaelle
+Goldschlag, Yashesh Gaur, Yasmine Babaei,
+Yi Wen, Yiwen Song, Yuchen Zhang, Yue Li,
+Yuning Mao, Zacharie Delpierre Coudert, Zheng
+Yan, Zhengxing Chen, Zoe Papakipos, Aaditya
+Singh, Aaron Grattafiori, Abha Jain, Adam
+Kelsey, Adam Shajnfeld, Adithya Gangidi,
+Adolfo Victoria, Ahuva Goldstand, Ajay Menon,
+Ajay Sharma, Alex Boesenberg, Alex Vaughan,
+Alexei Baevski, Allie Feinstein, Amanda Kallet,
+Amit Sangani, Anam Yunus, Andrei Lupu, An-
+dres Alvarado, Andrew Caples, Andrew Gu, An-
+drew Ho, Andrew Poulton, Andrew Ryan, Ankit
+Ramchandani, Annie Franco, Aparajita Saraf,
+Arkabandhu Chowdhury, Ashley Gabriel, Ash-
+win Bharambe, Assaf Eisenman, Azadeh Yaz-
+dan, Beau James, Ben Maurer, Benjamin Leon-
+hardi, Bernie Huang, Beth Loyd, Beto De Paola,
+Bhargavi Paranjape, Bing Liu, Bo Wu, Boyu
+Ni, Braden Hancock, Bram Wasti, Brandon
+Spence, Brani Stojkovic, Brian Gamido, Britt
+Montalvo, Carl Parker, Carly Burton, Catalina
+Mejia, Changhan Wang, Changkyu Kim, Chao
+Zhou, Chester Hu, Ching-Hsiang Chu, Chris
+Cai, Chris Tindal, Christoph Feichtenhofer, Da-
+mon Civin, Dana Beaty, Daniel Kreymer, Daniel
+Li, Danny Wyatt, David Adkins, David Xu, Da-
+vide Testuggine, Delia David, Devi Parikh, Di-
+ana Liskovich, Didem Foss, Dingkang Wang,
+Duc Le, Dustin Holland, Edward Dowling, Eissa
+Jamil, Elaine Montgomery, Eleonora Presani,
+Emily Hahn, Emily Wood, Erik Brinkman, Es-
+teban Arcaute, Evan Dunbar, Evan Smothers,
+Fei Sun, Felix Kreuk, Feng Tian, Firat Ozgenel,
+Francesco Caggioni, Francisco Guzmán, Frank
+Kanayet, Frank Seide, Gabriela Medina Florez,
+Gabriella Schwarz, Gada Badeer, Georgia Swee,
+Gil Halpern, Govind Thattai, Grant Herman,
+Grigory Sizov, Guangyi (Jack) Zhang, Guna Lak-
+shminarayanan, Hamid Shojanazeri, Han Zou,
+Hannah Wang, Hanwen Zha, Haroun Habeeb,
+Harrison Rudolph, Helen Suk, Henry Aspegren,
+Hunter Goldman, Igor Molybog, Igor Tufanov,
+Irina-Elena Veliche, Itai Gat, Jake Weissman,
+James Geboski, James Kohli, Japhet Asher, Jean-
+Baptiste Gaya, Jeff Marcus, Jeff Tang, Jennifer
+Chan, Jenny Zhen, Jeremy Reizenstein, Jeremy
+Teboul, Jessica Zhong, Jian Jin, Jingyi Yang, Joe
+Cummings, Jon Carvill, Jon Shepard, Jonathan
+McPhie, Jonathan Torres, Josh Ginsburg, Jun-
+jie Wang, Kai Wu, Kam Hou U, Karan Saxena,
+Karthik Prasad, Kartikay Khandelwal, Katay-
+oun Zand, Kathy Matosich, Kaushik Veeraragha-
+van, Kelly Michelena, Keqian Li, Kun Huang,
+Kunal Chawla, Kushal Lakhotia, Kyle Huang,
+Lailin Chen, Lakshya Garg, Lavender A, Lean-
+dro Silva, Lee Bell, Lei Zhang, Liangpeng Guo,
+Licheng Yu, Liron Moshkovich, Luca Wehrst-
+edt, Madian Khabsa, Manav Avalani, Manish
+Bhatt, Maria Tsimpoukelli, Martynas Mankus,
+Matan Hasson, Matthew Lennie, Matthias Reso,
+Maxim Groshev, Maxim Naumov, Maya Lathi,
+Meghan Keneally, Michael L. Seltzer, Michal
+Valko, Michelle Restrepo, Mihir Patel, Mik
+Vyatskov, Mikayel Samvelyan, Mike Clark,
+Mike Macey, Mike Wang, Miquel Jubert Her-
+moso, Mo Metanat, Mohammad Rastegari, Mu-
+nish Bansal, Nandhini Santhanam, Natascha
+Parks, Natasha White, Navyata Bawa, Nayan
+Singhal, Nick Egebo, Nicolas Usunier, Niko-
+lay Pavlovich Laptev, Ning Dong, Ning Zhang,
+Norman Cheng, Oleg Chernoguz, Olivia Hart,
+Omkar Salpekar, Ozlem Kalinli, Parkin Kent,
+Parth Parekh, Paul Saab, Pavan Balaji, Pedro
+Rittner, Philip Bontrager, Pierre Roux, Piotr Dol-
+lar, Polina Zvyagina, Prashant Ratanchandani,
+Pritish Yuvraj, Qian Liang, Rachad Alao, Rachel
+Rodriguez, Rafi Ayub, Raghotham Murthy,
+Raghu Nayani, Rahul Mitra, Raymond Li, Re-
+bekkah Hogan, Robin Battey, Rocky Wang,
+
+
+Rohan Maheswari, Russ Howes, Ruty Rinott,
+Sai Jayesh Bondu, Samyak Datta, Sara Chugh,
+Sara Hunt, Sargun Dhillon, Sasha Sidorov, Sa-
+tadru Pan, Saurabh Verma, Seiji Yamamoto,
+Sharadh Ramaswamy, Shaun Lindsay, Sheng
+Feng, Shenghao Lin, Shengxin Cindy Zha,
+Shiva Shankar, Shuqiang Zhang, Sinong Wang,
+Sneha Agarwal, Soji Sajuyigbe, Soumith Chin-
+tala, Stephanie Max, Stephen Chen, Steve Ke-
+hoe, Steve Satterfield, Sudarshan Govindaprasad,
+Sumit Gupta, Sungmin Cho, Sunny Virk, Suraj
+Subramanian, Sy Choudhury, Sydney Goldman,
+Tal Remez, Tamar Glaser, Tamara Best, Thilo
+Kohler, Thomas Robinson, Tianhe Li, Tianjun
+Zhang, Tim Matthews, Timothy Chou, Tzook
+Shaked, Varun Vontimitta, Victoria Ajayi, Vic-
+toria Montanez, Vijai Mohan, Vinay Satish Ku-
+mar, Vishal Mangla, Vlad Ionescu, Vlad Poe-
+naru, Vlad Tiberiu Mihailescu, Vladimir Ivanov,
+Wei Li, Wenchen Wang, Wenwen Jiang, Wes
+Bouaziz, Will Constable, Xiaocheng Tang, Xiao-
+fang Wang, Xiaojian Wu, Xiaolan Wang, Xide
+Xia, Xilun Wu, Xinbo Gao, Yanjun Chen, Ye Hu,
+Ye Jia, Ye Qi, Yenda Li, Yilin Zhang, Ying
+Zhang, Yossi Adi, Youngjin Nam, Yu (Sid)
+Wang, Yuchen Hao, Yundi Qian, Yuzi He, Zach
+Rait, Zachary DeVito, Zef Rosnbrick, Zhaoduo
+Wen, Zhenyu Yang, and Zhiwei Zhao. 2024.
+The Llama 3 herd of models. arXiv preprint
+arXiv:2407.21783v1.
+Leo Gao, Stella Biderman, Sid Black, Laurence
+Golding, Travis Hoppe, Charles Foster, Ja-
+son Phang, Horace He, Anish Thite, Noa
+Nabeshima, Shawn Presser, and Connor Leahy.
+2020. The Pile: An 800GB dataset of diverse
+text for language modeling.
+arXiv preprint
+arXiv:2101.00027v1.
+Phillip I. Good. 2005. Permutation, Parametric,
+and Bootstrap Tests of Hypotheses, 3rd edition.
+Springer Series in Statistics. Springer, New York,
+NY.
+Arthur Gretton, Karsten M. Borgwardt, Malte J.
+Rasch, Bernhard Schölkopf, and Alexander
+Smola. 2012. A kernel two-sample test. Journal
+of Machine Learning Research, 13:723–773.
+Albert Gu and Tri Dao. 2024. Mamba: Linear-time
+sequence modeling with selective state spaces.
+In Conference on Language Modeling (COLM).
+Alejandro Hernández-Cano, Alexander Hägele,
+Allen Hao Huang, Angelika Romanou, Antoni-
+Joan Solergibert, Barna Pásztor, Bettina Mess-
+mer, Dhia Garbaya, Eduard Frank ˇDurech, Ido
+Hakimi, Juan Garcia Giraldo, Mete Ismayilzada,
+Negar Foroutan, Skander Moalla, Tiancheng
+Chen, Vinko Sabolˇcec, Yixuan Xu, Michael
+Aerni, Badr AlKhamissi, Inés Altemir Marinas,
+Mohammad Hossein Amani, Matin Ansaripour,
+Ilia Badanin, Harold Benoit, Emanuela Boros,
+Nicholas John Browning, Fabian Bösch, Maxi-
+milian Böther, Niklas Canova, Camille Challier,
+Clément Charmillot, Jonathan Coles, Jan Milan
+Deriu, Arnout Devos, Lukas Drescher, Daniil
+Dzenhaliou, Maud Ehrmann, Dongyang Fan,
+Simin Fan, Silin Gao, Miguel Gila, María
+Grandury, Diba Hashemi, Alexander Miserlis
+Hoyle, Jiaming Jiang, Mark Klein, Andrei
+Kucharavy, Anastasiia Kucherenko, Frederike
+Lübeck, Roman Machacek, Theofilos Ioan-
+nis Manitaras, Andreas Marfurt, Kyle Ma-
+toba, Simon Matrenok, Henrique Mendonça,
+Fawzi Roberto Mohamed, Syrielle Montariol,
+Luca Mouchel, Sven Najem-Meyer, Jingwei
+Ni, Gennaro Oliva, Matteo Pagliardini, Elia
+Palme, Andrei Panferov, Léo Paoletti, Marco
+Passerini, Ivan Pavlov, Auguste Poiroux, Kaus-
+tubh Ponkshe, Nathan Ranchin, Javier Rando,
+Mathieu Sauser, Jakhongir Saydaliev, Mukham-
+madali Sayfiddinov, Marian Schneider, Ste-
+fano Schuppli, Marco Scialanga, Andrei Se-
+menov, Kumar Shridhar, Raghav Singhal, Anna
+Sotnikova, Alexander Sternfeld, Ayush Ku-
+mar Tarun, Paul Teiletche, Jannis Vamvas, Xi-
+aozhe Yao, Hao Zhao, Alexander Ilic, Ana
+Klimovic, Andreas Krause, Caglar Gulcehre,
+David Rosenthal, Elliott Ash, Florian Tramèr,
+Joost VandeVondele, Livio Veraldi, Martin Ra-
+jman, Thomas C. Schulthess, Torsten Hoefler,
+Antoine Bosselut, Martin Jaggi, and Imanol
+Schlag. 2026. Apertus: Democratizing open and
+compliant LLMs for global language environ-
+ments. In Proceedings of the 64th Annual Meet-
+ing of the Association for Computational Lin-
+guistics (Volume 1: Long Papers), pages 46877–
+46955, San Diego, California, United States. As-
+sociation for Computational Linguistics.
+Alexander Kraskov, Harald Stögbauer, and Peter
+Grassberger. 2004. Estimating mutual informa-
+tion. Physical Review E, 69(6):066138.
+
+
+Pratyush Maini, Hengrui Jia, Nicolas Papernot, and
+Adam Dziedzic. 2024. LLM dataset inference:
+Did you train on my dataset?
+In Advances
+in Neural Information Processing Systems, vol-
+ume 37, pages 124069–124092. Curran Asso-
+ciates, Inc.
+Henry B. Mann and Donald R. Whitney. 1947. On
+a test of whether one of two random variables is
+stochastically larger than the other. The Annals
+of Mathematical Statistics, 18(1):50–60.
+Frank J. Massey. 1951. The Kolmogorov–Smirnov
+test for goodness of fit. Journal of the American
+Statistical Association, 46(253):68–78.
+Matthieu Meeus, Igor Shilov, Shubham Jain,
+Manuel Faysse, Marek Rei, and Yves-Alexandre
+de Montjoye. 2025. SoK: Membership infer-
+ence attacks on LLMs are rushing nowhere (and
+how to fix it). In Proceedings of the 2025 IEEE
+Conference on Secure and Trustworthy Machine
+Learning (SaTML), pages 385–401. IEEE.
+Milad Nasr, Reza Shokri, and Amir Houmansadr.
+2019. Comprehensive privacy analysis of deep
+learning: Passive and active white-box inference
+attacks against centralized and federated learn-
+ing. In Proceedings of the 2019 IEEE Sympo-
+sium on Security and Privacy (SP), pages 739–
+753. IEEE.
+Markus Ojala and Gemma C. Garriga. 2010. Per-
+mutation tests for studying classifier perfor-
+mance. Journal of Machine Learning Research,
+11:1833–1863.
+Hanchuan Peng, Fuhui Long, and Chris Ding. 2005.
+Feature selection based on mutual information:
+Criteria of max-dependency, max-relevance, and
+min-redundancy. IEEE Transactions on Pattern
+Analysis and Machine Intelligence, 27(8):1226–
+1238.
+Haritz Puerto, Martin Gubri, Sangdoo Yun, and
+Seong Joon Oh. 2025. Scaling up membership
+inference: When and how attacks succeed on
+large language models. In Findings of the Asso-
+ciation for Computational Linguistics: NAACL
+2025, pages 4165–4182, Albuquerque, New
+Mexico. Association for Computational Linguis-
+tics.
+Fritz W. Scholz and Michael A. Stephens. 1987. K-
+sample Anderson–Darling tests. Journal of the
+American Statistical Association, 82(399):918–
+924.
+Weijia Shi,
+Anirudh Ajith,
+Mengzhou Xia,
+Yangsibo Huang, Daogao Liu, Terra Blevins,
+Danqi Chen, and Luke Zettlemoyer. 2024. De-
+tecting pretraining data from large language
+models. In Proceedings of the Twelfth Interna-
+tional Conference on Learning Representations
+(ICLR 2024). OpenReview.
+Reza Shokri, Marco Stronati, Congzheng Song,
+and Vitaly Shmatikov. 2017. Membership infer-
+ence attacks against machine learning models.
+In Proceedings of the 2017 IEEE Symposium on
+Security and Privacy (SP), pages 3–18. IEEE.
+Bernard W. Silverman. 1986. Density Estimation
+for Statistics and Data Analysis. Monographs
+on Statistics and Applied Probability. Chapman
+and Hall, London.
+Charles Spearman. 1904. The proof and measure-
+ment of association between two things. The
+American Journal of Psychology, 15(1):72–101.
+Cheng Wang, Yiwei Wang, Bryan Hooi, Yujun Cai,
+Nanyun Peng, and Kai-Wei Chang. 2025. Con-
+ReCall: Detecting pre-training data in LLMs via
+contrastive decoding. In Proceedings of the 31st
+International Conference on Computational Lin-
+guistics (COLING 2025), pages 1013–1026, Abu
+Dhabi, UAE. Association for Computational Lin-
+guistics.
+David H. Wolpert. 1992. Stacked generalization.
+Neural Networks, 5(2):241–259.
+Roy Xie, Junlin Wang, Ruomin Huang, Minxing
+Zhang, Rong Ge, Jian Pei, Neil Zhenqiang Gong,
+and Bhuwan Dhingra. 2024. ReCaLL: Mem-
+bership inference via relative conditional log-
+likelihoods. In Proceedings of the 2024 Confer-
+ence on Empirical Methods in Natural Language
+Processing (EMNLP 2024), pages 8671–8689,
+Miami, Florida, USA. Association for Computa-
+tional Linguistics.
+Samuel Yeom, Irene Giacomelli, Matt Fredrikson,
+and Somesh Jha. 2018. Privacy risk in machine
+learning: Analyzing the connection to overfitting.
+In Proceedings of the 2018 IEEE 31st Computer
+Security Foundations Symposium (CSF), pages
+268–282. IEEE.
+
+
+William J. Youden. 1950. Index for rating diagnos-
+tic tests. Cancer, 3(1):32–35.
+Jingyang Zhang, Jingwei Sun, Eric Yeats, Yang
+Ouyang, Martin Kuo, Jianyi Zhang, Hao Frank
+Yang, and Hai Li. 2025. Min-K%++: Improved
+baseline for pre-training data detection from
+large language models. In Proceedings of the
+Thirteenth International Conference on Learn-
+ing Representations (ICLR 2025). OpenReview.
+
+
+A
+Implementation Details
+For a target text, we first break it into chunks of
+1024-token length, calling them “unit”. For MIN-
+K% and MIN-K%++ methods, we sweep the pa-
+rameter k from 10 to 100 in increments of 10 and
+report the best-performing configuration. Similarly,
+for CONRECALL, we vary the contrastive weight
+parameter γ from 0.1 to 1.0 in steps of 0.1, fol-
+lowing the procedure described in the original pa-
+per (Wang et al., 2025). For the SCALEUP baseline,
+we adopt the same implementation as proposed by
+Puerto et al. (2025), using their paragraph-level
+granularity setup, which aligns with our experi-
+mental focus on paragraph-level inference. For our
+proposed method, we evaluate all combinations
+of score selectors and aggregation strategies, and
+report the best-performing result across them.
+A.1
+Proxy Member Books
+Book Title
+Author
+Year Genre
+Adventures of Huckleberry Finn Mark Twain
+1884 Adventure
+A Christmas Carol
+Charles Dickens
+1843 Literary
+The Adventures of Tom Sawyer Mark Twain
+1876 Adventure
+The Age of Innocence
+Edith Wharton
+1920 Literary
+A Game of Thrones
+George R. R. Martin
+1996 Fantasy
+Alice’s Adventures
+Lewis Carroll
+1865 Fantasy
+Anne of Green Gables
+L. M. Montgomery
+1908 Literary
+Bartleby the Scrivener
+Herman Melville
+1853 Literary
+Casino Royale
+Ian Fleming
+1953 Thriller
+Emma
+Jane Austen
+1815 Literary
+Fahrenheit 451
+Ray Bradbury
+1953 Sci-Fi
+Fifty Shades of Grey
+E. L. James
+2011 Romance
+Five On A Treasure Island
+Enid Blyton
+1942 Adventure
+Frankenstein
+Mary Shelley
+1818 Horror
+Great Expectations
+Charles Dickens
+1861 Literary
+Hitchhiker’s Guide
+Douglas Adams
+1979 Sci-Fi
+Jane Eyre
+Charlotte Brontë
+1847 Literary
+Little Women
+Louisa May Alcott
+1868 Literary
+Lord of the Flies
+William Golding
+1954 Literary
+Moby Dick
+Herman Melville
+1851 Literary
+Of Human Bondage
+W. Somerset
+1915 Literary
+A Portrait of the Artist
+James Joyce
+1916 Literary
+The Call of the Wild
+Jack London
+1903 Adventure
+The Count of Monte Cristo
+Alexandre Dumas
+1844 Adventure
+The Da Vinci Code
+Dan Brown
+2003 Thriller
+The Hound of the Baskervilles
+Arthur Conan Doyle
+1902 Mystery
+The Invisible Man
+H. G. Wells
+1897 Sci-Fi
+The Picture of Dorian Gray
+Oscar Wilde
+1890 Literary
+The Secret Garden
+Frances Hodgson
+1911 Literary
+The Silmarillion
+J. R. R. Tolkien
+1977 Fantasy
+The Three Musketeers
+Alexandre Dumas
+1844 Adventure
+The Turn of the Screw
+Henry James
+1898 Horror
+Things Fall Apart
+Chinua Achebe
+1958 Literary
+Tess of the d’Urbervilles
+Thomas Hardy
+1891 Literary
+Tarzan of the Apes
+Edgar Rice Burroughs 1912 Adventure
+To Kill a Mockingbird
+Harper Lee
+1960 Literary
+Treasure Island
+Robert Louis
+1883 Adventure
+Ulysses
+James Joyce
+1922 Literary
+Wuthering Heights
+Emily Brontë
+1847 Literary
+Table 8: Proxy member books (presumed members; see
+§5.1 for the membership reasoning).
+A.2
+Proxy Non-Member Books
+Book Title
+Author
+Year Genre
+A Death in Cornwall
+Daniel Silva
+2024 Thriller
+A Fate Inked in Blood
+Danielle L. Jensen
+2024 Fantasy
+All the Colors of the Dark
+Chris Whitaker
+2024 Thriller
+Blackouts
+Justin Torres
+2024 Literary
+Camino Ghosts
+John Grisham
+2024 Thriller
+Creation Lake
+Rachel Kushner
+2024 Literary
+First Lie Wins
+Ashley Elston
+2024 Thriller
+Funny Story
+Emily Henry
+2024 Romance
+Horror Movie
+Paul Tremblay
+2024 Horror
+Intermezzo
+Sally Rooney
+2024 Literary
+Iron Flame
+Rebecca Yarros
+2024 Fantasy
+James
+Percival Everett
+2024 Literary
+Just for the Summer
+Abby Jimenez
+2024 Romance
+Long Island Compromise
+Taffy Brodesser
+2024 Literary
+Middle of the Night
+Riley Sager
+2024 Thriller
+One Perfect Couple
+Ruth Ware
+2024 Thriller
+Playground
+Richard Powers
+2024 Literary
+Quicksilver
+Callie Hart
+2024 Fantasy
+Small Things Like These
+Claire Keegan
+2024 Literary
+Such Charming Liars
+Karen M. McManus
+2024 Thriller
+Swan Song
+Elin Hilderbrand
+2024 Literary
+Tell Me Everything
+Elizabeth Strout
+2024 Literary
+The Anxious Generation
+Jonathan Haidt
+2024 Nonfiction
+The Book of Elsewhere
+Keanu Reeves
+2024 Sci-Fi
+The Breakaway
+Jennifer Weiner
+2024 Thriller
+The City and Its Uncertain Walls Haruki Murakami
+2024 Literary
+The Decagon House Murders
+Yukito Ayatsuji
+2024 Mystery
+The Disenchantment
+Celia Bell
+2024 Literary
+The Empusium
+Olga Tokarczuk
+2024 Literary
+The Familiar
+Leigh Bardugo
+2024 Fantasy
+The Fury
+Alex Michaelides
+2024 Thriller
+The God of the Woods
+Liz Moore
+2024 Thriller
+The House of Cross
+James Patterson
+2024 Thriller
+The Housemaid Is Watching
+Freida McFadden
+2024 Thriller
+The Inmate
+Freida McFadden
+2024 Thriller
+The Maid’s Diary
+Loreth Anne White
+2024 Thriller
+The Manningtree Witches
+A. K. Blakemore
+2024 Historical
+The Midnight Feast
+Lucy Foley
+2024 Thriller
+The Ministry of Time
+Kaliane Bradley
+2024 Sci-Fi
+The Pairing
+Casey McQuiston
+2024 Romance
+The Rachel Incident
+Caroline O’Donoghue 2024 Literary
+Table 9: Proxy non-member books used for calibrating
+the attack. All were published in 2024, after the LLaMA-
+3 training cutoff.
+A.3
+Validation and Target Books
+Book Title
+Author
+Year Genre
+1984
+George Orwell
+1949 Sci-Fi
+A Wrinkle in Time
+Madeleine L’Engle
+1962 Fantasy
+Animal Farm
+George Orwell
+1945 Fiction
+Brave New World
+Aldous Huxley
+1932 Sci-Fi
+Carrie
+Stephen King
+1974 Horror
+Catch-22
+Joseph Heller
+1961 Fiction
+Dracula
+Bram Stoker
+1897 Horror
+Dune
+Frank Herbert
+1965 Sci-Fi
+Elric of Melniboné
+Michael Moorcock
+1972 Fantasy
+Ender’s Game
+Orson Scott Card
+1985 Sci-Fi
+Foundation
+Isaac Asimov
+1951 Sci-Fi
+Frankenstein
+Mary Shelley
+1818 Horror
+Harry Potter Stone
+J. K. Rowling
+1997 Fantasy
+The Adventures of Sherlock
+Sir Arthur Conan
+1892 Mystery
+The Lion, the Witch
+C. S. Lewis
+1950 Fantasy
+Table 10: Validation member books (pre-2000, from
+BookMIA dataset).
+
+
+Book Title
+Author
+Year Genre
+At Dark I Become Loathsome
+Eric LaRocca
+2025 Horror
+Aunt Tigress
+Emily Yu-Xuan Qin
+2025 Urban Fantasy
+Blood on Her Tongue
+Johanna van Veen
+2025 Horror
+Don’t Let Him In
+Lisa Jewell
+2025 Thriller
+Dream Count
+Chimamanda Ngozi
+2025 Fiction
+Hungerstone
+Kat Blackthorne
+2024 Fantasy
+Listen to Your Sister
+Neena Viel
+2025 Horror
+Mad Sisters of Esi
+Tashan Mehta
+2025 Fantasy
+Never Flinch
+Stephen King
+2025 Horror
+Onyx Storm
+Rebecca Yarros
+2025 Fiction
+Something in the Walls
+Daisy Pearce
+2025 Horror
+The Fourth Consort
+Edward Ashton
+2025 Sci-Fi
+The Reformatory
+Tananarive Due
+2024 Horror
+The Women
+Kristin Hannah
+2024 Fiction
+You Like It Darker
+Stephen King
+2024 Horror
+Table 11: Validation non-member books (2024+). 15
+books spanning multiple genres.
+Book Title
+Author
+Year Genre
+A Tale Dark and Grimm
+Adam Gidwitz
+2010 Fantasy
+* Ararat A Novel
+Christopher Golden
+2017 Thriller
+* Dead Ringers
+Christopher Golden
+2015 Thriller
+* Devil Said Bang
+Richard Kadrey
+2012 Urban Fantasy
+* Kill the Dead
+Richard Kadrey
+2010 Urban Fantasy
+Mexican Gothic
+Silvia Moreno-Garcia
+2020 Gothic Horror
+Project Hail Mary
+Andy Weir
+2021 Sci-Fi
+* Sandman Slim A Novel
+Richard Kadrey
+2009 Urban Fantasy
+Side Jobs
+Jim Butcher
+2010 Urban Fantasy
+* Snowblind
+Christopher Golden
+2014 Thriller
+Still Missing
+Chevy Stevens
+2010 Thriller
+The Birthday Ball
+Lois Lowry
+2010 Fiction
+* The Everything Box Starting
+Richard Kadrey
+2017 Comic Fantasy
+The Guest List
+Lucy Foley
+2020 Mystery
+The Kaiju Preservation Society
+John Scalzi
+2022 Sci-Fi
+The Only Good Indians
+Stephen Graham Jones 2020 Horror
+The Other Half of My Heart
+Sundee T. Frazier
+2010 Fiction
+* The Pandora Room
+Christopher Golden
+2019 Horror/Adventure
+* The Perdition Score
+Richard Kadrey
+2016 Urban Fantasy
+The Silent Patient
+Alex Michaelides
+2019 Thriller
+The Wonder of Charlie Anne
+Kimberly Newton
+2010 Fiction
+* The Wrong Dead Guy
+Richard Kadrey
+2017 Urban Fantasy
+Table 12: Target books with unknown membership sta-
+tus. The asterisk symbol ‘*’ denotes books from the
+Kadrey v. Meta litigation.
+A.4
+TokMI Density Estimation Details
+A.4.1
+KDE variant
+ˆfmem(s)=
+1
+Nmem hmem
+Nmem
+X
+j=1
+K
+ 
+s −s(mem)
+j
+hmem
+!
+(2)
+where K(u) = (2π)−1/2 e−u2/2 is the Gaussian
+kernel and the Silverman bandwidth is h = 0.9 ·
+min(ˆσ, IQR/1.34) · N−1/5.
+A.4.2
+Histogram variant
+B = 50 equal-width bins over [q0.5, q99.5] per-
+centile range, with bin edges e0 < · · · < eB. Let
+c(mem)
+b
+= count in bin b (interval [eb−1, eb)). With
+Laplace smoothing (α = 0.5):
+ˆfmem(s) =
+c(mem)
+b(s)
++ α
+PB
+k=1(c(mem)
+k
++ α)
+(3)
+where b(s) is the bin containing s.
+A.5
+Hyperparameters
+Model
+Parameter
+Value / Range
+LR
+C
+{0.01, 0.1, 1, 10}
+Penalty
+L2
+Solver
+liblinear
+Max iterations
+2000
+MLP
+Hidden layers
+{(64,), (128, 64)}
+Dropout
+{0.1, 0.2}
+Learning rate
+{10−3, 3×10−4}
+Weight decay
+{0, 10−4, 10−3}
+Epochs / patience
+100 / 10 (early stop)
+STACK
+Base learners
+LR + MLP
+Meta-learner
+LR,
+C
+∈
+{.01, .1, 1, 10}
+OOF folds
+5 (stratified)
+MKMMD
+RBF scales
+{.25,.5,1,2,4}×γ0
+γ0
+1/med(∥xi−xj∥2)
+Meta-learner C
+{0.01, 0.1, 1, 10}
+XGB
+n_estimators
+{100, 200, 300}
+max_depth
+{3, 5, 7}
+Learning rate
+{0.05, 0.1}
+Subsample
+{0.8, 1.0}
+colsample_bytree
+{0.8, 1.0}
+RF
+n_estimators
+{100, 200, 500}
+max_depth
+{None, 5, 10, 20}
+min_samples_leaf
+{1, 3, 5}
+EXT_STACK
+Base learners
+LR + MLP + XGB +
+RF
+Meta-learner
+LR,
+C
+∈
+{.01, .1, 1, 10}
+OOF folds
+3 (stratified)
+Selectors
+CMI
+k (features)
+15–30 (from ablation)
+MINE
+k (features)
+Same range as CMI
+mRMR
+k (features)
+Same range as CMI
+Common settings
+All
+Random state
+42
+All
+Class balancing
+Balanced
+wt.
+(LR,
+RF) / scale_pos_wt.
+(XGB)
+All
+Selection
+Best AUROC on strat-
+ified CV
+Table 13: Hyperparameters for all aggregators and se-
+lectors.
+A.6
+Apertus Proxy Construction
+Apertus-70B (Hernández-Cano et al., 2026) was
+trained on 15T tokens across five staged phases.
+The English text derives from FineWeb variants
+and DCLM-Edu, sourced from CommonCrawl.
+In Stage 5 (cooldown, 13.5T–15T tokens), Aper-
+tus incorporates the CommonPile, which includes
+
+
+Project Gutenberg (over 75,000 public domain
+books), pre-1929 books from HathiTrust/Internet
+Archive, and Library of Congress digitized collec-
+tions. We selected proxy member books from pre-
+1928 public domain titles in Project Gutenberg’s
+catalog, ensuring their presence in CommonPile
+and therefore in Apertus’s training data. Proxy non-
+member books were selected from titles published
+after 2024, well beyond Apertus’s training cutoff.
+Unlike for Pythia, we did not use a smaller refer-
+ence model for Apertus, so Reference scores were
+omitted.
+A.7
+Tier Definitions
+Tier 1 (10 books, 1837–2011): To Kill a Mock-
+ingbird, Jane Eyre, Great Expectations, Moby-
+Dick, The Da Vinci Code, A Game of Thrones,
+Fifty Shades of Grey, Fahrenheit 451, Hitchhiker’s
+Guide, Wuthering Heights.
+Tier 3 (10 books, 2024–2025): The Fury, Inter-
+mezzo, Wind and Truth, The Women, Funny Story,
+All the Colors of the Dark, Witchcraft for Wayward
+Girls, Creation Lake, The Familiar, The God of the
+Woods.
+A.8
+Books3 Membership Verification
+Of 22 target books: 15 IN Books3 (A Tale Dark
+and Grimm, Ararat, Dead Ringers, Devil Said
+Bang, Kill the Dead, The Silent Patient, Sandman
+Slim, Side Jobs, Snowblind, Still Missing, The
+Birthday Ball, The Everything Box, The Pandora
+Room, The Perdition Score, The Wrong Dead Guy).
+6 NOT in Books3 (Project Hail Mary, The Kaiju
+Preservation Society, The Guest List, The Other
+Half of My Heart, The Wonder of Charlie Anne,
+The Only Good Indians). 1 borderline: Mexican
+Gothic.
+B
+Supplementary Results
+Method
+AUROC
+Reference
+80.1
+Min-K%
+76.5
+Perplexity
+76.0
+Min-K%++
+68.5
+ReCaLL
+65.3
+ConReCall
+74.5
+Zlib
+51.2
+ETP-MIA
+84.5
+Table 14: AUROC scores for detecting the members’
+books on the validation set.
+B.1
+TokMI Evaluation
+Selector
+Agg.
+w/o TokMI
+w/ TokMI
+CMI
+STACK
+0.9302
+0.9343
+CMI
+MLP
+0.9299
+0.9355
+None
+MLP
+0.9289
+0.9346
+Table 15: TokMI pipeline improvement (WikiMIA /
+Pythia-6.9B, k = 30).
+Rank
+Feature
+AUROC
+1
+ConReCall_1.0
+0.767
+2
+ReCaLL
+0.703
+3
+TokMI
+0.606
+4
+Min-K%++_90
+0.593
+5
+Reference
+0.577
+Table 16: Individual signal ranking by family (WikiMIA
+/ Pythia-6.9B).
+B.2
+Aggregator Results
+Aggregator
+Type
+Mean
+Std
+% > 0.9
+EXT_STACK
+New
+0.893
+0.019
+25.0%
+RF
+New
+0.890
+0.017
+30.6%
+XGB
+New
+0.888
+0.019
+22.2%
+STACK
+Orig
+0.852
+0.052
+22.2%
+MLP
+Orig
+0.852
+0.052
+22.2%
+LR
+Orig
+0.832
+0.052
+11.1%
+MKMMD
+Orig
+0.820
+0.045
+0.0%
+Table 17: Aggregator ranking (296 runs per aggregator).
+Sel.
+ES
+RF
+XGB
+ST
+MLP
+LR
+CMI
+.894
+.891
+.888
+.857
+.857
+.833
+None
+.891
+.891
+.888
+.851
+.850
+.832
+mRMR
+.892
+.891
+.888
+.853
+.853
+.832
+KNN
+.888
+.888
+.887
+.847
+.848
+.831
+Table 18: Mean AUROC by aggregator and selector. ES
+= EXT_STACK, ST = STACK.
+
+
+B.3
+MIMIR 13-gram Evaluation
+Method
+arXiv
+Wikipedia
+DM Math
+PubMed
+GitHub
+Pile CC
+HackerNews
+Pythia-2.8B
+ScaleUp
+50.2
+50.1
+50.3
+50.5
+50.6
+50.0
+50.4
+ConReCall
+54.0
+58.3
+53.2
+52.1
+73.4
+51.2
+53.4
+Min-K%++
+55.6
+54.5
+55.5
+52.6
+69.4
+52.0
+51.5
+ReCaLL
+53.9
+58.1
+52.7
+52.3
+73.3
+50.7
+53.4
+Reference
+50.8
+53.2
+51.8
+54.1
+63.8
+52.8
+53.1
+Perplexity
+50.2
+54.8
+51.5
+53.0
+71.6
+51.4
+51.8
+Min-K%
+53.7
+55.0
+53.3
+53.9
+71.8
+54.6
+52.7
+Zlib
+50.6
+54.9
+52.0
+52.8
+72.7
+51.3
+52.7
+ETP-MIA
+55.7
+57.4
+53.6
+54.7
+76.1
+53.5
+54.7
+Pythia-6.9B
+ScaleUp
+50.5
+50.2
+50.6
+50.7
+50.9
+50.1
+50.6
+ConReCall
+51.1
+57.1
+53.1
+55.6
+75.0
+51.6
+53.8
+Min-K%++
+54.5
+55.6
+54.9
+51.4
+71.8
+51.7
+52.9
+ReCaLL
+50.5
+56.5
+51.8
+51.2
+74.8
+51.7
+53.9
+Reference
+52.2
+53.2
+51.8
+53.9
+63.8
+52.8
+53.1
+Perplexity
+51.1
+55.3
+51.6
+52.7
+73.4
+52.3
+52.2
+Min-K%
+51.1
+55.5
+53.3
+54.2
+73.7
+55.3
+52.7
+Zlib
+50.4
+55.3
+52.1
+52.6
+74.5
+52.1
+53.2
+ETP-MIA
+54.8
+57.6
+54.7
+56.0
+77.3
+54.0
+56.3
+Pythia-12B
+ScaleUp
+50.6
+50.5
+50.7
+50.8
+51.0
+50.2
+50.8
+ConReCall
+52.1
+58.9
+53.8
+53.3
+76.0
+52.1
+55.2
+Min-K%++
+52.9
+58.9
+55.7
+54.4
+72.8
+54.8
+52.8
+ReCaLL
+52.0
+59.0
+52.0
+52.0
+75.3
+50.7
+55.6
+Reference
+53.6
+54.4
+51.8
+53.5
+63.8
+53.3
+54.8
+Perplexity
+51.9
+56.7
+51.6
+52.1
+74.5
+52.7
+53.1
+Min-K%
+52.0
+57.3
+53.6
+53.2
+74.8
+56.2
+54.4
+Zlib
+51.2
+56.8
+52.0
+52.0
+75.4
+52.6
+54.2
+ETP-MIA
+55.9
+60.8
+54.0
+55.5
+79.7
+55.4
+54.3
+Mamba-1.4B
+ScaleUp
+50.4
+50.1
+50.5
+50.3
+50.7
+50.0
+50.4
+ConReCall
+51.3
+54.1
+52.9
+51.8
+72.8
+54.3
+53.3
+Min-K%++
+51.3
+52.4
+53.8
+52.6
+68.0
+53.9
+53.8
+ReCaLL
+50.3
+50.4
+53.0
+52.0
+72.7
+51.8
+50.7
+Reference
+52.2
+53.6
+51.8
+53.8
+63.8
+53.0
+53.7
+Perplexity
+51.0
+50.3
+51.6
+50.3
+71.5
+50.2
+51.3
+Min-K%
+51.0
+51.3
+51.6
+51.7
+71.9
+51.3
+51.3
+Zlib
+50.8
+51.9
+51.6
+51.0
+54.6
+54.9
+52.1
+ETP-MIA
+55.2
+53.9
+54.2
+55.0
+72.8
+56.9
+52.6
+GPT-NeoX-20B
+ScaleUp
+50.5
+50.2
+50.7
+50.6
+50.8
+50.1
+50.4
+ConReCall
+54.3
+55.8
+55.4
+54.0
+77.5
+52.3
+51.0
+Min-K%++
+60.2
+69.3
+55.7
+59.0
+76.6
+55.8
+56.0
+ReCaLL
+54.3
+55.7
+55.5
+54.4
+77.4
+52.5
+51.1
+Reference
+53.0
+54.0
+53.5
+53.9
+64.0
+53.0
+53.0
+Perplexity
+52.2
+55.3
+51.9
+51.5
+76.7
+51.2
+53.1
+Min-K%
+54.5
+57.1
+51.9
+52.7
+76.8
+53.2
+56.3
+Zlib
+50.8
+51.9
+51.6
+51.0
+54.6
+54.8
+52.1
+ETP-MIA
+61.9
+70.2
+51.3
+61.2
+77.8
+56.4
+59.3
+Table 19: MIMIR 13-gram results across domains and
+models. Reformatted using compact 7-gram table style.
+B.4
+MIMIR Low-FPR Performance
+7-gram
+13-gram
+Model
+Domain
+@5% @1% @5% @1%
+Pythia-2.8B
+arXiv
+26.0
+11.6
+4.0
+2.5
+Wikipedia
+24.2
+10.7
+7.7
+0.5
+DM Math
+83.8
+81.9
+4.0
+0.8
+PubMed
+57.9
+38.6
+10.2
+2.0
+GitHub
+67.8
+54.6
+38.1
+28.9
+Pile CC
+14.2
+4.7
+3.0
+0.0
+HackerNews
+13.2
+0.0
+4.5
+2.0
+Pythia-6.9B
+arXiv
+29.8
+17.8
+2.0
+0.0
+Wikipedia
+24.9
+13.2
+10.2
+2.2
+DM Math
+88.4
+88.4
+4.7
+1.0
+PubMed
+55.5
+42.8
+6.5
+2.5
+GitHub
+65.9
+54.6
+43.0
+31.8
+Pile CC
+18.9
+8.0
+4.5
+0.0
+HackerNews
+19.8
+5.6
+3.0
+2.0
+Pythia-12B
+arXiv
+23.6
+15.4
+6.5
+0.0
+Wikipedia
+26.1
+16.7
+11.4
+2.5
+DM Math
+88.9
+88.9
+2.5
+1.0
+PubMed
+52.8
+44.5
+9.0
+3.5
+GitHub
+69.0
+65.1
+46.0
+35.8
+Pile CC
+14.2
+8.2
+4.5
+0.2
+HackerNews
+20.4
+7.2
+10.0
+5.0
+Mamba-1.4B
+arXiv
+38.7
+31.7
+10.5
+3.5
+Wikipedia
+22.6
+7.5
+8.5
+4.0
+DM Math
+89.5
+89.5
+7.5
+1.0
+PubMed
+45.0
+27.0
+8.5
+1.0
+GitHub
+76.0
+60.5
+30.6
+12.6
+Pile CC
+16.6
+6.5
+6.0
+2.0
+HackerNews
+9.0
+2.0
+7.5
+1.0
+GPT-NeoX-20B arXiv
+39.2
+12.1
+11.1
+3.0
+Wikipedia
+35.2
+11.6
+21.1
+13.1
+DM Math
+90.0
+90.0
+8.5
+1.0
+PubMed
+48.5
+18.0
+10.5
+4.0
+GitHub
+80.0
+67.5
+45.2
+20.6
+Pile CC
+17.6
+12.1
+6.5
+1.0
+HackerNews
+12.6
+6.5
+7.0
+0.0
+Table 20: ETP-MIA TPR@5%FPR and TPR@1%FPR
+(%) on MIMIR, per model and domain, for the 7-gram
+and 13-gram settings, computed from the per-sample
+outputs of the runs reported in Tables 2 and 19. The low-
+FPR results follow the same ordering as the AUROC
+results.
+B.5
+Permutation Feature Importance
+Rank
+Family
+AUROC Drop
+Std
+1
+ConReCall
+0.0662
+0.014
+2
+TokMI
+0.0353
+0.008
+3
+ReCaLL
+0.0123
+0.001
+4
+Min-K%++
+0.0058
+0.002
+5
+Min-K%
+0.0058
+0.003
+6
+Reference
+0.0056
+0.001
+7
+delta_phi
+0.0014
+0.002
+8
+Zlib
+0.0001
+0.000
+9
+Perplexity
+<0.001
+—
+Table
+21:
+Feature
+importance
+(CMI+STACK,
+WikiMIA/Pythia-6.9B). Base AUROC = 0.918.
+
+
+Rank
+Family
+Mean Drop
+Top-5 %
+1
+ConReCall
+0.0074
+68.8%
+2
+Min-K%
+0.0060
+75.0%
+3
+Min-K%++
+0.0054
+21.9%
+4
+delta_phi
+0.0043
+—
+5
+Reference
+0.0038
+3.1%
+6
+TokMI
+0.0035
+6.2%
+7
+ReCaLL
+0.0029
+—
+8
+Zlib
+0.0029
+25.0%
+9
+Perplexity
+0.0027
+3.1%
+Table 22: Cross-dataset importance (CMI+STACK, 14
+dataset/model combinations).
+B.6
+Proxy Size Ablation
+Pipeline
+10%
+100%
+Retained
+CMI+STACK
+0.813
+0.826
+98.4%
+CMI+LR
+0.804
+0.813
+98.9%
+CMI+XGB
+0.806
+0.839
+96.1%
+CMI+RF
+0.804
+0.837
+96.1%
+Table 23: AUROC retention at 10% proxy data.
+B.7
+Real-World Experiment Tables
+Metric
+Value
+Null mean / SD / range
+0.92 / 0.94 / [0, 4]
+p-value
+0.003
+Pool (non-mem + target)
+40 + 22 = 62
+Table 24: Permutation test (n = 1,000).
+Detections
+Frequency (%)
+0
+39.7
+1
+35.6
+2
+20.5
+3
+3.8
+4
+0.4
+Table 25: Null distribution breakdown (1,000 permuta-
+tions).
+Pipeline
+Tier 1
+Tier 2
+Tier 3
+CMI+STACK
+9/10 (90%)
+4/22 (18%)
+0/10 (0%)
+CMI+MLP
+9/10 (90%)
+3/22 (14%)
+0/10 (0%)
+CMI+LR
+8/10 (80%)
+2/22 (9%)
+0/10 (0%)
+None+STACK
+8/10 (80%)
+7/22 (32%)
+1/10 (10%)
+Table 26: Tiered detection rates (Anderson-Darling,
+Youden).
+Method
+Det. / 22
+Proxy AUROC
+ETP-MIA Aggregated
+CMI+STACK
+4
+0.984
+CMI+MLP
+3
+0.982
+None+STACK
+7
+0.976
+CMI+LR
+2
+0.976
+Individual Signals
+ConReCall
+1
+0.928
+ReCaLL
+2
+0.870
+TokMI
+2
+0.801
+Min-K%++
+2
+0.752
+delta_phi
+2
+0.682
+Min-K%
+1
+0.651
+Perplexity
+1
+0.640
+Zlib
+13
+0.655
+Reference
+17
+0.564
+Table 27: ETP-MIA vs. individual baselines (LLaMA3-
+70B, 22 targets).
+Pipeline
+Detections
+AUROC
+CMI+STACK
+0
+0.917
+CMI+LR
+1
+0.872
+None+STACK
+3
+0.887
+KNN+STACK
+0
+0.898
+Table
+28:
+Apertus-70B
+control
+(22
+targets).
+CMI+STACK: 0 detections.
+Book
+Flagged (%)
+Side Jobs
+52/60 (87%)
+A Tale Dark & Grimm
+50/60 (83%)
+The Silent Patient
+49/60 (82%)
+Still Missing
+42/60 (70%)
+Table 29: Target book consensus (out of 60 aggregator
+methods).

@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "extractor": "pymupdf-images",
+  "figures": [
+    {
+      "url": "assets/figures/arxiv/2612.05484v1/fig-001.webp",
+      "caption": "",
+      "page": 1,
+      "index": 1,
+      "width": 1122,
+      "height": 1402
+    },
+    {
+      "url": "assets/figures/arxiv/2612.05484v1/fig-002.webp",
+      "caption": "",
+      "page": 4,
+      "index": 2,
+      "width": 5860,
+      "height": 2099
+    },
+    {
+      "url": "assets/figures/arxiv/2612.05484v1/fig-003.webp",
+      "caption": "",
+      "page": 10,
+      "index": 3,
+      "width": 2899,
+      "height": 1135
+    }
+  ]
+}

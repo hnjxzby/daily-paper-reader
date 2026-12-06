@@ -1,0 +1,2853 @@
+E-WL: Sampling-Free Uncertain Graph Embeddings
+Nikolaos Andriotis
+School of Electrical and Computer Engineering
+National Technical University of Athens
+Athens, Greece
+nandriotis@mail.ntua.gr
+Dimitrios Tsoumakos
+School of Electrical and Computer Engineering
+National Technical University of Athens
+Athens, Greece
+dtsouma@mail.ntua.gr
+Arijit Khan
+Department of Computer Science
+Bowling Green State University
+Bowling Green, Ohio, USA
+arijitk@bgsu.edu
+Yllka Velaj
+Faculty of Computer Science & ds:UniVie
+University of Vienna
+Vienna, Austria
+yllka.velaj@univie.ac.at
+Abstract
+Edges in many real-world graphs carry existence probabilities, and
+evaluating structural queries over such uncertain graphs is #P-hard
+under Possible World Semantics (PWS). We ask whether a single
+fixed-length vector can serve as a whole-graph surrogate for learn-
+ing over uncertain graph collections, and present Sketch-EWL, a
+closed-form, training-free, and inductive embedding that requires
+no possible-world enumeration. Its core, Expected-WL (E-WL), aug-
+ments the Weisfeiler–Lehman test with the closed-form mean and
+variance of neighbourhood label counts in linear time. We prove
+these are the exact first two PWS moments of the label counts
+with node labels fixed across possible worlds, that the variance
+channel strictly refines the mean-only scheme, and that topology-
+only embeddings are provably blind to uncertainty. A deterministic
+count-sketch then compresses the E-WL tokens into a fixed-length,
+training-free vector, whose guarantees carry end-to-end. Empir-
+ically, Sketch-EWL attains ARI 0.97–1.00 on uncertainty-driven
+clustering where Graph2Vec is at chance, runs three orders of mag-
+nitude faster than sampling 100 possible worlds while achieving
+nearly double the ARI, attains the highest mean accuracy on all
+four real-world brain-connectivity datasets (up to 84.8% accuracy
+and 0.941 AUC) and, across 137 real graphs as large as 106M edges
+or 59M nodes, runs at a 1.72× median slowdown over standard
+WL. The same E-WL features can further augment message-passing
+GNNs, yielding accuracy gains in some settings.
+1
+Introduction
+Graph-structured data arise from social, biological, traffic, and medi-
+cal domains [2, 20, 27, 32, 37, 42, 46]. Because core graph operations,
+such as similarity, isomorphism testing, substructure matching, are
+NP-hard or worse, a dominant paradigm maps each graph to a
+fixed-length vector that preserves its structural properties [38, 46],
+turning expensive pairwise comparisons into vector operations and
+enabling clustering, classification, retrieval, and sub-linear similar-
+ity search over large graph collections [37]. As such, an embedding,
+computed once, serves many downstream tasks without a bespoke
+algorithm per task. This paradigm breaks, however, when edges
+are uncertain: An embedding that collapses an uncertain graph
+to a single deterministic representative discards the distributional
+information that its edge probabilities carry.
+In the probabilistic data management literature, an uncertain
+graph G = (𝑉, 𝐸, 𝑝) [30] is read under Possible World Semantics
+(PWS) [1] as a distribution over 2|𝐸| deterministic graphs, so any
+structural quantity (degree, connectivity, subgraph count) becomes
+a random variable over worlds [22, 28, 29, 35, 44, 47, 55]. Edge prob-
+abilities arise from noisy measurements [3], conflicting sources [15],
+or confidence-scored observations, e.g., protein–protein interac-
+tions detected with some confidence [4]. Exact answers to even
+simple queries are #P-hard [5, 61], since network reliability sub-
+sumes most queries of interest.
+Table 1: Positioning of Sketch-EWL relative to prior work.
+Method
+Unsupervised Whole-graph Edge prob. Train-free
+URGE [23]
+✓
+✓
+UnG-MoCha [6]
+✓
+✓
+UKGE [14]
+✓
+Graph2Vec [42]
+✓
+✓
+GIN [68]
+✓
+GINE [24]
+✓
+InfoGraph [59]
+✓
+✓
+Sketch-EWL (this work)
+✓
+✓
+✓
+✓
+Existing approaches fall into three families, none yielding a
+reusable, probability-aware whole-graph vector, i.e., one vector
+per graph in a coordinate system shared by all graphs, so that
+different graphs are directly comparable (Table 1). Probabilistic
+Query Evaluation (PQE) [18, 19, 44, 45] computes tractable closed-
+form surrogates for a single query on a single graph, producing no
+reusable representation. Deterministic whole-graph embeddings
+(Graph2Vec [42], GIN [68], InfoGraph [59]) collapse the possible-
+world distribution to a point, discarding uncertainty. Merely sam-
+pling 𝑘possible worlds and embedding each is 𝑘× more costly
+overall. Worse, the number of distinct local substructures the em-
+bedding must represent grows 𝑘-fold, to 𝑂(𝑘|𝑉|), so each is seen far
+less often and the signal is diluted. Methods built for uncertainty
+are node-level (URGE [23]), supervised and task-specific (UnG-
+MoCha [6]), or limited to knowledge-graph triples (UKGE [14]). No
+method occupies the intersection: an unsupervised, task-agnostic
+framework that embeds an entire uncertain graph directly from its
+probabilistic structure, in linear time, without enumerating possi-
+ble worlds. We therefore ask a representation-level question: can
+one fixed-length vector capture enough of an uncertain graph’s
+arXiv:2612.03503v1  [cs.LG]  2 Dec 2026
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+1
+3
+2
+0.5
+0.2
+Uncertain
+Graph
+1
+3
+2
+Pr(G1)=0.4
+1
+3
+2
+Pr(G2)=0.4
+1
+3
+2
+Pr(G3)=0.1
+1
+3
+2
+Pr(G4)=0.1
+Possible Worlds
+Figure 1: An uncertain graph (left) and its corresponding possible
+worlds with sampling probabilities (right).
+probability distributional structure to serve as a reusable surrogate
+for downstream learning over uncertain graph collections?
+In this work, we introduce Sketch-EWL, the first closed-form,
+training-free, and deterministic framework for producing fixed-
+length vector representations of entire uncertain graphs. Our con-
+tributions are as follows.
+Expected-WL feature map and encoding. We propose Expected-
+WL (E-WL), a probabilistic extension of the Weisfeiler-Lehman test
+incorporating first- and second-order neighborhood statistics de-
+rived analytically from edge probabilities. Its tokens form an explicit
+feature map whose inner product is an uncertain graph analogue of
+the WL subtree kernel. Because the map is explicit, we compress it
+with an off-the-shelf, data-independent count-sketch [11, 65] rather
+than a learned encoder, making Sketch-EWL training-free and in-
+ductive. At its core, E-WL extends WL with the first two moments
+of Bernoulli neighbour counts. To our knowledge, no prior WL vari-
+ant ingests edge-existence probabilities: the closest, Wasserstein-
+WL [60], uses them as averaging weights, which corresponds to
+our mean-only ablation. Our contribution is the variance channel:
+it encodes Í𝑝2, separates neighbourhoods that the mean cannot,
+and keeps this separation after binning and sketching (Sec. 3).
+End-to-end guarantees. We prove E-WL computes the exact first
+two moments of neighborhood label counts under PWS, with node
+labels fixed across possible worlds, in𝑂(𝑇·|𝐸|) time, with𝑇the num-
+ber of WL refinement iterations (Theorem 3.2), that the variance
+channel strictly refines the mean-only scheme (Proposition 3.5),
+and that topology-only embeddings are blind to uncertainty (Theo-
+rem 3.4), with separating power surviving discretization (App. C).
+Because the encoder is a linear sketch, these guarantees carry end-
+to-end to the final embedding (Lemm. 3.8, Cor. 3.9), not just the
+intermediate tokens.
+Comprehensive evaluation. We evaluate on synthetic bench-
+marks, four real brain-connectivity datasets, and 137 Network
+Repository graphs spanning four orders of magnitude in size (from
+hundreds of nodes to tens of millions), against deterministic, GNN,
+and sampling baselines. We also show that feeding GNNs the same
+moment quantities lifts their accuracy in most settings, validating
+our theory.
+This extended version adds full proofs and further experiments that
+are omitted from the KDD’27 proceedings version.
+2
+Preliminaries
+Definition 2.1 (Uncertain graph [30]). An uncertain graph G =
+(𝑉, 𝐸, 𝑝) has a node set 𝑉, an edge set 𝐸of unordered pairs {𝑢, 𝑣},
+and a probability function 𝑝: 𝐸→(0, 1] with 𝑝𝑢𝑣:= 𝑝({𝑢, 𝑣}).
+Following standard practice [1, 30], edge existences are mutually
+independent Bernoulli variables 𝑋𝑢𝑣∼Bernoulli(𝑝𝑢𝑣). Under Pos-
+sible World Semantics (PWS) [1], G induces a distribution over 2|𝐸|
+deterministic possible worlds 𝐺𝜔= (𝑉, 𝐸𝜔) with 𝐸𝜔= {{𝑢, 𝑣} ∈𝐸:
+𝑋𝑢𝑣(𝜔) = 1}:
+𝑃𝑟(𝐺𝜔) =
+Ö
+{𝑢,𝑣}∈𝐸
+𝑝𝑋𝑢𝑣(𝜔)
+𝑢𝑣
+(1 −𝑝𝑢𝑣)1−𝑋𝑢𝑣(𝜔)
+(1)
+Any graph statistic is thus a random variable over these worlds
+(Figure 1).
+Expected semantics. Under PWS, any structural quantity is a ran-
+dom variable over worlds, and its full distribution requires summing
+over 2|𝐸| worlds (reachability alone is #P-hard [5, 61]), placing uncer-
+tain graph analytics in the domain of Probabilistic Query Evaluation
+(PQE). Crucially, quantities that decompose as sums over indepen-
+dent edges (node degree, subgraph counts) admit exact closed-form
+moments in 𝑂(|𝐸|) time by linearity of expectation [19, 45]: the
+expected degree of 𝑣is Í
+𝑢∈𝑁(𝑣) 𝑝𝑢𝑣, with no sampling. This is the
+computational foundation of E-WL (Sec. 3): neighborhood label
+counts are sums of independent Bernoullis, so their first two mo-
+ments are exact in linear time.
+The Weisfeiler–Lehman (WL) kernel. The 1-WL color refinement
+algorithm [39] assigns each node 𝑣a discrete label ℓ(0) (𝑣) from
+a local property (typically its degree). Then, at iteration 𝑡≥1
+it collects the multiset of its neighbors’ current labels, sorts it,
+concatenates its own label, and hashes everything into a new label:
+ℓ(𝑡) (𝑣) = Hash
+
+ℓ(𝑡−1) (𝑣) ∥sort{(ℓ(𝑡−1) (𝑢) : 𝑢∈𝑁(𝑣)}
+
+.
+(2)
+After 𝑇iterations, ℓ(𝑇) (𝑣) encodes the depth-𝑇rooted subtree
+around 𝑣. 1-WL cannot separate all non-isomorphic graphs (e.g.,
+regular graphs with equal degree sequences). Collecting all node
+labels across iterations 𝑡= 0, . . . ,𝑇yields the token multiset
+M(𝐺) =
+𝑇Ú
+𝑡=0
+Ú
+𝑣∈𝑉
+{ℓ(𝑡) (𝑣)},
+(3)
+where ⊎denotes multiset union (multiplicities are preserved). Equiv-
+alently, M(𝐺) is a token-count vector 𝑐(𝐺) ∈ZT
+≥0 over the token
+set T of distinct labels, where 𝑐𝑡(𝐺) is the multiplicity of token
+𝑡and ∥𝑐(𝐺)∥1 = (𝑇+1)|𝑉|. The classical WL subtree kernel [57]
+measures graph similarity by the inner product of these counts,
+𝐾(𝐺,𝐺′) = ⟨𝑐(𝐺),𝑐(𝐺′)⟩=
+∑︁
+𝑡∈T
+𝑐𝑡(𝐺) 𝑐𝑡(𝐺′).
+(4)
+Two graphs are similar when they share many labels. Standard WL,
+however, treats the neighbor set 𝑁(𝑣) in Eq. (2) as deterministic,
+with no mechanism for edge existence probabilities. Sec. 3 lifts the
+labels (hence 𝑐and 𝐾) to uncertain graphs, and compresses 𝑐(𝐺)
+into a fixed-length vector with a linear sketch.
+Problem statement. We generalize whole-graph embeddings to
+the uncertain setting: map a distribution over graphs (encoded as
+an uncertain graph G) to a fixed-length vector preserving struc-
+tural and probabilistic similarity. We target reusable representations
+for downstream learning over uncertain graph collections (clus-
+tering and classification). Rather than the intractable kernel that
+recomputes WL labels in every possible world, we build a tractable
+deterministic surrogate: An explicit moment-based feature map
+(E-WL) that derives a single set of WL labels directly from the edge
+probabilities and whose inner product instantiates the kernel of
+Eq. (4), compressed by a linear sketch.
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+Definition 2.2 (Uncertain graph embedding). Given a collection
+of undirected uncertain graphs G = {G1, G2, . . . } without node
+attributes, and a positive integer𝑘(the embedding dimension), learn
+a mapping 𝑓: G →R𝑘such that graphs with similar structural
+and probabilistic properties are mapped to nearby points in the
+k-dimensional space.
+3
+Sketch-EWL
+Figure 2 shows our pipeline. Whole-graph embeddings such as
+Graph2Vec[42] color each node by its neighborhood and describe a
+graph by the histogram of colors, but they assume a fixed graph. On
+an uncertain graph a node’s neighborhood is random, and averaging
+a color over all 2|𝐸| possible worlds is #P-hard. Our key idea is that
+this average is unnecessary: The number of neighbors carrying
+a given color is a sum of independent coin flips, so its mean and
+variance are available in closed form based on the edge probabilities
+in a single pass. Sketch-EWL is a two-stage, fully deterministic
+pipeline built on this idea. First, E-WL colors each node by these
+two moments, discretizes them, and hashes the result into a token,
+repeating for𝑇iterations (Sec. 3.1–3.2). The token multiset forms an
+explicit feature map 𝑐(G) whose inner product is the E-WL kernel
+(Eq. 4). Second, a fixed count-sketch compresses 𝑐(G) into a 𝑑-
+dimensional vector, independently per graph and with no learned
+parameters, so the embedding is inductive (Sec. 3.4). Because every
+step is closed-form and the sketch is linear, the guarantees we state
+inline (exact moments, a strict gain from the variance channel, and
+unbiased compression) propagate end-to-end to the final vector,
+which a learned encoder cannot promise (proofs in App. C).
+3.1
+Uncertain Neighborhood Statistics
+E-WL summarizes each uncertain neighborhood by two closed-
+form moments read directly from the edge probabilities. For any
+node 𝑣, we define its expected degree 𝜇𝑣and degree variance 𝜎2
+𝑣as:
+𝜇𝑣:=
+∑︁
+𝑢∈𝑁(𝑣)
+𝑝𝑢𝑣,
+𝜎2
+𝑣:=
+∑︁
+𝑢∈𝑁(𝑣)
+𝑝𝑢𝑣(1 −𝑝𝑢𝑣).
+(5)
+The expected degree 𝜇𝑣is the expected number of present neighbors,
+i.e, the sum of edge probabilities over the neighborhood 𝑁(𝑣). The
+degree variance 𝜎2
+𝑣captures how unpredictable the neighborhood
+is: Each edge contributes 𝑝𝑢𝑣(1 −𝑝𝑢𝑣), which peaks at 𝑝= 0.5
+(maximum uncertainty) and vanishes near the boundaries of (0, 1].
+The same idea drives WL relabeling. WL’s core step counts, for
+each label ℓ, how many of 𝑣’s neighbors currently carry ℓ. On an
+uncertain graph this count is itself random. Writing 𝑆(𝑡)
+𝑣,ℓ= {𝑢∈
+𝑁(𝑣) : ℓ(𝑡−1) (𝑢) = ℓ} for the neighbors labeled ℓat the previous
+iteration, the number actually present is:
+Definition 3.1 (Neighborhood label count).
+𝐶𝜔
+𝑣,ℓ=
+∑︁
+𝑢∈𝑆(𝑡)
+𝑣,ℓ
+𝑋𝑢𝑣,
+𝑋𝑢𝑣∼Bernoulli(𝑝𝑢𝑣) independent.
+Since E-WL fixes the set 𝑆(𝑡)
+𝑣,ℓfrom the current labels rather than
+resampling it in each world, 𝐶𝜔
+𝑣,ℓis a sum of independent Bernoullis,
+i.e. a Poisson–Binomial variable. This is precisely what makes it
+tractable. A generic possible-world quantity is #P-hard, but the
+first two moments of a Poisson–Binomial are closed-form. E-WL
+therefore summarizes each neighbor-label count by its mean 𝜇𝑣,ℓ
+and variance 𝜎2
+𝑣,ℓ, defined exactly as 𝜇𝑣, 𝜎2
+𝑣(Eq. 5) but summed over
+the label-ℓneighbors 𝑆(𝑡)
+𝑣,ℓrather than all of 𝑁(𝑣). We denote 𝜇-WL
+for the mean-only scheme (keeping only 𝜇𝑣,ℓ) and E-WL for the
+full scheme (also 𝜎2
+𝑣,ℓ). G ≡𝜇G′ (resp. ≡𝐸) means the two graphs
+get identical token multisets under 𝜇-WL (resp. E-WL) at every
+iteration. With the labels fixed across worlds, these moments are
+exactly the possible-world moments of 𝐶𝜔
+𝑣,ℓ, in linear time. They are
+not the moments of WL labels recomputed independently in every
+world, which is #P-hard. Freezing the labels is the surrogate step
+that buys linear time (Sec. 2).
+Theorem 3.2 (Moment alignment). For every 𝑣, ℓ,𝑡, with 𝑆(𝑡)
+𝑣,ℓ
+fixed by the E-WL labels of iteration 𝑡−1, the following holds: 𝜇𝑣,ℓ=
+E[𝐶𝜔
+𝑣,ℓ] and 𝜎2
+𝑣,ℓ= Var[𝐶𝜔
+𝑣,ℓ]. The mean identity holds even when
+edges are correlated. The variance one assumes each edge is present
+independently with its probability 𝑝𝑢𝑣, and under positive correla-
+tion 𝜎2
+𝑣,ℓlower-bounds Var[𝐶𝜔
+𝑣,ℓ]. All statistics cost 𝑂(𝑇|𝐸|) time and
+𝑂(|𝐸|+|𝑉|𝑇) space via one edge-list pass per iteration.
+Lemma 3.3 (Variance under correlated edges). Suppose the
+edge indicators 𝑋𝑢𝑣keep their marginals Bernoulli(𝑝𝑢𝑣) but may
+be dependent, and write 𝜎2
+𝑢= 𝑝𝑢𝑣(1 −𝑝𝑢𝑣) for 𝑢∈𝑆(𝑡)
+𝑣,ℓ. Then
+Var[𝐶𝜔
+𝑣,ℓ] ≤ Í
+𝑢∈𝑆(𝑡)
+𝑣,ℓ𝜎𝑢
+2 ≤|𝑆(𝑡)
+𝑣,ℓ| , 𝜎2
+𝑣,ℓ. If the indicators are pair-
+wise non-negatively correlated, also Var[𝐶𝜔
+𝑣,ℓ] ≥𝜎2
+𝑣,ℓ. All three bounds
+are attained: the lower one by independent edges, the upper ones by
+perfectly correlated edges of equal probability.
+E-WL reads only the edge marginals 𝑝𝑢𝑣, so its embedding is the
+same whatever the correlation structure, and real uncertain-graph
+data typically provide only these marginals, the standard PWS set-
+ting [1, 30]. Correlation changes only how 𝜎2
+𝑣,ℓshould be read: it is
+then the independent-edge value, and under non-negative correla-
+tion the true variance lies between 𝜎2
+𝑣,ℓand |𝑆(𝑡)
+𝑣,ℓ| 𝜎2
+𝑣,ℓ(Lemma 3.3,
+proof in App. C).
+This replaces an intractable enumeration over 2|𝐸| possible worlds
+(exact PWS is #P-hard) with a linear pass, at the asymptotic cost of
+standard WL. Storing both moments is necessary because the mean
+alone can be misleading: two nodes with the same expected degree
+can behave very differently across worlds [56]. Four neighbors at
+𝑝=0.5 and two at 𝑝=1.0 both have expected degree 2, but the for-
+mer varies between 0 and 4 while the latter is always 2, and the
+variance separates them (1.0 vs. 0). The two moments also control
+the full label-count distribution in both the diffuse (large-𝜎) and
+near-deterministic (small-𝜎) regimes (App. C).
+3.2
+Probabilistic Label Refinement
+E-WL produces one discrete token per node every iteration. We
+first describe iteration 0 (base labels), then the iterative refinement
+for 𝑡≥1. Both stages convert continuous statistics into discrete
+bins and hash the result into a compact label, analogous to standard
+WL but incorporating edge probability information.
+Discretization. To hash a node’s continuous moments into a
+discrete token (just as standard WL hashes an integer neighbor-
+count), we first round each statistic to one of 𝑁𝑏𝑖𝑛bins, writing
+𝑥bin for its bin index. We bin the four normalized quantities de-
+fined below (Eqs. 6, 8), all of which lie in [0, 1] by construction,
+so the bins are well-defined. The raw moments 𝜇𝑣∈(0, |𝑁(𝑣)|]
+and 𝜎2
+𝑣∈[0, |𝑁(𝑣)|/4] are unbounded and never binned directly.
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+2
+3
+1
+4
+p23
+p12
+p14
+p34
+v
+0
+1
+hash
+#
+relabel, repeat T times
+ct
+tokens
+S
+±1 count-sketch
+−
+⋮
+d
+Uncertain Graph
+E-WL Relabeling
+exact moments given E-WL partition · bin loss ≤ 1/Nbin
+Token Counts
+Embedding
+unbiased, Var ∝ 1/d
+$$\mathcal{G}=(V,E,p)$$
+$$(\mu_{v,\ell},\,\sigma^{2}_{v,\ell})\mapsto(f_{v,\ell},\,r_{v,\ell})$$
+$$\ell^{(t)}(v)$$
+$$N_{\mathrm{bin}}$$
+ 
+$$\uplus\ t=0,\dots,T$$
+$$c(\mathcal{G})\in\mathbb{Z}^{\mathcal{T}}$$
+$$t\in\mathcal{T}$$
+$$\tilde{\varphi}(\mathcal{G})\in\mathbb{R}^{d}$$
+Figure 2: E-WL colors each node by the closed-form mean and variance of its neighbor-label counts, then bins and hashes them into tokens over
+𝑇rounds. A fixed ±1 count-sketch 𝑆compresses token counts 𝑐(G) into an embedding ˜𝜙(G). The guarantees under each stage, exact moments
+given fixed node labels (Thm. 3.2), bin loss ≤1/𝑁bin (Prop. 3.7) and an unbiased sketch with Var ∝1/𝑑(Lem. 3.8), carry to the final vector.
+The choice of bin spacing follows the shape of each quantity. The
+normalized degree ¯𝜇𝑣uses a logarithmic scale, since on large sparse
+graphs it is tiny (¯𝜇𝑣≈10−4 at |𝑉| = 105) and uniform bins would
+collapse nearly all nodes into the first bin. The three ratios, already
+spread across [0, 1), use a uniform binning strategy, the setting
+under which our quantization guarantees hold (App. C).
+3.2.1
+Base labels (iteration 0). The base label for node 𝑣encodes
+two statistics that summarize its local connectivity and uncertainty:
+¯𝜇𝑣=
+𝜇𝑣
+|𝑉| −1,
+𝑟𝑣=
+𝜎2
+𝑣
+𝜇𝑣+ 𝜖,
+(6)
+where 𝜖= 10−12 avoids division by zero for isolated nodes. The
+normalized expected degree ¯𝜇𝑣divides the expected degree (Eq. 5)
+by the maximum possible degree |𝑉| −1, yielding a value in [0, 1]
+that is comparable across graphs of different sizes. The uncertainty
+ratio 𝑟𝑣measures how uncertain the neighborhood is relative to its
+expected size: 𝑟𝑣≈0 when all edges are near-certain (𝑝≈1), and
+𝑟𝑣is large when edges carry high uncertainty. The base label of 𝑣
+is the pair of bin indices ( ¯𝜇bin
+𝑣,𝑟bin
+𝑣).
+3.2.2
+Iterative refinement (iteration 𝑡≥1). At each iteration 𝑡≥1,
+node 𝑣aggregates information from its neighbors grouped by their
+current label. For each label class ℓwe compute, over the label-ℓ
+neighbor set 𝑆(𝑡)
+𝑣,ℓ, two quantities: the expected label mass 𝜇𝑣,ℓ(sum
+of edge probabilities to neighbors in 𝑆(𝑡)
+𝑣,ℓ) and the corresponding
+label variance 𝜎2
+𝑣,ℓ:
+𝜇𝑣,ℓ=
+∑︁
+𝑢∈𝑆(𝑡)
+𝑣,ℓ
+𝑝𝑢𝑣,
+𝜎2
+𝑣,ℓ=
+∑︁
+𝑢∈𝑆(𝑡)
+𝑣,ℓ
+𝑝𝑢𝑣(1 −𝑝𝑢𝑣).
+(7)
+These raw quantities are then normalized into the label mass
+fraction 𝑓𝑣,ℓand the label uncertainty ratio 𝑟𝑣,ℓ:
+𝑓𝑣,ℓ=
+𝜇𝑣,ℓ
+𝜇𝑣+ 𝜖,
+𝑟𝑣,ℓ=
+𝜎2
+𝑣,ℓ
+𝜇𝑣,ℓ+ 𝜖.
+(8)
+The mass fraction 𝑓𝑣,ℓis the probabilistic analogue of the WL
+neighbor count: it measures what fraction of 𝑣’s expected connec-
+tivity comes from label-ℓneighbors. The label uncertainty ratio
+𝑟𝑣,ℓdistinguishes configurations with the same expected mass but
+different certainty (e.g., three edges at 𝑝=0.33 vs. one at 𝑝=0.99
+share 𝜇𝑣,ℓ≈1 but give 𝑟𝑣,ℓ≈0.67 vs. 0.01).
+The new label is produced by hashing together the previous label
+and the sorted list of neighbor-label tokens:
+label𝑡(𝑣) = Hash
+
+label𝑡−1(𝑣) ∥sorted{(ℓ, 𝑓bin
+𝑣,ℓ,𝑟bin
+𝑣,ℓ)}
+
+.
+(9)
+Each node produces exactly one token per iteration. After 𝑇
+iterations, the graph yields |𝑉| × (𝑇+1) tokens (including iteration-
+0 base labels). Sorting by ℓbefore hashing ensures that the label
+is invariant to neighbor processing order, so E-WL is permutation-
+invariant and two isomorphic uncertain graphs produce identical
+token multisets.
+The variance channel 𝑟𝑣,ℓis what lets E-WL process the uncer-
+tainty that topology hides. On a fixed topology, the mean channel
+already sees what standard WL cannot, and the variance channel
+then strictly refines the mean.
+Theorem 3.4 (Topology-blindness). If uncertain graphs G1, G2
+share 𝐸and differ only in 𝑝, standard WL produces identical tokens
+at every iteration. 𝜇-WL (hence E-WL) can separate such pairs.
+Proposition 3.5 (E-WL subsumes 𝜇-WL, continuously). With
+un-binned statistics, ℓ(𝑡)
+𝜇
+(𝑣) is a function of ℓ(𝑡)
+𝐸(𝑣) for all 𝑣,𝑡, G. The
+inclusion ≡𝐸⊊≡𝜇is strict.
+From the above, the full label ℓ𝐸determines the mean-only label
+ℓ𝜇: one can read ℓ𝜇off ℓ𝐸, so adding the variance channel never
+discards the mean, it can only add resolution. The strict inclusion
+says that it sometimes does add resolution: E-WL separates neigh-
+borhoods that share expected mass but differ in spread, whereas
+𝜇-WL cannot. Hence full E-WL is, for un-binned statistics, provably
+at least as discriminative as the mean-only scheme, and sometimes
+strictly more, matching the experiments, where Sketch-EWL ex-
+ceeds its mean-only ablation in every clustering setting and in most
+classification settings. So topology-only embeddings are provably
+blind to uncertainty (Thm. 3.4), and every extra separation the vari-
+ance channel draws reflects a genuine possible-world difference
+PrG1 ≠PrG2 (App. C).
+Proposition 3.5 is a statement about un-binned statistics. The
+deployed algorithm bins them, and binning is non-monotone, so the
+two binned schemes are incomparable rather than nested (App. C.3).
+What carries over to the binned algorithm is strictness, together
+with a resolution limit.
+Theorem 3.6 (Quantized strictness). For every 𝑁bin ≥2, there
+exist uncertain graphs G1, G2 such that quantized 𝜇-WL equates them
+at every iteration, but quantized E-WL distinguishes them.
+Proposition 3.7 (Resolution limit). For a fixed 𝑁bin, quantized
+E-WL has discrimination resolution 𝑂(1/𝑁bin): any continuous sepa-
+ration Δ > 1/𝑁bin is preserved, but separations smaller than 1/𝑁bin
+may be collapsed. In particular, for every 𝑁bin there exist genuinely
+different uncertain graphs that quantized E-WL equates.
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+Hence 𝑁bin is a tunable accuracy knob, and the variance chan-
+nel’s separating power survives quantization for every 𝑁bin ≥2
+(proofs in App. C.3).
+3.3
+Expected-WL Algorithm
+Algorithm 1 summarizes E-WL for a single graph: it takes as in-
+put (G,𝑇, 𝑁𝑏𝑖𝑛) and returns the token multiset M and quantiza-
+tion thresholds B. Initialization computes the per-node moments
+(𝜇𝑣, 𝜎2
+𝑣) once, derives the four threshold sets B from 𝑁𝑏𝑖𝑛alone, and
+assigns each node a base label by discretizing ( ¯𝜇𝑣,𝑟𝑣). Refinement
+then repeats for𝑇iterations: each node aggregates the per-neighbor-
+label masses (𝜇𝑣,ℓ, 𝜎2
+𝑣,ℓ), normalizes and discretizes them, sorts the
+resulting triples (ℓ, 𝑓bin
+𝑣,ℓ,𝑟bin
+𝑣,ℓ) by ℓfor order-invariance, and hashes
+them together with the previous label (MD5 [50]) into a new label.
+All labels are collected into M. Since B depends only on 𝑁𝑏𝑖𝑛, the
+same thresholds tokenize any previously unseen graph at inference,
+with no recomputation.
+Algorithm 1 Expected Weisfeiler-Lehman for a single graph
+Require: Uncertain Graph G = (𝑉, 𝐸, 𝑝),
+𝑇iterations,
+𝑁𝑏𝑖𝑛number of bins
+Ensure: Token multiset M for G and quantization thresholds B
+1: Build adjacency lists with (𝑢, 𝑝𝑢𝑣) for each 𝑣
+2: for each node 𝑣do
+3:
+𝜇𝑣←Í
+𝑢∈𝑁(𝑣) 𝑝𝑢𝑣
+⊲Eq. 5
+4:
+𝜎2
+𝑣←Í
+𝑢∈𝑁(𝑣) 𝑝𝑢𝑣(1 −𝑝𝑢𝑣)
+5: end for
+6: Compute ¯𝜇𝑣,𝑟𝑣for each 𝑣
+⊲Eq. 6
+7: Compute thresholds B = {B ¯𝜇, B𝑟, B𝑓, B𝑟ℓ} from 𝑁𝑏𝑖𝑛
+8: Assign label0(𝑣) by discretizing ( ¯𝜇𝑣,𝑟𝑣) using B ¯𝜇, B𝑟
+9: Initialize multiset M ←∅
+10: for each node 𝑣do
+11:
+M ←M ⊎{label0(𝑣)}
+12: end for
+13: for 𝑡= 1 to 𝑇do
+14:
+for each node 𝑣do
+15:
+for each 𝑢∈𝑁(𝑣) do
+16:
+Accumulate 𝜇𝑣,ℓand 𝜎2
+𝑣,ℓfor ℓ= label𝑡−1(𝑢)
+17:
+end for
+18:
+Compute 𝑓𝑣,ℓand 𝑟𝑣,ℓ
+⊲Eq. 8
+19:
+Discretize to 𝑓bin
+𝑣,ℓ,𝑟bin
+𝑣,ℓusing B𝑓, B𝑟ℓ
+20:
+Sort {(ℓ, 𝑓bin
+𝑣,ℓ,𝑟bin
+𝑣,ℓ)} by ℓ
+21:
+label𝑡(𝑣) ←MD5(label𝑡−1(𝑣) ∥sorted triples)
+22:
+M ←M ⊎{label𝑡(𝑣)}
+23:
+end for
+24: end for
+25: return (M, B)
+3.4
+Deterministic Count-Sketch Encoder
+The distinct E-WL tokens form a token-count vector 𝑐(G) ∈ZT
+≥0
+whose inner product is the E-WL kernel 𝐾(G, G′) = ⟨𝑐(G),𝑐(G′)⟩,
+the uncertain graph analogue of the WL subtree kernel. The token
+set T is graph-dependent and large. Rather than constructing 𝑐(G)
+explicitly, we compress it with an off-the-shelf count-sketch [11]
+(signed feature hashing [65]): a fixed hash sends each token 𝑡to a
+bucket ℎ(𝑡) ∈{1, . . . ,𝑑} and sign 𝑠(𝑡) ∈{+1, −1}, and coordinate 𝑗
+accumulates
+˜𝜙𝑗(G) =
+∑︁
+𝑡:ℎ(𝑡)=𝑗
+𝑠(𝑡) 𝑐𝑡(G),
+𝑗= 1, . . . ,𝑑,
+(10)
+with ℎ,𝑠read from a keyed digest, so a single seed specifies the
+encoder. Collecting the buckets and signs into a fixed matrix 𝑆∈
+R𝑑×| T| writes the sketch as the linear map ˜𝜙(G) = 𝑆𝑐(G) ∈R𝑑. The
+encoder is thus deterministic, training-free, permutation-invariant,
+and inductive.
+End-to-end guarantees. Because𝑆is fixed, linear, and data-indepe-
+ndent, the token-level guarantees carry to the final vector ˜𝜙(G) =
+𝑆𝑐(G) (which a learned encoder cannot promise) under the stan-
+dard bounded-independence properties of a keyed digest (App. C):
+Lemma 3.8 (Unbiasedness). E⟨˜𝜙(G), ˜𝜙(G′)⟩= 𝐾(G, G′) and
+E∥˜𝜙(G) −˜𝜙(G′)∥2 = ∥𝑐(G) −𝑐(G′)∥2.
+The estimator’s variance is 𝑂(1/𝑑): every pairwise kernel/dista-
+nce estimate is unbiased with relative-error standard deviation
+≤
+√︁
+2/𝑑(see App. C).
+Corollary 3.9 (Separation lift). Take a pair of graphs that
+E-WL separates (distinct tokens) but 𝜇-WL equates (identical tokens).
+Under 𝜇-WL the pair maps to identical sketches deterministically,
+whereas under E-WL it maps to distinct sketches except with prob-
+ability 𝑂(1/𝑑) over the seed. Hence E-WL’s token-level separations
+survive in the final vector with high probability.
+Exact moments, discretization loss ≤1/𝑁bin, and unbiased sketch-
+ing with Var ∝1/𝑑is individually bounded and tunable via (𝑁bin,𝑑),
+so the guarantee chain of Fig. 2 transports to ˜𝜙(G). A learned en-
+coder’s non-convex objective offers no such guarantee.
+3.5
+Complexity and Implementation
+Over 𝑇iterations E-WL runs in 𝑂(𝑇|𝐸|) time and 𝑂(|𝐸| + |𝑉|𝑇)
+space, and emits |𝑉|(𝑇+1) tokens. This matches the asymptotic
+cost of standard WL, up to a constant factor for the probability-
+weighted aggregation and discretization. To scale to tens of millions
+of nodes we hold the graph in Compressed Sparse Row (CSR) form
+and build the per-iteration mass matrix as a sparse Coordinate
+(COO) format, populated only at non-zeros, avoiding the 𝑂(|𝑉| |L|)
+blow-up of a dense node-by-label matrix (a 4.8× speedup and 93×
+memory reduction at ∼1M edges), and we parallelize the label
+hashing across cores. Because the count-sketch adds only 𝑂(𝑑)
+memory and the thresholds B depend only on 𝑁𝑏𝑖𝑛(computed
+once and cached), a previously unseen graph is embedded by one
+E-WL pass plus hashing, with no model to fit. Per-phase timings
+and per-optimization ablations can be found in Appendix D and E.
+4
+Experiments
+E-WL recovers the exact PWS moments of its label counts (given
+fixed node labels) and adds a variance signal the mean alone misses
+(Thm. 3.2, Prop. 3.5). Whether that signal is discriminative is task-
+dependent, so we test where it helps through three questions, each
+tied to concrete evidence. (Q1) Effectiveness for clustering and
+classification. We test whether the variance channel is necessary on
+two synthetic benchmarks: Unc_Patterns, where only probability
+varies, and Struct_Prob, where topology varies too. We then ask how
+Sketch-EWL compares on four real brain-connectivity benchmarks.
+Finally, we check whether the same moments help GNNs, the “-
+moment” variants. (Q2) Comparison against alternative strategies:
+possible-world sampling and matrix factorization. (Q3) Scalability
+on 137 Network Repository graphs up to 59M nodes and 106M edges.
+Metric definitions, a sensitivity study, and a per-phase bottleneck
+analysis are deferred to the appendix (A, B, D).
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+4.1
+Experimental Setup
+All experiments ran on a server with an AMD EPYC 7402 24-Core
+Processor, 256 GB RAM, and an NVIDIA A100 GPU (40 GB), running
+Ubuntu 22.04. Source code, datasets, and experiment scripts are
+available at https://github.com/nikosandriotis/Sketch-EWL.
+4.1.1
+Datasets. Synthetic clustering datasets. We construct two
+families of synthetic uncertain graphs (Table 2, top) over Barabási–
+Albert (BA, 𝑚=2) [7], Watts–Strogatz (WS, 𝑘=8, rewire 0.1) [64],
+and 2-D grid topologies. Both families label each graph by one of
+five edge-probability shapes: low- and high-entropy Beta, bimodal,
+and the two uniform bands U[0.3, 0.7] and U[0.1, 0.9]. Four of the
+five shapes have the same average probability (¯𝑝≈0.5), so they can
+only be told apart by their spread, not their average. To keep the
+task from being trivial, we deliberately pull the shapes toward a
+common range so their probability distributions overlap instead of
+sitting cleanly apart. Unc_Patterns fixes topology to BA and varies
+only the shape (5 classes, no structural cue). Struct_Prob crosses the
+three topologies with the 5 shapes (15 classes). Both use 10K and
+100K nodes per graph (50 graphs/class at 10K, 30 at 100K).
+Brain Networks (real-world, edge probabilities from con-
+nection strengths). A connectome represents each brain region
+as a node and the noisy estimated strength between two regions as
+an edge probability, so its probabilities come from imaging rather
+than being injected. We use four datasets from two cohorts [25, 62]
+(Table 2, bottom), each a binary task: awake vs. propofol anesthesia
+(light sedation D1, general D2) and healthy control vs. schizophre-
+nia (D3, D4). Edge probabilities are either functional (FC: correla-
+tion of two regions’ fMRI activity) or structural (SC: normalized
+white-matter tract strength from diffusion MRI).These strengths are
+proxies for edge existence, not calibrated probabilities. Real data
+rarely carry explicit edge probabilities, and the uncertain-graph
+literature derives them from observed signals, such as PPI con-
+fidence scores [4] or counts and speeds through an exponential
+CDF [30, 34, 47]. Prior uncertain-graph work on brain connectivity
+follows the same convention [31, 54]. The schizophrenia cohort
+supplies the same 54 subjects as both a functional (D3) and struc-
+tural (D4) connectome (234–463 regions), so the benchmark spans
+both how connectivity is measured and graph size. We keep edges
+above probability 0.2 [53].
+Network Repository (real-world graphs, benchmark proba-
+bility assignment). To test scalability on diverse real-world topolo-
+gies, we use 137 graphs from the Network Repository [52], span-
+ning 12 domains (social, temporal, biological, collaboration, web,
+infrastructure, among others). The graphs range from hundreds
+to tens of millions of nodes. The two largest are different graphs:
+socfb-uci-uni has the most nodes (∼58.8M nodes, ∼92.2M edges),
+while soc-orkut has the most edges (∼106.3M edges, ∼3M nodes).
+The largest occupy up to 60 GiB on disk. Edge probabilities are
+assigned using the exponential CDF 𝑝(𝑢, 𝑣) = 1 −𝑒−𝑤/𝜆(𝜆=2), the
+standard benchmark methodology in prior uncertain graph stud-
+ies [30, 34, 47]. This mapping converts a non-negative edge weight
+𝑤into a probability in (0, 1): higher weights yield higher probabili-
+ties, reflecting stronger/more reliable connections. These graphs
+carry no labels and test scalability, not accuracy (Sec. 4.4).
+Table 2: Datasets. Top: synthetic clustering benchmarks. Bottom: real
+brain networks (𝑛graphs; FC/SC functional-structural connectivity;
+all binary classification, edges thresholded at 𝑝< 0.2).
+Dataset
+#Clust.
+Structure
+Prob. classes
+Focus
+Unc_Patterns
+5
+BA
+5 shapes
+Uncertainty
+Struct_Prob
+15
+BA, WS, Grid
+5 shapes
+Struct.+prob.
+ID Source Task
+𝑛
+Nodes Mod.
+D1
+[25]
+Awake vs. propofol sedation
+52
+400
+FC
+D2
+[25]
+Awake vs. propofol anesthesia 46
+400
+FC
+D3
+[62]
+Ctrl vs. schizophrenia
+54
+234
+FC
+D4
+[62]
+Ctrl vs. schizophrenia
+54
+463
+SC
+4.1.2
+Baselines. We compare against the four baseline families
+named in our contributions: deterministic whole-graph embed-
+dings (the WL-based methods below, which span topology-only,
+mean-only, and full mean–variance features), GNN embeddings, a
+sampling baseline (Possible-Worlds Sampling, PW𝑘), and a matrix-
+factorization baseline (URGE).
+Deterministic (WL-based) methods. Graph2Vec [42] is the
+original WL-based graph embedding. It treats each edge as simply
+present or absent. Sketch-WL pairs the deterministic WL algorithm
+with our encoder. Sketch-EWL𝜇runs the full E-WL algorithm but
+keeps only the expected mass 𝜇𝑣,ℓand drops the variance term,
+giving a “probability-as-weights” baseline. Sketch-EWL is our full
+proposed method, with both mean and variance features.
+GNN baselines. GINE [24] and InfoGraph-GINE (IG) [59]
+are two representative GNN embedders, one contrastive and one
+mutual-information based. We adapt both to read the continuous
+edge probabilities during message passing and pool the node states
+into a graph vector. To test whether a GNN with richer neigh-
+borhood statistics can match E-WL, we add GINE+PNA [16], a
+multi-aggregator variant fed both moments as edge features, 𝑝𝑢𝑣,
+and 𝑝𝑢𝑣(1−𝑝𝑢𝑣) (the same quantities E-WL computes in closed
+form). Finally, GINE-moment and IG-moment additionally ap-
+pend our per-node moments (𝜇𝑣, 𝜎2
+𝑣) as node features, isolating
+whether handing a learned encoder our moments closes the gap.
+Sampling baselines. Sample 𝑘deterministic graphs from each
+uncertain graph (each edge independently with probability 𝑝), run
+standard Graph2Vec on each sample, and average the embeddings.
+This is the most direct way to apply an existing whole-graph method
+under PWS. We test 𝑘∈{10, 50, 100, 1000} in Q2 (Sec. 4.3). To sepa-
+rate sampling from Doc2Vec training, PW-Sketch-WL𝑘instead runs
+our deterministic Sketch-WL on each sampled world and averages
+the sketches, with no training.
+URGE + Pooling. URGE [23] learns node-level embeddings
+via Stochastic Gradient Descent (SGD) on the Expected Jaccard
+Similarity matrix. Since it produces node embeddings, we aggregate
+to graph level via mean and sum pooling [68]. Evaluated in Q2
+(Sec. 4.3).
+4.1.3
+Default Parameters. Sketch-EWL is training-free, so we fix
+its hyperparameters a priori rather than tuning per dataset. They
+are set once per task family by a simple rule. 𝑇follows neighbour-
+hood size: one hop reaches 32–45% of the nodes on the functional
+brain graphs, so the brain family uses 𝑇=1 (also on the sparser D4),
+while the synthetic graphs (mean degree 4–8) use 𝑇=3. With one
+round, resolution must come from the bins (Prop. 3.7), hence finer
+bins (𝑁bin=32) and a wider sketch (𝑑=256, matching the 4×64-d
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+GNN embeddings). All WL-based methods (Graph2Vec, Sketch-WL,
+Sketch-EWL𝜇, Sketch-EWL) share one WL backbone (𝑇=3, 𝑁𝑏𝑖𝑛=16,
+𝑑=128; brain: 𝑇=1, 𝑁𝑏𝑖𝑛=32, 𝑑=256) and differ only in their proba-
+bility features, isolating the effect of those features. App. B sweeps
+𝑁𝑏𝑖𝑛and 𝑑. Brain results are flat around 𝑁bin=32. GNN baselines
+use 4 layers with hidden_dim=32, matching the concatenated em-
+bedding to the 128-d sketch, trained for 100 epochs. Graph2Vec’s
+Doc2Vec runs 10 epochs (enough for 250+ graphs, set to 100 for
+smaller corpora).
+4.2
+Q1: Effectiveness of Sketch-EWL
+We evaluate Sketch-EWL on two whole uncertain graph tasks: unsu-
+pervised clustering, and supervised classification that are commonly
+used for showcasing embedding quality.
+4.2.1
+Unsupervised Clustering. We first test whether embeddings
+naturally separate graph classes in an unsupervised setting, using
+only the final vectors without access to class information.
+Setup. We evaluate on Unc_Patterns (𝐾=5) and Struct_Prob
+(𝐾=15) at both 10K and 100K nodes per graph using default pa-
+rameters. All experiments are repeated over 5 random seeds. We
+L2-normalize the embeddings so that clustering operates on an-
+gular similarity (cosine) rather than Euclidean distance, avoiding
+artifacts from varying vector magnitudes, and apply 𝑘-means with
+𝑛init=10 random restarts, reporting Adjusted Rand Index (ARI) and
+V-measure. All embeddings are produced without class information.
+The sketch encoders are additionally training-free and embed each
+graph independently, so nothing is fitted on the collection. At the
+100K scale, the GNN baselines use batch size 16 to fit GPU memory.
+Since unsupervised clustering has no labelled validation set, we
+train each GNN for 200 epochs at two learning rates and report the
+better run by ARI, which favours the baselines (Table 3).
+Results. Sketch-EWL is never outperformed (tied with the re-
+trained IG-moment on Unc_Patterns at 100K) (Table 3), reaching
+perfect ARI and V-measure at 100K and 0.90–0.97 ARI at 10K, with
+zero variance across seeds (the encoder is deterministic, so only
+the 𝑘-means initialization is random). The two probability-blind
+methods cluster at chance on Unc_Patterns (ARI ≈−0.015 for both
+Graph2Vec and Sketch-WL): with topology shared across classes, a
+topology-only embedding carries no signal (the empirical counter-
+part of Theorem 3.4). On Struct_Prob, where topology varies across
+classes, they recover at most ARI 0.20.
+The probabilistic channels add discriminative power validating
+our theory. The parameter-free mean-only ablation Sketch-EWL𝜇
+recovers most of the structure (ARI 0.750–0.929 on Unc_Patterns,
+0.793–0.834 on Struct_Prob) and rivals the best trained GNN, within
+0.08 ARI of it in every setting and ahead on Struct_Prob at 10K.
+Adding the variance channel improves on the mean-only ablation
+in every cell (by up to +0.22 ARI) and completes the separation to
+1.000 at 100K, the empirical counterpart of our theory: The variance
+channel’s separating power survives quantization and the sketch
+(App. C). The gain persists at the 200–500-node sizes of the brain
+graphs, where it is largest at 200 nodes (+0.34 ARI on Unc_Patterns,
++0.27 on Struct_Prob, App. B).
+GNNs consuming the raw edge probabilities as continuous edge
+features reach at most ARI 0.88 (InfoGraph, Struct_Prob at 100K),
+and the multi-aggregator GINE+PNA fed both moments as edge fea-
+tures does no better. Injecting our closed-form moments as edge and
+node features lifts the GNNs in seven of eight cells (the “-moment”
+rows, e.g., GINE improves from 0.369 to 0.589 on Unc_Patterns at
+10K), making IG-moment the strongest learned baseline in three
+of the four settings. Adequately trained, it matches Sketch-EWL
+on Unc_Patterns at 100K, but at about 25× the runtime (987 s per
+seed on an A100 vs. 40 s on CPU). Elsewhere the best GNN trails
+Sketch-EWL by 0.11–0.17 ARI. A learned encoder thus matches
+E-WL only when handed our moments, and at a much higher cost.
+Table 3: Clustering ARI / V-measure (mean ± std over 5 seeds)
+on Unc_Patterns (𝐾=5, same topology, varying probabilities) and
+Struct_Prob (𝐾=15, 3 topologies × 5 probability patterns). Bold: best
+method; second: second best; GNN rows other than GINE+PNA: 200
+epochs, 3 seeds, the better of lr ∈{10−3, 4·10−3} by ARI (†: 4·10−3),
+which favours the baselines. GINE+PNA keeps the 100-epoch proto-
+col (about 25 GPU-hours at 100K under the rerun protocol).
+10K nodes
+100K nodes
+Method
+ARI
+V-Meas.
+ARI
+V-Meas.
+Unc_Patterns (𝐾=5)
+Graph2Vec
+−.015 ± .000
+0.000 ± .000
+−.014 ± .000
+0.000 ± .000
+Sketch-WL
+−.014 ± .001
+0.000 ± .000
+−.014 ± .001
+0.000 ± .000
+Sketch-EWL𝜇
+0.750 ± .002
+0.831 ± .003
+0.929 ± .027
+0.936 ± .021
+Sketch-EWL
+0.969 ± .015
+0.970 ± .010
+1.000 ± .000
+1.000 ± .000
+GINE
+0.369 ± .013†
+0.549 ± .055
+0.396 ± .137
+0.541 ± .139
+GINE-moment
+0.589 ± .161
+0.712 ± .109
+0.555 ± .102†
+0.685 ± .074
+InfoGraph(IG)
+0.727 ± .041†
+0.814 ± .034
+0.751 ± .010†
+0.854 ± .019
+IG-moment
+0.797 ± .071
+0.856 ± .040
+1.000 ± .000
+1.000 ± .000
+GINE+PNA
+0.338 ± .164
+0.471 ± .144
+0.335 ± .118
+0.485 ± .117
+Struct_Prob (𝐾=15)
+Graph2Vec
+0.102 ± .055
+0.315 ± .118
+0.026 ± .051
+0.157 ± .117
+Sketch-WL
+0.192 ± .002
+0.442 ± .003
+0.196 ± .004
+0.447 ± .006
+Sketch-EWL𝜇
+0.793 ± .011
+0.910 ± .002
+0.834 ± .015
+0.929 ± .001
+Sketch-EWL
+0.896 ± .009
+0.961 ± .006
+1.000 ± .000
+1.000 ± .000
+GINE
+0.662 ± .020†
+0.828 ± .025
+0.714 ± .027
+0.864 ± .023
+GINE-moment
+0.770 ± .002
+0.915 ± .001
+0.769 ± .002
+0.916 ± .002
+InfoGraph(IG)
+0.731 ± .036
+0.881 ± .019
+0.879 ± .032†
+0.950 ± .010
+IG-moment
+0.785 ± .043†
+0.913 ± .019
+0.833 ± .083
+0.936 ± .027
+GINE+PNA
+0.742 ± .026
+0.887 ± .018
+0.680 ± .039
+0.850 ± .030
+4.2.2
+Supervised Classification. Brain network benchmark.
+Each task is a clinical read-out from a single brain scan. Detecting
+consciousness under anesthesia, and screening for schizophrenia,
+both from the connectome. A more accurate embedding means a
+more accurate automated diagnosis. Because these edge probabili-
+ties come from imaging rather than being injected, this benchmark
+tests whether reading connection strengths as existence probabili-
+ties is useful in practice. Every method receives the same 𝑝, under
+both functional and structural scans.
+Setup. This experiment is fully inductive. Each method embeds
+all graphs once with no class information, and we evaluate via 5-
+fold stratified CV repeated 10 times (50 folds), using a random forest
+(300 trees) as downstream classifier. For the count-sketch methods
+there is nothing to fit. The embedding is a fixed, deterministic
+function of the graph, so training and held-out graphs pass through
+exactly the same map. For the learned baselines, the encoder is fit
+on the training fold only and held-out graphs are inferred, with no
+held-out graph influencing any embedding. Sketch-EWL uses 𝑇=1,
+𝑁𝑏𝑖𝑛=32, 𝑑=256. GNN baselines use hidden=64, 4 layers, 100 epochs.
+Results. Table 4 reports accuracy and AUC. Sketch-EWL attains
+the highest mean accuracy on all four datasets (up to 84.8%, with
+0.941 AUC, on D2). On AUC it is ahead of every GNN on D1–D3
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+and trails only GINE on D4, by 0.009. GINE+PNA is the strongest
+GNN on the propofol cohort (D1, D2) and comes within 0.002 of
+Sketch-EWL in D2 accuracy. GINE-moment and GINE lead on the
+schizophrenia cohort (D3, D4). Feeding the E-WL moments to the
+GNNs changes their accuracy by at most 0.03, in both directions.
+Regarding significance: The four tasks are derived from two cohorts
+of roughly 23–27 and 54 participants (D1/D2 are within-subject
+awake vs. propofol pairs and D3/D4 the functional and structural
+connectomes of a single cohort) so per-dataset margins are un-
+derpowered and the four tasks are not independent samples. We
+therefore test the per-fold differences with the corrected resampled
+𝑡-test [41], which accounts for the overlap between cross-validation
+training sets, and correct across the four datasets with Benjamini–
+Hochberg [8]. None of the 40 Sketch-EWL vs. GNN differences is
+significant (𝑝> 0.05 each), and 39 of them favour Sketch-EWL
+(intervals vs. GINE+PNA in Table 4). Without any training, Sketch-
+EWL thus performs on par with the strongest learned encoders, on
+corpora (46–54 graphs) too small to separate the methods reliably.
+Since D1 and D2 contain an awake and a propofol scan of each sub-
+ject, we also hold out one subject at a time (leave-one-subject-out,
+26 and 23 folds): Sketch-EWL reaches 73.1% accuracy (0.865 AUC)
+on D1 and 87.0% (0.913) on D2, compared with 77.7% and 84.8%
+under the 5-fold protocol.
+Table 4: Classification on brain networks. Accuracy (top) and AUC
+(bottom) per dataset: mean ± std over 50 CV folds (5-fold × 10 repeats).
+Bold: best; second: second best. CI rows: 95% confidence interval of
+the per-fold difference Sketch-EWL minus Sketch-EWL𝜇(the vari-
+ance channel) or minus GINE+PNA, from the corrected resampled
+𝑡-test over the 50 folds [41]; the difference is the interval’s midpoint.
+∗: significant after Benjamini–Hochberg correction over the four
+datasets [8].
+D1
+D2
+D3
+D4
+(400, FC)
+(400, FC)
+(234, FC)
+(463, SC)
+Accuracy
+Graph2Vec
+.607 ±.173
+.791 ±.124
+.518 ±.151
+.512 ±.120
+Sketch-WL
+.539 ±.133
+.735 ±.122
+.562 ±.140
+.470 ±.151
+Sketch-EWL𝜇
+.517 ±.121
+.760 ±.128
+.490 ±.109
+.624 ±.126
+Sketch-EWL
+.777 ±.127
+.848 ±.109
+.640 ±.113
+.631 ±.141
+GINE
+.661 ±.150
+.807 ±.118
+.585 ±.130
+.611 ±.167
+GINE-moment
+.655 ±.132
+.792 ±.120
+.614 ±.134
+.582 ±.141
+GINE+PNA
+.697 ±.125
+.846 ±.105
+.614 ±.122
+.595 ±.145
+InfoGraph(IG)
+.601 ±.163
+.778 ±.127
+.563 ±.143
+.554 ±.172
+IG-moment
+.616 ±.143
+.778 ±.132
+.588 ±.133
+.573 ±.155
+CI vs. EWL𝜇
+[.07,.45]∗
+[−.04,.21]
+[−.02,.32]
+[−.17,.18]
+CI vs. GINE+PNA
+[−.11,.27]
+[−.10,.11]
+[−.14,.19]
+[−.10,.18]
+AUC
+Graph2Vec
+.669 ±.171
+.870 ±.106
+.543 ±.183
+.567 ±.181
+Sketch-WL
+.593 ±.141
+.800 ±.148
+.587 ±.144
+.466 ±.187
+Sketch-EWL𝜇
+.516 ±.177
+.847 ±.129
+.488 ±.109
+.659 ±.160
+Sketch-EWL
+.860 ±.103
+.941 ±.068
+.665 ±.131
+.634 ±.163
+GINE
+.699 ±.135
+.901 ±.092
+.594 ±.153
+.643 ±.199
+GINE-moment
+.707 ±.159
+.898 ±.093
+.645 ±.147
+.605 ±.181
+GINE+PNA
+.733 ±.146
+.912 ±.084
+.633 ±.156
+.614 ±.179
+InfoGraph(IG)
+.682 ±.162
+.886 ±.096
+.601 ±.171
+.589 ±.185
+IG-moment
+.676 ±.168
+.893 ±.101
+.615 ±.158
+.596 ±.196
+CI vs. EWL𝜇
+[.13,.56]∗
+[−.00,.19]
+[.01,.35]
+[−.25,.20]
+CI vs. GINE+PNA
+[−.06,.31]
+[−.06,.11]
+[−.17,.23]
+[−.14,.18]
+Adding the variance channel improves on the mean-only abla-
+tion in accuracy on all four datasets and in AUC on three. The gain
+is largest, and significant after correction, on D1 (+0.26 accuracy,
++0.34 AUC, Table 4). It is positive on D2 and D3 (on D3 AUC, +0.18,
+significant before correction only) and absent on D4 (+0.01 accu-
+racy, −0.03 AUC), the only structural connectome and by far the
+sparsest graph (mean degree 29 vs. 106–158). Sketch-EWL𝜇falls
+below the probability-blind Sketch-WL on D1 and D3, because at
+the binned level neither scheme refines the other. Binning is non-
+monotone (App. C), thus 𝜇-binning can split WL classes without
+adding class-relevant signal. The full method escapes this: its vari-
+ance channel carries the orthogonal statistic Í𝑝2
+𝑖(App. C), which
+adds signal or stays neutral, so Sketch-EWL stays above Sketch-WL
+on every dataset and metric.
+Table 5: Q2 results on Unc_Patterns (1K nodes, 5 classes). Classifi-
+cation: mean ± std over 5-fold × 5-seed CV (25 folds). Clustering:
+mean ± std over 5 KMeans seeds on full-corpus embeddings. Bold:
+best. Chance accuracy≈0.200. PW-Sketch-WL: Sketch-WL on each of
+𝑘sampled worlds, sketches averaged (no Doc2Vec).
+Classification
+Clustering
+Method
+Acc
+F1
+ARI
+V-meas.
+Time (s)
+Sketch-WL
+.200±.000
+.112±.017
+-.014±.001
+.000±.000
+0.5
+Sketch-EWL𝜇
+.598±.044
+.603±.045
+.678±.021
+.757±.020
+0.4
+Sketch-EWL
+.774±.042
+.770±.045
+.749±.020
+.842±.014
+0.5
+PW10
+.392±.053
+.343±.055
+.377±.010
+.532±.008
+96
+PW50
+.306±.049
+.255±.062
+.446±.001
+.604±.001
+542
+PW100
+.226±.057
+.177±.058
+.421±.002
+.590±.001
+1,128
+PW1000†
+.200
+.067
+—
+—
+92,434
+PW-Sketch-WL10
+.352±.048
+.349±.043
+.154±.003
+.328±.002
+4
+PW-Sketch-WL50
+.404±.064
+.404±.062
+.155±.003
+.331±.002
+21
+PW-Sketch-WL100
+.428±.040
+.425±.031
+.159±.002
+.331±.002
+41
+PW-Sketch-WL1000
+.380±.034
+.368±.029
+.158±.003
+.333±.002
+411
+URGEmean
+.191±.038
+.180±.040
+−.002±.006
+.018±.007
+3,476
+URGEsum
+.183±.030
+.174±.032
+−.005±.004
+.008±.011
+3,410
+†Single fold; 100 Doc2Vec epochs.
+4.3
+Q2: Comparison with Alternative Uncertain
+Graph Embedding Strategies
+We compare Sketch-EWL against the two alternative strategies
+introduced in section 4.1.2: Possible-Worlds Sampling (PW𝑘) and
+URGE + Mean Pooling.
+Setup: We use Unc_Patterns (BA, 𝑚=2) at |𝑉|=1,000 nodes per
+graph (50 graphs per class, 5 classes, 250 total). We use a smaller
+scale than Q1 because URGE requires an independent EJS compu-
+tation and SGD optimization per graph: a single invocation takes
+∼4 s at 1K nodes and ∼85 s at 10K, making the full cross-validation
+protocol computationally prohibitive at larger scales.
+We follow the same classification and clustering protocols as Q1.
+For PW𝑘, the Doc2Vec model is fit on the 𝑘×|train| sampled worlds.
+Test embeddings are obtained by sampling 𝑘worlds and averaging
+their inferred vectors. For URGE, each graph is embedded on its
+own: SGD on that graph’s Expected-Jaccard matrix yields node
+embeddings, which we then mean/sum-pool into a single graph
+vector. No training crosses graphs, so the train/test split affects only
+the downstream classifier. For URGE we use the defaults from the
+original implementation [23]. All WL-based methods use default
+parameters.
+Results: Table 5 reports classification and clustering results.
+Among the WL-based methods, the channel trend from Q1 reap-
+pears: probability-blind Sketch-WL is at chance (accuracy 0.200, ARI
+−0.014), the mean-only Sketch-EWL𝜇recovers most of the structure
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+(0.598, ARI 0.678), and full Sketch-EWL is best on both tasks (0.774,
+ARI 0.749) in 0.5 s. Possible-Worlds sampling never approaches
+Sketch-EWL, and instead of benefiting from more worlds, degrades
+as 𝑘grows: Accuracy falls from 0.392 (𝑘=10) to 0.226 (𝑘=100) as the
+𝑂(𝑘· |𝑉|) token vocabulary progressively overwhelms Doc2Vec,
+while its clustering ARI stays near 0.4. Removing Doc2Vec does
+not close the gap: PW-Sketch-WL stays below even the mean-only
+Sketch-EWL𝜇at every 𝑘(accuracy at most 0.428, ARI 0.154–0.159,
+flat in 𝑘), suggesting that averaged per-world WL histograms keep
+less of the probability shape than the closed-form moments. URGE
+is at chance under both poolings. It learns each graph’s node embed-
+dings independently from a random initialization, and the pooled
+graph vectors live in incomparable coordinate systems, making per-
+graph node embedding fundamentally unsuited to whole-graph
+comparison. Sketch-EWL is thus the most accurate method and
+fastest method by orders of magnitude (0.5s vs. 1128s).
+10
+100
+1K
+10K
+100K 1.0M
+10M 100M
+Number of edges |E|
+1.0
+1.5
+2.0
+2.5
+3.0
+3.5
+4.0
+Slowdown (E-WL / WL)
+Median: 1.7x
+(a) Runtime overhead
+IQR
+Median
+10
+100
+1K
+10K
+100K 1.0M
+10M 100M
+Number of edges |E|
+0
+5
+10
+15
+20
+25
+30
+35
+40
+Memory ratio (E-WL / WL)
+Median: 3.6x
+(b) Memory overhead
+IQR
+Median
+Figure 3: E-WL overhead on 137 Network Repository graphs. (a) Run-
+time slowdown vs. |𝐸| w/ rolling median & interquartile range.
+(b) Memory ratio vs. |𝐸|. Both overheads are bounded & stable across
+4 orders of magnitude in graph size.
+4.4
+Q3: Efficiency, Scalability, and Memory Use
+The count-sketch encoder adds only 𝑂(𝑑) memory and one hash
+per token on top of E-WL, with no learned model to fit, so the cost
+of the full embedding pipeline reduces to the cost of E-WL itself. We
+stress-test E-WL on all 137 Network Repository graphs (Sec. 4.1.1),
+running both E-WL and standard WL on each and reporting runtime
+and memory ratios. All runs use default parameters with the Com-
+pressed Sparse Row (CSR) + sparse Coordinate (COO) form stack
+and adaptive label-hashing parallelism (1–16 workers by graph
+size). Because standard WL is the extractor underlying Graph2Vec,
+the E-WL/WL ratio is exactly the overhead our probability-aware
+features add over the deterministic baseline. Runtime overhead:
+Figure 3(a) plots the runtime slowdown factor (E-WL time divided
+by WL time) for each of the 137 graphs against edge count |𝐸|. The
+rolling median with interquartile range (IQR) band summarizes
+the distribution. The median slowdown across all graphs is 1.72×,
+with 50% of graphs falling between 1.3× and 2.3×. The overhead
+is bounded and trends downward at scale: the five largest graphs
+(each with more than 23M edges) all exhibit slowdowns below 1.9×.
+E-WL replaces per-node sorts with a global sparse group-by over
+|𝐸| entries (Phase 2) and parallelizes the hashing across up to 16
+workers (Phase 5), both of which amortize their cost as |𝐸| grows,
+dropping the slowdown from ∼3× on small graphs to ∼1.1–1.6×
+on graphs with millions of edges. Memory overhead: Figure 3(b)
+shows the corresponding memory ratio. The median memory over-
+head is 3.6×, reflecting the additional storage for edge probabilities
+and sparse COO mass matrices in Phase 2. Dense graphs with high
+average degree (e.g., ca-hollywood-2009, 56M edges over 1M nodes)
+exhibit higher ratios because the COO matrix is proportionally
+larger. Sparse graphs like inf-road-usa (29M edges, 24M nodes, av-
+erage degree 2.4) remain below 2.5×. Absolute runtimes: E-WL
+stays practical across the full size range. It processes a 9.4M-edge
+mesh (sc-msdoor) in 47 seconds at 1.1× WL, the largest graph (soc-
+orkut, 106M edges) in 958 seconds, and a 59M-node social network
+(socfb-uci-uni) in under 55 minutes, sizes far beyond the reach of
+the baselines. The GNNs already require reduced batch sizes to
+fit GPU memory at 100K nodes (Sec. 4.2.1), and the sampling and
+matrix-factorization baselines run three orders of magnitude slower
+than Sketch-EWL even on 1K-node graphs (Table 5). A detailed
+phase-level bottleneck analysis is provided in Appendix D.
+5
+Related Work
+Uncertain graph learning. Prior work is mostly node-level or
+task-specific. URGE [23], learns unsupervised node embeddings by
+factorizing an expected-Jaccard-similarity matrix. DeepURGE [10]
+and Dallachiesa et al. [17] likewise operate at the node level, and
+none yields a whole-graph descriptor. UKGE [14] and BEUrRE [13]
+model triple-level confidence in knowledge graphs rather than
+general uncertain graph topology, while Papapetrou et al. [43] and
+LINC [36] estimate motif statistics by enumeration or sampling, pro-
+ducing hand-crafted counts. Whole-graph embeddings for deter-
+ministic graphs. The WL subtree kernel [57] compares graphs by
+the inner product of their WL-label histograms. Graph2Vec [42], the
+closest deterministic predecessor, learns embeddings over WL sub-
+tree tokens with Doc2Vec [33]. Deep Graph Kernels [69] learn sub-
+structure similarities and Graph2Gauss [9] embeds nodes as Gaus-
+sians. All assume deterministic topology, so on an uncertain graph
+they collapse it to a single deterministic version. Our E-WL feature
+map (Sec. 3) generalizes this explicit-feature-map tradition to uncer-
+tain graphs. GNNs and probability-aware WL. GNNs are widely
+used for graph-level tasks [66]: GIN [68] matches WL’s power, Diff-
+Pool [71] adds pooling, and InfoGraph [59] learns unsupervised
+embeddings by mutual-information maximization. Edge-feature
+variants (GINE [24], PNA [16], GraphSAGE [21], GL2Vec [12])
+consume edge probabilities as continuous features but learn the
+aggregation with the adjacency fixed, whereas E-WL computes
+closed-form moments with no training. We target aleatoric edge-
+existence uncertainty, not the epistemic model uncertainty stud-
+ied elsewhere [40, 63]. UnG-MoCha [6] is the only neural method
+targeting uncertain graphs, but is supervised and task-specific.
+Prior “probability-aware” WL variants use probability differently:
+Wasserstein-WL [60] treats edge weights as averaging coefficients,
+and Monte-Carlo and color-passing variants randomize isomor-
+phism testing on ordinary graphs. None ingests edge-existence
+probabilities. The appropriate probability-aware baseline is instead
+our mean-only ablation 𝜇-WL, over which E-WL gains by adding the
+variance channel (Sec. 3). Sketching. Sketch-based node embedders
+(NetMF and successors [48, 49, 67, 70]) produce transductive per-
+node vectors for a single graph. Independently, count-sketch [11]
+and signed feature hashing [65] compress sparse feature maps while
+preserving inner products. We bring this machinery to whole-graph
+uncertain embedding.
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+6
+Conclusions
+We presented Sketch-EWL, the first closed-form, training-free,
+and inductive framework for embedding entire uncertain graphs.
+Expected-WL turns edge probabilities into closed-form neighbor-
+hood moments, exact under PWS given fixed node labels, which a
+deterministic linear sketch compresses into a fixed-length vector.
+Its defining guarantee is that, because the encoder is linear, E-WL’s
+exact-moment and expressiveness properties carry end-to-end to
+the final embedding, a property no learned encoder provides. Em-
+pirically, Sketch-EWL cleanly separates uncertainty-driven graph
+classes on which probability-blind methods score at chance, and
+scales to graphs with tens of millions of nodes, far beyond the
+reach of the GNN and sampling baselines. Across four real brain-
+connectivity benchmarks, whose edge probabilities come from
+imaging-derived connection strengths, it attains the highest mean
+accuracy on every dataset (up to 84.8% accuracy), on par with the
+strongest trained GNNs, showing that the approach carries over to
+a real application, not just synthetic data.
+Limitations. E-WL keeps the first two moments of each label
+count, so neighbourhoods that agree on them but differ in the third
+power sum Í𝑝3 are equated (Prop. C.1 bounds this loss). A third
+channel would cost one more accumulator at the same 𝑂(𝑇|𝐸|). The
+variance channel assumes independent edges: under correlation,
+𝜎2
+𝑣,ℓis the independent-edge value, and on the brain graphs weak
+correlation (𝑟= 0.05) already inflates the true variance by 1.7–5.6×
+(Lemma 3.3, Table 9), although the embedding itself depends only
+on the edge marginals. Finally, we found no labelled collection of
+uncertain graphs for whole-graph tasks outside brain connectiv-
+ity, whose edge probabilities are connection-strength proxies, so
+broader real-world validation remains open.
+Acknowledgments
+This work is partially supported by the project RELAX-DN, funded
+by the European Union under Horizon Europe 2021-2027 Frame-
+work Programme Grant Agreement number 101072456.
+References
+[1] Serge Abiteboul, Paris Kanellakis, and Gosta Grahne. 1987. On the representation
+and querying of sets of possible worlds. In Proceedings of the 1987 ACM SIGMOD
+International Conference on Management of Data (San Francisco, California, USA)
+(SIGMOD ’87). Association for Computing Machinery, New York, NY, USA, 34–48.
+doi:10.1145/38713.38724
+[2] Charu C. Aggarwal and Haixun Wang. 2010. A Survey of Clustering Algorithms for
+Graph Data. Springer US, Boston, MA, 275–301. doi:10.1007/978-1-4419-6045-0_9
+[3] Charu C. Aggarwal and Philip S. Yu. 2009. A Survey of Uncertain Data Algorithms
+and Applications. IEEE Transactions on Knowledge and Data Engineering 21, 5
+(2009), 609–623. doi:10.1109/TKDE.2008.190
+[4] Saurabh Asthana, Oliver King, Francis Gibbons, and Frederick Roth. 2004. Pre-
+dicting Protein Complex Membership Using Probabilistic Network Reliability.
+Genome research 14 (07 2004), 1170–5. doi:10.1101/gr.2203804
+[5] Michael O. Ball. 1986. Computational Complexity of Network Reliability Analysis:
+An Overview. IEEE Transactions on Reliability 35, 3 (1986), 230–239. doi:10.1109/
+TR.1986.4335422
+[6] Lujie Ban, Xiaolin Han, Jinyang Li, and Chenhao Ma. 2025. UnG-MoCha: Neural
+Motif Counting in Uncertain Graphs. In Proceedings of the 31st ACM SIGKDD
+Conference on Knowledge Discovery and Data Mining V.2 (Toronto ON, Canada)
+(KDD ’25). Association for Computing Machinery, New York, NY, USA, 95–106.
+doi:10.1145/3711896.3737170
+[7] Albert-László Barabási and Réka Albert. 1999. Emergence of Scaling in Random
+Networks. Science 286, 5439 (1999), 509–512. http://www.jstor.org/stable/2899318
+[8] Yoav Benjamini and Yosef Hochberg. 1995. Controlling the False Discovery Rate:
+A Practical and Powerful Approach to Multiple Testing. Journal of the Royal
+Statistical Society: Series B (Methodological) 57, 1 (01 1995), 289–300. doi:10.1111/
+j.2517-6161.1995.tb02031.x
+[9] Aleksandar Bojchevski and Stephan Günnemann. 2018. Deep Gaussian Em-
+bedding of Graphs: Unsupervised Inductive Learning via Ranking. In Interna-
+tional Conference on Learning Representations. https://openreview.net/forum?id=
+r1ZdKJ-0W
+[10] Yu-Wei Chang, Hsing-Yu Shih, and Tsung-Nan Lin. 2024. AI-URG: Account
+Identity-Based Uncertain Graph Framework for Fraud Detection. IEEE Transac-
+tions on Computational Social Systems 11, 3 (2024), 3706–3728. doi:10.1109/TCSS.
+2023.3325739
+[11] Moses Charikar, Kevin Chen, and Martin Farach-Colton. 2002. Finding Frequent
+Items in Data Streams. In Proceedings of the 29th International Colloquium on
+Automata, Languages and Programming (ICALP ’02). Springer-Verlag, Berlin,
+Heidelberg, 693–703.
+[12] Hong Chen and Hisashi Koga. 2019. GL2vec: Graph Embedding Enriched by
+Line Graphs with Edge Features. In Neural Information Processing, Tom Gedeon,
+Kok Wai Wong, and Minho Lee (Eds.). Springer International Publishing, Cham,
+3–14.
+[13] Xuelu Chen, Michael Boratko, Muhao Chen, Shib Sankar Dasgupta, Xiang Lor-
+raine Li, and Andrew McCallum. 2021. Probabilistic Box Embeddings for Un-
+certain Knowledge Graph Reasoning. In Proceedings of the 2021 Conference of
+the North American Chapter of the Association for Computational Linguistics: Hu-
+man Language Technologies. Association for Computational Linguistics, Online,
+882–893. doi:10.18653/v1/2021.naacl-main.68
+[14] Xuelu Chen, Muhao Chen, Weijia Shi, Yizhou Sun, and Carlo Zaniolo. 2019. Em-
+bedding uncertain knowledge graphs. In Proceedings of the Thirty-Third AAAI
+Conference on Artificial Intelligence and Thirty-First Innovative Applications of Arti-
+ficial Intelligence Conference and Ninth AAAI Symposium on Educational Advances
+in Artificial Intelligence (Honolulu, Hawaii, USA) (AAAI’19/IAAI’19/EAAI’19).
+AAAI Press, Article 413, 8 pages. doi:10.1609/aaai.v33i01.33013363
+[15] Justin Cheng, Lada Adamic, P. Alex Dow, Jon Michael Kleinberg, and Jure
+Leskovec. 2014. Can cascades be predicted?. In Proceedings of the 23rd International
+Conference on World Wide Web (Seoul, Korea) (WWW ’14). Association for Com-
+puting Machinery, New York, NY, USA, 925–936. doi:10.1145/2566486.2567997
+[16] Gabriele Corso, Luca Cavalleri, Dominique Beaini, Pietro Liò, and Petar Velick-
+ovic. 2020. Principal neighbourhood aggregation for graph nets. In Proceedings
+of the 34th International Conference on Neural Information Processing Systems
+(Vancouver, BC, Canada) (NIPS ’20). Curran Associates Inc., Red Hook, NY, USA,
+Article 1112, 12 pages.
+[17] Michele Dallachiesa, Charu C. Aggarwal, and Themis Palpanas. 2014. Node Clas-
+sification in Uncertain Graphs. In Proceedings of the 26th International Conference
+on Scientific and Statistical Database Management (SSDBM ’14). ACM, New York,
+NY, USA. doi:10.1145/2618243.2618277
+[18] Nilesh Dalvi and Dan Suciu. 2004. Efficient Query evaluation on Probabilistic
+Databases. In Proceedings 2004 VLDB Conference. Morgan Kaufmann, St Louis,
+864–875. doi:10.1016/B978-012088469-8.50076-0
+[19] Martin Grohe, Peter Lindner, and Christoph Standke. 2023. Probabilistic Query
+Evaluation with Bag Semantics. In Proceedings of the 26th International Conference
+on Database Theory (ICDT) (LIPIcs, Vol. 255). 20:1–20:19. doi:10.4230/LIPIcs.ICDT.
+2023.20
+[20] Aditya Grover and Jure Leskovec. 2016. node2vec: Scalable Feature Learning for
+Networks. In Proceedings of the 22nd ACM SIGKDD International Conference on
+Knowledge Discovery and Data Mining (San Francisco, California, USA) (KDD
+’16). Association for Computing Machinery, New York, NY, USA, 855–864. doi:10.
+1145/2939672.2939754
+[21] William L. Hamilton, Rex Ying, and Jure Leskovec. 2017. Inductive representation
+learning on large graphs. In Proceedings of the 31st International Conference on
+Neural Information Processing Systems (Long Beach, California, USA) (NIPS’17).
+Curran Associates Inc., Red Hook, NY, USA, 1025–1035.
+[22] Kai Han, Fei Gui, Xiaokui Xiao, Jing Tang, Yuntian He, Zongmai Cao, and He
+Huang. 2019. Efficient and effective algorithms for clustering uncertain graphs.
+Proceedings of the VLDB Endowment (PVLDB) 12, 6 (2019), 667–680. doi:10.14778/
+3311880.3311884
+[23] Jiafeng Hu, Reynold Cheng, Zhipeng Huang, Yixang Fang, and Siqiang Luo.
+2017. On Embedding Uncertain Graphs. In Proceedings of the 2017 ACM on
+Conference on Information and Knowledge Management (Singapore, Singapore)
+(CIKM ’17). Association for Computing Machinery, New York, NY, USA, 157–166.
+doi:10.1145/3132847.3132885
+[24] Weihua Hu*, Bowen Liu*, Joseph Gomes, Marinka Zitnik, Percy Liang, Vi-
+jay Pande, and Jure Leskovec. 2020. Strategies for Pre-training Graph Neu-
+ral Networks. In International Conference on Learning Representations.
+https:
+//openreview.net/forum?id=HJlWWJSFDH
+[25] Zirui Huang. 2022. Brain functional connectivity data in anesthetized participants
+and patients with neuropathological or psychiatric diagnoses. doi:10.5281/zenodo.
+6955280
+[26] Lawrence Hubert and Phipps Arabie. 1985. Comparing partitions. Journal of
+Classification 2, 1 (01 Dec 1985), 193–218. doi:10.1007/BF01908075
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+[27] Glen Jeh and Jennifer Widom. 2002. SimRank: a measure of structural-context
+similarity. In Proceedings of the Eighth ACM SIGKDD International Conference on
+Knowledge Discovery and Data Mining (Edmonton, Alberta, Canada) (KDD ’02).
+Association for Computing Machinery, New York, NY, USA, 538–543. doi:10.
+1145/775047.775126
+[28] Xiangyu Ke, Arijit Khan, Mohammad Al Hasan, and Rojin Rezvansangsari. 2022.
+Reliability Maximization in Uncertain Graphs. IEEE Trans. on Knowl. and Data
+Eng. 34, 2 (Feb. 2022), 894–913. doi:10.1109/TKDE.2020.2987570
+[29] Xiangyu Ke, Arijit Khan, and Leroy Lim Hong Quan. 2019. An in-depth compari-
+son of s-t reliability algorithms over uncertain graphs. Proceedings of the VLDB
+Endowment (PVLDB) 12, 8 (April 2019), 864–876. doi:10.14778/3324301.3324304
+[30] Arijit Khan, Ye Yuan, and Lei Chen. 2018. On Uncertain Graphs. Morgan &
+Claypool Publishers. doi:10.2200/S00862ED1V01Y201807DTM048
+[31] Xiangnan Kong, Philip S. Yu, Xue Wang, and Ann B. Ragin. [n. d.].
+Dis-
+criminative Feature Selection for Uncertain Graph Classification.
+82–93.
+arXiv:https://epubs.siam.org/doi/pdf/10.1137/1.9781611972832.10 doi:10.1137/1.
+9781611972832.10
+[32] Michihiro Kuramochi and George Karypis. 2005. Finding Frequent Patterns
+in a Large Sparse Graph*. Data Min. Knowl. Discov. 11 (Nov. 2005), 243–271.
+doi:10.1007/s10618-005-0003-9
+[33] Quoc Le and Tomas Mikolov. 2014. Distributed Representations of Sentences
+and Documents. In Proceedings of the 31st International Conference on Machine
+Learning (Proceedings of Machine Learning Research, Vol. 32). PMLR, Beijing,
+China, 1188–1196. https://proceedings.mlr.press/v32/le14.html
+[34] Rong-Hua Li, Qiangqiang Dai, Guoren Wang, Zhong Ming, Lu Qin, and Jeffrey Xu
+Yu. 2019. Improved Algorithms for Maximal Clique Search in Uncertain Networks.
+In 2019 IEEE 35th International Conference on Data Engineering (ICDE). 1178–1189.
+doi:10.1109/ICDE.2019.00108
+[35] Xiaodong Li, Reynold Cheng, Yixiang Fang, Jiafeng Hu, and Silviu Maniu. 2018.
+Scalable evaluation of k-NN queries on large uncertain graphs. In Proceedings of
+the 21st International Conference on Extending Database Technology (EDBT 2018).
+Vienna, Austria, 181–192. doi:10.5441/002/edbt.2018.17
+[36] Chenhao Ma, Reynold Cheng, Laks V. S. Lakshmanan, Tobias Grubenmann,
+Yixiang Fang, and Xiaodong Li. 2019. LINC: a motif counting algorithm for
+uncertain graphs. Proc. VLDB Endow. 13, 2 (Oct. 2019), 155–168. doi:10.14778/
+3364324.3364330
+[37] Yury Malkov, Alexander Ponomarenko, Andrey Logvinov, and Vladimir Krylov.
+2014. Approximate nearest neighbor algorithm based on navigable small world
+graphs. Information Systems 45 (2014), 61–68. doi:10.1016/j.is.2013.10.006
+[38] Tomás Mikolov, Kai Chen, Greg Corrado, and Jeffrey Dean. 2013. Efficient
+Estimation of Word Representations in Vector Space. In 1st International Con-
+ference on Learning Representations, ICLR 2013, Scottsdale, Arizona, USA, May
+2-4, 2013, Workshop Track Proceedings, Yoshua Bengio and Yann LeCun (Eds.).
+http://arxiv.org/abs/1301.3781
+[39] Christopher Morris, Yaron Lipman, Haggai Maron, Bastian Rieck, Nils M. Kriege,
+Martin Grohe, Matthias Fey, and Karsten Borgwardt. 2023. Weisfeiler and Leman
+go Machine Learning: The Story so far. Journal of Machine Learning Research 24,
+333 (2023), 1–59. http://jmlr.org/papers/v24/22-0240.html
+[40] Sai Munikoti, Deepesh Agarwal, Laya Das, and Balasubramaniam Natarajan. 2023.
+A general framework for quantifying aleatoric and epistemic uncertainty in graph
+neural networks. Neurocomputing 521 (2023), 1–10. doi:10.1016/j.neucom.2022.
+11.049
+[41] Claude Nadeau and Yoshua Bengio. 2003. Inference for the Generalization Error.
+Machine Learning 52 (2003), 239–281. doi:10.1023/A:1024068626366
+[42] Annamalai Narayanan, Mahinthan Chandramohan, Rajasekar Venkatesan, Lihui
+Chen, Yang Liu, and Shantanu Jaiswal. 2017. graph2vec: Learning Distributed
+Representations of Graphs. arXiv:1707.05005 [cs.AI] https://arxiv.org/abs/1707.
+05005
+[43] Odysseas Papapetrou, Ekaterini Ioannou, and Dimitrios Skoutas. 2011. Efficient
+discovery of frequent subgraph patterns in uncertain graph databases. In Pro-
+ceedings of the 14th International Conference on Extending Database Technology
+(Uppsala, Sweden) (EDBT/ICDT ’11). Association for Computing Machinery, New
+York, NY, USA, 355–366. doi:10.1145/1951365.1951408
+[44] Panos Parchas, Francesco Gullo, Dimitris Papadias, and Francesco Bonchi. 2014.
+The pursuit of a good possible world: extracting representative instances of uncer-
+tain graphs. In Proceedings of the 2014 ACM SIGMOD International Conference on
+Management of Data (Snowbird, Utah, USA) (SIGMOD ’14). Association for Com-
+puting Machinery, New York, NY, USA, 967–978. doi:10.1145/2588555.2593668
+[45] Panos Parchas, Francesco Gullo, Dimitris Papadias, and Francesco Bonchi. 2015.
+Uncertain Graph Processing through Representative Instances. ACM Transactions
+on Database Systems 40, 3 (2015), 20:1–20:39. doi:10.1145/2818182
+[46] Bryan Perozzi, Rami Al-Rfou, and Steven Skiena. 2014. DeepWalk: online learning
+of social representations. In Proceedings of the 20th ACM SIGKDD International
+Conference on Knowledge Discovery and Data Mining (New York, New York, USA)
+(KDD ’14). Association for Computing Machinery, New York, NY, USA, 701–710.
+doi:10.1145/2623330.2623732
+[47] Michalis Potamias, Francesco Bonchi, Aristides Gionis, and George Kollios. 2010.
+k-Nearest Neighbors in Uncertain Graphs. Proceedings of the VLDB Endowment
+3, 1 (2010), 997–1008. doi:10.14778/1920841.1920967
+[48] Jiezhong Qiu, Laxman Dhulipala, Jie Tang, Richard Peng, and Chi Wang. 2021.
+LightNE: A Lightweight Graph Processing System for Network Embedding. In
+Proceedings of the 2021 International Conference on Management of Data (Virtual
+Event, China) (SIGMOD ’21). Association for Computing Machinery, New York,
+NY, USA, 2281–2289. doi:10.1145/3448016.3457329
+[49] Jiezhong Qiu, Yuxiao Dong, Hao Ma, Jian Li, Kuansan Wang, and Jie Tang. 2018.
+Network Embedding as Matrix Factorization: Unifying DeepWalk, LINE, PTE,
+and node2vec. In Proceedings of the Eleventh ACM International Conference on
+Web Search and Data Mining (Marina Del Rey, CA, USA) (WSDM ’18). Association
+for Computing Machinery, New York, NY, USA, 459–467. doi:10.1145/3159652.
+3159706
+[50] Ronald L. Rivest. 1992. The MD5 Message-Digest Algorithm. RFC 1321. doi:10.
+17487/RFC1321
+[51] Andrew Rosenberg and Julia Hirschberg. 2007.
+V-Measure: A Conditional
+Entropy-Based External Cluster Evaluation Measure. In Proceedings of the 2007
+Joint Conference on Empirical Methods in Natural Language Processing and
+Computational Natural Language Learning (EMNLP-CoNLL), Jason Eisner (Ed.).
+Association for Computational Linguistics, Prague, Czech Republic, 410–420.
+https://aclanthology.org/D07-1043/
+[52] Ryan A. Rossi and Nesreen K. Ahmed. 2015.
+The Network Data Reposi-
+tory with Interactive Graph Analytics and Visualization. In AAAI.
+https:
+//networkrepository.com
+[53] Mikail Rubinov and Olaf Sporns. 2010. Complex network measures of brain
+connectivity: Uses and interpretations. NeuroImage 52, 3 (2010), 1059–1069.
+doi:10.1016/j.neuroimage.2009.10.003
+[54] Arkaprava Saha, Ruben Brokkelkamp, Yllka Velaj, Arijit Khan, and Francesco
+Bonchi. 2021. Shortest paths and centrality in uncertain networks. Proc. VLDB
+Endow. 14, 7 (March 2021), 1188–1201. doi:10.14778/3450980.3450988
+[55] Arkaprava Saha, Xiangyu Ke, Arijit Khan, and Cheng Long. 2023. Most Prob-
+able Densest Subgraphs . In 2023 IEEE 39th International Conference on Data
+Engineering (ICDE). IEEE Computer Society, Los Alamitos, CA, USA, 1447–1460.
+doi:10.1109/ICDE55515.2023.00115
+[56] Christoph Schulz, Arlind Nocaj, Jochen Görtler, Oliver Deussen, Ulrik Brandes,
+and Daniel Weiskopf. 2017. Probabilistic Graph Layout for Uncertain Network
+Visualization. IEEE Transactions on Visualization and Computer Graphics 23, 1
+(2017), 531–540. doi:10.1109/TVCG.2016.2598919
+[57] Nino Shervashidze, Pascal Schweitzer, Erik Jan van Leeuwen, Kurt Mehlhorn,
+and Karsten M. Borgwardt. 2011. Weisfeiler-Lehman Graph Kernels. Journal of
+Machine Learning Research 12, 77 (2011), 2539–2561. http://jmlr.org/papers/v12/
+shervashidze11a.html
+[58] Irina Shevtsova. 2010. An Improvement of Convergence Rate Estimates in the
+Lyapunov Theorem. Doklady Mathematics 82 (12 2010), 862–864. doi:10.1134/
+S1064562410060062
+[59] Fan-Yun Sun, Jordan Hoffmann, Vikas Verma, and Jian Tang. 2020. InfoGraph:
+Unsupervised and Semi-supervised Graph-Level Representation Learning via
+Mutual Information Maximization. In International Conference on Learning Rep-
+resentations. arXiv:1908.01000 [cs.LG] https://arxiv.org/abs/1908.01000
+[60] Matteo Togninalli, Elisabetta Ghisu, Felipe Llinares-López, Bastian Rieck, and
+Karsten Borgwardt. 2019. Wasserstein weisfeiler-lehman graph kernels. Curran
+Associates Inc., Red Hook, NY, USA.
+[61] Leslie G. Valiant. 1979. The Complexity of Enumeration and Reliability Problems.
+SIAM J. Comput. 8, 3 (1979), 410–421. doi:10.1137/0208032
+[62] Jakub Vohryzek, Yasser Aleman-Gomez, Alessandra Griffa, Jeni Raoul, Martine
+Cleusix, Philipp S. Baumann, Philippe Conus, Kim Do Cuenod, and Patric Hag-
+mann. 2020. Structural and functional connectomes from 27 schizophrenic patients
+and 27 matched healthy adults. doi:10.5281/zenodo.3758534
+[63] Fangxin Wang, Yuqing Liu, Kay Liu, Yibo Wang, Sourav Medya, and Philip S. Yu.
+2024. Uncertainty in Graph Neural Networks: A Survey. Transactions on Machine
+Learning Research (2024). https://openreview.net/forum?id=0e1Kn76HM1
+[64] Duncan J. Watts and Steven H. Strogatz. 1998. Collective dynamics of ‘small-
+world’ networks. Nature 393, 6684 (01 Jun 1998), 440–442. doi:10.1038/30918
+[65] Kilian Weinberger, Anirban Dasgupta, John Langford, Alex Smola, and Josh At-
+tenberg. 2009. Feature hashing for large scale multitask learning. In Proceedings of
+the 26th Annual International Conference on Machine Learning (Montreal, Quebec,
+Canada) (ICML ’09). Association for Computing Machinery, New York, NY, USA,
+1113–1120. doi:10.1145/1553374.1553516
+[66] Zonghan Wu, Shirui Pan, Fengwen Chen, Guodong Long, Chengqi Zhang, and
+Philip S. Yu. 2021. A Comprehensive Survey on Graph Neural Networks. IEEE
+Transactions on Neural Networks and Learning Systems 32, 1 (2021), 4–24. doi:10.
+1109/TNNLS.2020.2978386
+[67] Yuyang Xie, Yuxiao Dong, Jiezhong Qiu, Wenjian Yu, Xu Feng, and Jie Tang.
+2023. SketchNE: Embedding Billion-Scale Networks Accurately in One Hour.
+IEEE Trans. on Knowl. and Data Eng. 35, 10 (Oct. 2023), 10666–10680. doi:10.1109/
+TKDE.2023.3250703
+[68] Keyulu Xu, Weihua Hu, Jure Leskovec, and Stefanie Jegelka. 2019. How Powerful
+are Graph Neural Networks?. In International Conference on Learning Representa-
+tions. arXiv:1810.00826 [cs.LG] https://arxiv.org/abs/1810.00826
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+[69] Pinar Yanardag and S.V.N. Vishwanathan. 2015. Deep Graph Kernels. In Proceed-
+ings of the 21th ACM SIGKDD International Conference on Knowledge Discovery
+and Data Mining (Sydney, NSW, Australia) (KDD ’15). Association for Computing
+Machinery, New York, NY, USA, 1365–1374. doi:10.1145/2783258.2783417
+[70] Renchi Yang, Jieming Shi, Xiaokui Xiao, Yin Yang, and Sourav S. Bhowmick.
+2020. Homogeneous network embedding for massive graphs via reweighted
+personalized PageRank. Proc. VLDB Endow. 13, 5 (Jan. 2020), 670–683. doi:10.
+14778/3377369.3377376
+[71] Rex Ying, Jiaxuan You, Christopher Morris, Xiang Ren, William L. Hamilton,
+and Jure Leskovec. 2018. Hierarchical graph representation learning with differ-
+entiable pooling. In Proceedings of the 32nd International Conference on Neural
+Information Processing Systems (Montréal, Canada) (NIPS’18). Curran Associates
+Inc., Red Hook, NY, USA, 4805–4815.
+A
+Evaluation Metrics and notation
+We use the following metrics throughout the evaluation. All are
+standard in the data mining literature and define them here for
+completeness.
+Adjusted Rand Index (ARI) [26]. Measures agreement between
+predicted clusters and ground-truth classes, adjusted for chance.
+ARI=1.0 indicates perfect agreement, while ARI=0.0 corresponds to
+a random assignment. Negative values indicate worse-than-random
+clustering.
+V-measure [51]. The harmonic mean of homogeneity (each clus-
+ter contains only members of a single class) and completeness (all
+members of a class are assigned to the same cluster). A method
+can achieve high V-measure but lower ARI if it produces pure sub-
+clusters that split a single class.
+Macro-F1. The unweighted average of per-class F1 scores, treat-
+ing all classes equally regardless of size. F1 for a single class is the
+harmonic mean of precision and recall.
+AUC (Area Under the ROC Curve). Measures the probability
+that a randomly chosen positive example is ranked higher than
+a randomly chosen negative example. AUC=1.0 indicates perfect
+ranking, while AUC=0.5 corresponds to random.
+B
+Sketch-EWL sensitivity analysis
+Sketch-EWL is deterministic, so we sweep both knobs on a full
+grid. The only stochasticity is the downstream evaluator. On a
+controlled benchmark whose classes differ solely in edge variance,
+ARI rises smoothly with 𝑁bin (resolution of the possible-world
+variance) and 𝑑(sketch capacity), confirming that both parameters
+are meaningful (Fig. 4a). On the four real brain datasets the surface
+is far flatter: Sketch-EWL stays within a narrow band across the
+grid and the fixed default (𝑁bin=32, 𝑑=256, 𝑇=1), chosen a priori
+and not tuned per dataset, lies on that plateau. The second moment
+remains beneficial on real data. Averaged over D1-D4, Sketch-EWL
+exceeds the mean-only ablation at every 𝑁bin (Fig. 4b), with the gap
+largest at coarse resolution and reaching up to 0.24 macro-F1 on
+individual datasets at the default 𝑁bin=32.
+Graph size. The brain graphs have 234–463 nodes, far fewer than
+the 10K–100K of Table 3. To check that the variance channel still
+matters at this scale, we regenerate both benchmarks at 200 and
+500 nodes and compare the three sketch variants (Table 7). The
+probability-blind Sketch-WL stays at chance on Unc_Patterns, and
+the variance channel improves on the mean-only ablation in all
+four cells, most at 200 nodes (+0.34 ARI on Unc_Patterns, +0.27 on
+Struct_Prob).
+Table 6: Frequently used notation.
+Symbol
+Description
+G = (𝑉, 𝐸, 𝑝)
+Uncertain graph
+𝑁(𝑣)
+Neighbors of node 𝑣: {𝑢: {𝑢, 𝑣} ∈𝐸}
+𝑝𝑢𝑣
+Existence probability of edge {𝑢, 𝑣}
+𝑋𝑢𝑣
+Bernoulli indicator for edge {𝑢, 𝑣}
+𝐺𝜔
+Possible world (deterministic realization)
+ℓ(𝑡) (𝑣)
+Label of node 𝑣at WL iteration 𝑡
+𝜇𝑣, 𝜎2
+𝑣
+Expected degree and degree variance of 𝑣
+¯𝜇𝑣
+Normalized expected degree: 𝜇𝑣/(|𝑉|−1)
+𝑟𝑣
+Uncertainty ratio: 𝜎2
+𝑣/(𝜇𝑣+ 𝜖)
+𝜇𝑣,ℓ, 𝜎2
+𝑣,ℓ
+Expected mass and variance of label-ℓneighbors
+𝑓𝑣,ℓ
+Label mass fraction: 𝜇𝑣,ℓ/(𝜇𝑣+ 𝜖)
+𝑟𝑣,ℓ
+Label uncertainty ratio: 𝜎2
+𝑣,ℓ/(𝜇𝑣,ℓ+ 𝜖)
+𝑥bin
+Discretized (binned) version of quantity 𝑥
+𝑇
+Number of WL refinement iterations
+𝑁bin
+Number of discretization bins
+B
+Set of quantization thresholds
+𝑑
+Embedding dimension
+M(𝐺)
+Token multiset for graph 𝐺
+𝑐(𝐺)
+Token-count vector (𝑐𝑡(𝐺): mult. of token 𝑡)
+T
+Token set (distinct E-WL labels)
+𝐾(·, ·)
+E-WL token kernel ⟨𝑐(𝐺),𝑐(𝐺′)⟩
+˜𝜙(𝐺)
+Count-sketch embedding in R𝑑
+ℎ, 𝑠
+Bucket and sign hashes for the sketch
+𝐶𝜔
+𝑣,ℓ
+Random label-ℓneighbor count in world 𝜔
+8
+16
+32
+64
+128
+256
+512
+d
+2
+4
+8
+16
+32
+64
+128
+Nbin
+(a) Synthetic (ARI)
+2
+4
+8
+16
+32
+64
+Nbin
+0.4
+0.6
+F1 (macro)
+default
+(b) Brain, d = 256
+Sketch-EWL
+Sketch-EWLμ
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+ARI
+Figure 4: Hyperparameter sensitivity of Sketch-EWL. (a) On
+a controlled clustering benchmark where classes differ only
+in edge-existence variance, ARI increases steadily with bin
+resolution 𝑁bin and sketch width 𝑑: both knobs are mean-
+ingful and trade off along a clear frontier. (b) On real brain
+classification (mean ± std over D1–D4 at 𝑑=256), Sketch-EWL
+(solid) exceeds the mean-only ablation Sketch-EWL𝜇(dashed)
+at every 𝑁bin, with the gap largest at coarse resolution. Perfor-
+mance is stable around the a-priori default 𝑁bin=32 (dotted).
+Metrics differ by task (clustering ARI / classification F1) while
+the two knobs are identical.
+Edge threshold. All brain graphs drop edges with 𝑝< 𝜏for every
+method, with 𝜏=0.2 fixed in preprocessing (Table 2). Table 8 repeats
+the WL-based rows of Table 4 at 𝜏∈{0, 0.1, 0.3} on the same folds.
+For every𝜏≥0.1, Sketch-EWL is above the probability-blind Sketch-
+WL in all 24 dataset×metric cells and above its mean-only ablation
+in 23. The exception is D4 AUC at 𝜏=0.2. At 𝜏=0.1, Graph2Vec is
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+Table 7: Variance-channel ablation at brain-like sizes: clustering ARI
+(mean ± std over 5 seeds) at 200 and 500 nodes per graph, 50 graphs
+per class, Table 3 protocol. Bold: best.
+Unc_Patterns
+Struct_Prob
+Method
+200
+500
+200
+500
+Sketch-WL
+−.014 ± .002
+−.013 ± .002
+0.197 ± .002
+0.197 ± .003
+Sketch-EWL𝜇
+0.355 ± .082
+0.671 ± .013
+0.478 ± .015
+0.614 ± .013
+Sketch-EWL
+0.691 ± .048
+0.743 ± .015
+0.747 ± .020
+0.781 ± .009
+Table 8: Edge threshold 𝜏: accuracy / AUC (mean over the 50 folds of
+Table 4) of the WL-based methods; 𝜏=0.2 is Table 4. Bold: best of the
+four per dataset, 𝜏and metric. At 𝜏=0 the functional graphs D1–D3
+are complete.
+Method
+𝜏=0
+𝜏=0.1
+𝜏=0.2
+𝜏=0.3
+D1
+Graph2Vec
+.473/.488
+.682/.723
+.607/.669
+.675/.771
+Sketch-WL
+.482/.500
+.569/.559
+.539/.593
+.641/.741
+Sketch-EWL𝜇
+.547/.608
+.474/.506
+.517/.516
+.640/.656
+Sketch-EWL
+.474/.484
+.671/.718
+.777/.860
+.730/.831
+D2
+Graph2Vec
+.489/.482
+.822/.867
+.791/.870
+.743/.859
+Sketch-WL
+.456/.500
+.686/.826
+.735/.800
+.774/.849
+Sketch-EWL𝜇
+.780/.894
+.776/.855
+.760/.847
+.772/.829
+Sketch-EWL
+.734/.860
+.808/.918
+.848/.941
+.863/.951
+D3
+Graph2Vec
+.509/.505
+.492/.546
+.518/.543
+.498/.513
+Sketch-WL
+.464/.500
+.576/.633
+.562/.587
+.613/.663
+Sketch-EWL𝜇
+.593/.649
+.638/.681
+.490/.488
+.504/.529
+Sketch-EWL
+.618/.654
+.679/.758
+.640/.665
+.625/.693
+D4
+Graph2Vec
+.536/.605
+.525/.596
+.512/.567
+.571/.598
+Sketch-WL
+.512/.527
+.441/.437
+.470/.466
+.547/.609
+Sketch-EWL𝜇
+.486/.494
+.473/.454
+.624/.659
+.499/.509
+Sketch-EWL
+.659/.703
+.649/.697
+.631/.634
+.661/.705
+level with Sketch-EWL on D1 and in D2 accuracy (differences at
+most 0.013, 𝑝> 0.8). On D4, whose structural graphs lose under 6%
+of their edges between 𝜏=0 and 0.3, Sketch-EWL stays at 0.63–0.66
+accuracy, while the mean-only ablation ranges from 0.47 to 0.62
+and peaks at 𝜏=0.2. The default is not the best threshold for Sketch-
+EWL on D2–D4. Without a threshold (𝜏=0) the functional graphs
+are complete, so their topology carries no signal and Sketch-WL is at
+chance (AUC 0.500 on D1–D3). There, Sketch-EWL trails its mean-
+only ablation on D1 and D2 and is at chance on D1, though neither
+gap is significant. On D3 and D4 it stays ahead of the ablation.
+C
+Proofs of Theoretical Results
+The main paper (Sec. 3) states and motivates the theorems on E-
+WL’s discriminative power and on end-to-end preservation under
+sketching. This appendix provides the full proofs and supporting
+constructions.
+C.1
+Moment Alignment (Theorem 3.2)
+Proof of Theorem 3.2 (First Moment Alignment). By linearity of ex-
+pectation: E[𝐶𝜔
+𝑣,ℓ] = Í
+𝑢∈𝑆(𝑡)
+𝑣,ℓE[𝑋𝑢𝑣] = Í
+𝑢∈𝑆(𝑡)
+𝑣,ℓ𝑝𝑢𝑣, which is exactly
+𝜇𝑣,ℓas computed in Eq. 7. Linearity of expectation holds regardless
+of whether the {𝑋𝑢𝑣} are independent, so this result extends to cor-
+related edges without modification. The only iteration-dependent
+quantity is 𝑆(𝑡)
+𝑣,ℓ, determined by the label assignments ℓ(𝑡−1). Proba-
+bilities 𝑝𝑢𝑣are properties of G and do not change across iterations.
+□
+Proof of Theorem 3.2 (Second Moment Alignment). Mutual inde-
+pendence of 𝑋𝑢𝑣implies pairwise uncorrelation: Cov(𝑋𝑢𝑣,𝑋𝑤𝑣) = 0
+for all𝑢≠𝑤. By variance additivity: Var[𝐶𝜔
+𝑣,ℓ] = Í
+𝑢∈𝑆(𝑡)
+𝑣,ℓVar[𝑋𝑢𝑣] =
+Í
+𝑢∈𝑆(𝑡)
+𝑣,ℓ𝑝𝑢𝑣(1 −𝑝𝑢𝑣), which is 𝜎2
+𝑣,ℓfrom Eq. 7. When edges shar-
+ing node 𝑣are positively correlated, Cov(𝑋𝑢𝑣,𝑋𝑤𝑣) > 0 terms are
+omitted, so Eq. 7 underestimates the true variance.
+□
+Proof of Lemma 3.3 (Variance under correlated edges). Write 𝑋𝑢=
+𝑋𝑢𝑣, so that Var[𝑋𝑢] = 𝜎2
+𝑢and Var[𝐶𝜔
+𝑣,ℓ] = Í
+𝑢,𝑤∈𝑆(𝑡)
+𝑣,ℓCov(𝑋𝑢,𝑋𝑤).
+By Cauchy–Schwarz, | Cov(𝑋𝑢,𝑋𝑤)| ≤𝜎𝑢𝜎𝑤, hence Var[𝐶𝜔
+𝑣,ℓ] ≤
+Í
+𝑢,𝑤𝜎𝑢𝜎𝑤=  Í
+𝑢𝜎𝑢
+2. Cauchy–Schwarz once more,  Í
+𝑢1·𝜎𝑢
+2 ≤
+ Í
+𝑢12  Í
+𝑢𝜎2
+𝑢
+, gives  Í
+𝑢𝜎𝑢
+2 ≤|𝑆(𝑡)
+𝑣,ℓ| Í
+𝑢𝜎2
+𝑢= |𝑆(𝑡)
+𝑣,ℓ| 𝜎2
+𝑣,ℓ. If all co
+variances are non-negative, dropping the off-diagonal terms gives
+Var[𝐶𝜔
+𝑣,ℓ] ≥Í
+𝑢𝜎2
+𝑢= 𝜎2
+𝑣,ℓ. For tightness, independent edges give
+Var[𝐶𝜔
+𝑣,ℓ] = 𝜎2
+𝑣,ℓ. If all edges share one probability 𝑝and coincide
+(𝑋𝑢= 𝑋𝑤almost surely), then 𝐶𝜔
+𝑣,ℓ= |𝑆(𝑡)
+𝑣,ℓ| 𝑋𝑢and Var[𝐶𝜔
+𝑣,ℓ] =
+|𝑆(𝑡)
+𝑣,ℓ|2𝑝(1 −𝑝) =  Í
+𝑢𝜎𝑢
+2 = |𝑆(𝑡)
+𝑣,ℓ| 𝜎2
+𝑣,ℓ.
+□
+Sensitivity on the brain graphs. Lemma 3.3 bounds the gap be-
+tween 𝜎2
+𝑣,ℓand the true variance but does not say how large it is
+in practice. We measure it on the brain graphs of Sec. 4.2.2 un-
+der a Gaussian-copula model in which edges sharing a node are
+correlated: 𝑍𝑢𝑣= √𝑟(𝑊𝑢+ 𝑊𝑣) +
+√
+1 −2𝑟𝜀𝑢𝑣and 𝑋𝑢𝑣= 1[𝑍𝑢𝑣<
+Φ−1(𝑝𝑢𝑣)], where 𝑊(one per node) and 𝜀(one per edge) are inde-
+pendent standard normals. Each 𝑋𝑢𝑣keeps its marginal 𝑝𝑢𝑣, so the
+E-WL embedding is unchanged, and two edges sharing a node have
+latent correlation 𝑟∈[0, 1
+2]. For each node 𝑣we estimate the true
+variance of its degree from 2,000 sampled worlds and divide it by
+𝜎2
+𝑣, on 10 graphs per dataset (Table 9). The full neighbourhood is
+the largest label class and so has the most correlated edge pairs. We
+expect smaller label classes to be less inflated. Even weak correla-
+tion inflates the variance well beyond 𝜎2
+𝑣on the functional graphs
+(4–6× at 𝑟= 0.05): the excess Var[deg(𝑣)] −𝜎2
+𝑣is a sum over all
+pairs of edges at 𝑣, so it grows quickly with the degree. The inflation
+is much smaller on the structural graph D4, whose mean degree is
+29 against 106–158 on the functional graphs. For every 𝑟> 0 the
+estimates respect the bounds of Lemma 3.3 up to Monte-Carlo noise:
+no node exceeds (Í
+𝑢𝜎𝑢)2, and a single node (in one D4 graph at
+𝑟= 0.25) falls more than 3% below 𝜎2
+𝑣. Under correlated edges, 𝜎2
+𝑣,ℓ
+should therefore be read as the independent-edge value, not as the
+true variance.
+Table 9: True degree variance relative to E-WL’s 𝜎2
+𝑣on the brain
+graphs, under the Gaussian copula with latent correlation 𝑟between
+edges sharing a node: median over nodes of Var[deg(𝑣)]/𝜎2
+𝑣, aver-
+aged over 10 graphs per dataset (2,000 sampled worlds). 𝑟= 0 is the
+independent case.
+Dataset
+𝑟= 0
+0.05
+0.10
+0.25
+0.50
+D1 (FC)
+1.00
+5.6
+10.4
+24.8
+50.9
+D2 (FC)
+1.00
+4.6
+8.2
+19.4
+39.7
+D3 (FC)
+1.00
+4.1
+7.3
+17.0
+34.2
+D4 (SC)
+1.00
+1.7
+2.5
+4.7
+8.6
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+C.2
+Expressiveness: Topology-Blindness and
+Variance Refinement
+We say that two uncertain graphs are 𝑋-equivalent, 𝐺1 ≡𝑋𝐺2, if
+scheme 𝑋∈{WL, 𝜇, E} produces identical token multisets on both
+at every iteration. The schemes are:
+Standard WL. Treats every edge as deterministically present
+(ignoring 𝑝): integer-degree initialization, refinement by hashing
+the neighbor-label multiset.
+𝜇-WL. Keeps only first-moment information: base label ¯𝜇𝑣=
+𝜇𝑣/(|𝑉| −1) (no 𝑟𝑣). At 𝑡≥1, only 𝑓𝑣,ℓ= 𝜇𝑣,ℓ/(𝜇𝑣+𝜖) per neighbor-
+label class ℓ. This is Sketch-EWL𝜇.
+E-WL. The full Expected-WL of Sec. 3, additionally using 𝑟𝑣and
+𝑟𝑣,ℓ.
+Proof of Theorem 3.4 (Topology-blindness). Standard WL labels
+depend on the topology (𝑉, 𝐸) alone, so any two graphs with the
+same edge set are WL-equivalent at every iteration. For the separa-
+tion, take 𝑉= {𝑢, 𝑣}, 𝐸= {{𝑢, 𝑣}}, with 𝑝= 0.3 in 𝐺1 and 𝑝= 0.7
+in 𝐺2: then ¯𝜇𝑢= 0.3 ≠0.7, so 𝜇-WL (and E-WL) assign different
+base labels.
+□
+Remark (why this is stated on the same-topology class). 𝜇-WL does not
+refine standard WL: expected mass does not determine integer de-
+gree. For instance, the neighbor-probability multisets {1/6, 1/6, 2/3}
+and {1/2, 1/2} both give (𝜇, 𝜎2,𝑟) = (1, 1/2, 1/2), hence identical
+𝜇-WL and E-WL base labels, yet degrees 3 vs. 2, which WL dis-
+tinguishes. So WL and 𝜇-WL/E-WL are incomparable, not nested.
+Theorem 3.4 restricts to the same-topology class, where we can
+prove it.
+Proof of Proposition 3.5 (Variance refines mean, continuous sta-
+tistics). Inclusion (≡E⊆≡𝜇). We exhibit a function 𝑔𝑡with ℓ(𝑡)
+𝜇
+(𝑣) =
+𝑔𝑡
+ ℓ(𝑡)
+E (𝑣) for every node and graph, by induction on𝑡. Base: ℓ(0)
+E
+(𝑣) =
+( ¯𝜇𝑣,𝑟𝑣) and ℓ(0)
+𝜇
+(𝑣) = ( ¯𝜇𝑣). Take 𝑔0 the first-coordinate projec-
+tion. Step: assume ℓ(𝑡)
+𝜇
+= 𝑔𝑡◦ℓ(𝑡)
+E . For any 𝜇-class 𝐿𝜇at 𝑣, the
+classes merged into it are exactly the E-classes 𝐿𝐸with 𝑔𝑡(𝐿𝐸) = 𝐿𝜇,
+so 𝜇𝑣,𝐿𝜇= Í
+𝐿𝐸:𝑔𝑡(𝐿𝐸)=𝐿𝜇𝜇𝑣,𝐿𝐸and, dividing by 𝜇𝑣+ 𝜖, 𝑓𝜇
+𝑣,𝐿𝜇=
+Í
+𝐿𝐸:𝑔𝑡(𝐿𝐸)=𝐿𝜇𝑓𝑣,𝐿𝐸. The right-hand side is a function of the (𝐿𝐸, 𝑓𝑣,𝐿𝐸)
+pairs inside ℓ(𝑡+1)
+E
+(𝑣) and the fixed 𝑔𝑡. With ℓ(𝑡)
+𝜇
+(𝑣) = 𝑔𝑡(ℓ(𝑡)
+E (𝑣))
+this writes ℓ(𝑡+1)
+𝜇
+(𝑣) as a function of ℓ(𝑡+1)
+E
+(𝑣), defining 𝑔𝑡+1. Cru-
+cially, the identity 𝑓𝜇= Í 𝑓𝐸is exact only for the continuous
+statistics. It fails under binning (see the non-monotonicity below),
+so the inclusion is a continuous-level statement.
+Strictness (≡E⊊≡𝜇). Fix 𝑝0 ∈(0, 1), 𝛿∈(0, 𝑝0), and the 4-cycle
+𝐶4 with edges {𝑣𝑖, 𝑣(𝑖mod 4)+1}. Let 𝐺1 have all four edges at 𝑝0,
+and 𝐺2 alternate 𝑝0+𝛿, 𝑝0−𝛿(each node incident to one of each).
+Every node has expected degree 2𝑝0, so ¯𝜇𝑣= 2𝑝0/3 everywhere. An
+induction (if all nodes share label 𝛼𝑡−1 then each sees aggregated
+mass 2𝑝0, giving identical 𝑓= 2𝑝0/(2𝑝0 + 𝜖)) yields 𝐺1 ≡𝜇𝐺2 at
+every iteration. But the degree variances are
+𝜎2
+𝑣(𝐺1) = 2𝑝0(1 −𝑝0),
+𝜎2
+𝑣(𝐺2) = (𝑝0+𝛿)(1−𝑝0−𝛿) + (𝑝0−𝛿)(1−𝑝0+𝛿) = 2𝑝0(1 −𝑝0) −2𝛿2,
+so the uncertainty ratios𝑟𝑣(𝐺1) = 2𝑝0(1−𝑝0)/(2𝑝0+𝜖) and𝑟𝑣(𝐺2) =
+(2𝑝0(1−𝑝0) −2𝛿2)/(2𝑝0+𝜖) differ. E-WL separates the pair at itera-
+tion 0, so 𝐺1 .E 𝐺2.
+□
+C.3
+Persistence Under Quantization
+One might worry that the continuous separation vanishes once we
+bin the statistics into 𝑁𝑏𝑖𝑛discrete buckets. It does not.
+Proof of Theorem 3.6 (Quantized strictness). We use the 𝐶4 con-
+struction from Proposition 3.5 (see the strictness part of previous
+proof) with 𝑝0 = 1/2 and a choice of 𝛿∈(0, 1/2) specified below.
+Both graphs satisfy ¯𝜇𝑣= 2𝑝0/3 = 1/3 at every node, so the
+inductive argument from Proposition 3.5 carries over verbatim: 𝜇-
+WL labels are identical at every iteration, independent of binning.
+The E-WL uncertainty ratios are
+𝑟𝑣(𝐺1) = 2𝑝0(1 −𝑝0)
+2𝑝0 + 𝜖
+= 1/2
+1 + 𝜖,
+𝑟𝑣(𝐺2) = 2𝑝0(1 −𝑝0) −2𝛿2
+2𝑝0 + 𝜖
+= 1/2 −2𝛿2
+1 + 𝜖
+.
+Both lie in [0, 1], and as 𝛿ranges over (0, 1/2) the value 𝑟𝑣(𝐺2)
+sweeps continuously from 𝑟𝑣(𝐺1) down to 0.
+Let 𝐵= {𝑏1, . . . ,𝑏𝑁𝑏𝑖𝑛−1} be the uniform bin boundaries on
+[0, 1], i.e., 𝑏𝑘= 𝑘/𝑁𝑏𝑖𝑛. Since 𝑟𝑣(𝐺1) ∈(0, 1/2] ⊆(0, 1), there exists
+𝑏𝑘∈𝐵strictly below 𝑟𝑣(𝐺1) (e.g., 𝑏1 = 1/𝑁𝑏𝑖𝑛≤1/2 ≤𝑟𝑣(𝐺1),
+with strict inequality when 𝑁𝑏𝑖𝑛≥3. For 𝑁𝑏𝑖𝑛= 2 the single bin
+boundary is 𝑏1 = 1/2, and we offset 𝑝0 slightly, see below). Choose
+𝛿so that 𝑟𝑣(𝐺2) < 𝑏𝑘< 𝑟𝑣(𝐺1). This is possible because 𝑟𝑣(𝐺2) is
+continuous in 𝛿and attains values arbitrarily close to 0 as 𝛿reaches
+1/2 (↑1/2).
+For the boundary case 𝑁𝑏𝑖𝑛= 2: take 𝑝0 = 2/5 and 𝛿= 3/10.
+Then 𝐺2 has edge probabilities 7/10 and 1/10, both in [0, 1], and
+𝑟𝑣(𝐺1) = 2 · 2/5 · 3/5
+4/5 + 𝜖
+= 12/25
+4/5
+= 3
+5,
+𝑟𝑣(𝐺2) = 12/25 −2 · 9/100
+4/5
+= 15/50
+4/5
+= 3
+8.
+With the single bin boundary at 1/2, 𝑟𝑣(𝐺1) = 3/5 > 1/2 > 3/8 =
+𝑟𝑣(𝐺2), so the two values land in different bins and E-WL assigns
+different base labels.
+Persistence. Since E-WL accumulates tokens across all iterations
+into M(𝐺), and the iteration-0 tokens already differ, the graph-level
+multisets differ regardless of what happens at later iterations.
+□
+Non-monotonicity of binning. The converse direction also occurs,
+so neither binned scheme refines the other (in contrast to the con-
+tinuous inclusion of Proposition 3.5). Take 𝑁𝑏𝑖𝑛= 10 (uniform bins
+of width 1/10) and a node whose neighbors fall, under E-WL, into
+two label classes that 𝜇-WL merges into one (E-WL labels refine
+𝜇-WL labels at the previous layer). Suppose the two E-classes carry
+continuous mass-fractions (0.24, 0.24) at node 𝑣and (0.26, 0.26) at
+node 𝑣′. E-WL bins each fraction individually: 0.24 and 0.26 both
+lie in bin 2 ([0.2, 0.3)), so 𝑣and 𝑣′ receive identical binned E-WL
+contributions. 𝜇-WL first sums the merged class, 0.24+0.24 = 0.48
+vs. 0.26+0.26 = 0.52, then bins: 0.48 ∈bin 4 but 0.52 ∈bin 5, so
+the binned 𝜇-WL labels differ. Hence binned E-WL merges what
+binned 𝜇-WL separates: binning does not commute with the class-
+merging sum, so the continuous inclusion ≡E⊆≡𝜇does not survive
+quantization. This non-monotonicity is exactly why a finer scheme
+(Sketch-EWL𝜇) can underperform a coarser one (Graph2Vec) on
+some tasks, as observed in Sec. 4.2.2.
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+Proof of Proposition 3.7 (Resolution limit). The first part is im-
+mediate from bin width arithmetic. For the second, take the 𝐶4
+construction with 𝑝0 = 1/2 and 𝛿= 1/(4𝑁𝑏𝑖𝑛). The gap is
+Δ𝑟=
+2𝛿2
+2𝑝0 + 𝜖≈
+1
+8𝑁2
+𝑏𝑖𝑛
+≪
+1
+𝑁𝑏𝑖𝑛
+,
+so both 𝑟-values land in the same bin. Yet the possible-world distri-
+butions differ: the degree variance is 2𝑝0(1 −𝑝0) = 1/2 in 𝐺1 versus
+1/2 −2𝛿2 in 𝐺2.
+□
+As 𝑁𝑏𝑖𝑛→∞the resolution limit vanishes and quantized E-
+WL converges to the continuous version. This explains the 𝑁𝑏𝑖𝑛
+sensitivity observed in Appendix B: coarser bins collapse subtle
+distributional differences, while finer bins preserve more signal but
+risk a proliferation of rare tokens.
+C.4
+What the Variance Channel Encodes
+The expressiveness results tell us that variance increases token-
+level distinguishing power. We now pin down what the variance
+channel captures algebraically, and then confirm that the resulting
+separations reflect genuine distributional differences under PWS.
+Power Sum Characterization. For each label class, the E-WL label
+encodes the first two power sums 𝑆1 = Í𝑝𝑢𝑣, 𝑆2 = Í𝑝2
+𝑢𝑣(via
+𝑆2 = 𝜇𝑣,ℓ−𝜎2
+𝑣,ℓ). 𝜇-WL encodes only 𝑆1.
+Proof. At every iteration 𝑡, the E-WL label of node 𝑣encodes the
+first two power sums
+(𝑆1, 𝑆2) =
+ ∑︁
+𝑢∈𝑆𝑣,ℓ
+𝑝𝑢𝑣,
+∑︁
+𝑢∈𝑆𝑣,ℓ
+𝑝2
+𝑢𝑣
+
+of edge probabilities within each neighbor-label class ℓ, while 𝜇-WL
+encodes only 𝑆1.
+Proof. By expanding 𝑝(1−𝑝) = 𝑝−𝑝2 we get
+𝜎2
+𝑣,ℓ=
+∑︁
+𝑢∈𝑆𝑣,ℓ
+𝑝𝑢𝑣(1 −𝑝𝑢𝑣) = 𝑆1 −𝑆2,
+so 𝑆2 = 𝜇𝑣,ℓ−𝜎2
+𝑣,ℓ. The normalized quantities that E-WL actually
+bins are (𝑓𝑣,ℓ, 𝑟𝑣,ℓ). These are invertible given 𝜇𝑣:
+𝑆1 = 𝑓𝑣,ℓ· (𝜇𝑣+ 𝜖),
+𝑆2 = 𝑆1 (1 −𝑟𝑣,ℓ).
+The first equation reverses the normalization. For the second, sub-
+stitute 𝑟𝑣,ℓ= 𝜎2
+𝑣,ℓ/(𝜇𝑣,ℓ+ 𝜖) = (𝑆1 −𝑆2)/(𝑆1 + 𝜖), multiply through
+by (𝑆1 + 𝜖), and solve for 𝑆2. The 𝜖correction is 𝑂(10−12).
+So from (𝑓𝑣,ℓ, 𝑟𝑣,ℓ), one recovers both 𝑆1 and 𝑆2 (up to binning
+resolution), while 𝜇-WL, which stores only 𝑓𝑣,ℓ, sees only 𝑆1.
+□
+In other words, E-WL implicitly recovers Í𝑝2
+𝑖, the sum of squared
+edge probabilities in each label class, as a by-product of the variance
+it already computes. Two neighborhoods with the same expected
+mass but different probability spreads (e.g., a few high-probability
+edges vs. many low-probability ones) yield the same 𝑆1 but different
+𝑆2, and E-WL distinguishes them while 𝜇-WL cannot.
+Distributional faithfulness. If E-WL(G1) ≠E-WL(G2), then
+PrG1 ≠PrG2.
+Proof. On a shared skeleton (𝑉, 𝐸) with independent edges, the
+possible-world semantics factorize over its edge marginals,
+PrG = Î
+{𝑢,𝑣}∈𝐸Bernoulli(𝑝𝑢𝑣), so PrG and the probability map 𝑝
+determine each other (the marginals of PrG recover 𝑝𝑢𝑣). Since E-
+WL is a deterministic function of (𝑉, 𝐸, 𝑝), we have PrG1 = PrG2 ⇒
+𝑝1 = 𝑝2 ⇒E-WL(G1) = E-WL(G2). Equivalently, differing E-WL
+outputs force differing distributions.
+□
+Remark. The separation need not arise from differing means: the
+statement applies verbatim when G1 ≡𝜇G2. Hence whenever E-
+WL distinguishes two graphs that 𝜇-WL identifies, it certifies a
+genuinely different possible-world distribution—information the
+mean-only scheme cannot see.
+For the 𝐶4 construction we can quantify this gap. The per-node
+degree distribution is supported on {0, 1, 2}. Writing (𝑎,𝑏) for the
+two incident edge probabilities, its pmf is  (1−𝑎)(1−𝑏), 𝑎(1−𝑏) +
+(1−𝑎)𝑏, 𝑎𝑏. Taking (𝑎,𝑏) = (𝑝0, 𝑝0) for G1 and (𝑎,𝑏) = (𝑝0+𝛿,
+𝑝0−𝛿) for G2 gives
+𝑑TV
+ 𝐷G1 (𝑣), 𝐷G2 (𝑣) = 2𝛿2,
+exactly the quantity captured by 𝑟𝑣and missed by 𝜇-WL.
+C.5
+Approximation Quality
+The preceding results concern exact separation. We now bound how
+well the two-moment summary approximates the full label-count
+distribution.
+Proposition C.1 (Gaussian surrogate). For any (𝑣, ℓ,𝑡) with
+𝜎𝑣,ℓ> 0,
+sup
+𝑥
+Pr[𝐶𝜔
+𝑣,ℓ≤𝑥] −Φ
+ 𝑥−𝜇𝑣,ℓ
+𝜎𝑣,ℓ
+ ≤0.56
+𝜎𝑣,ℓ
+.
+Consequently, two uncertain graphs that agree on (𝜇𝑣,ℓ, 𝜎2
+𝑣,ℓ) have
+label-count CDFs within Kolmogorov distance 1.12/𝜎𝑣,ℓof each other.
+Proof sketch. The Berry–Esseen theorem for independent Ber-
+noullis [58] gives the first inequality, since the centered third ab-
+solute moment of each summand 𝑋𝑢𝑣satisfies E|𝑋𝑢𝑣−𝑝𝑢𝑣|3 ≤
+𝑝𝑢𝑣(1 −𝑝𝑢𝑣) = Var[𝑋𝑢𝑣], so Í E|𝑋𝑢𝑣−𝑝𝑢𝑣|3 ≤𝜎2
+𝑣,ℓand the Berry–
+Esseen bound yields 0.56 · 𝜎2
+𝑣,ℓ/𝜎3
+𝑣,ℓ= 0.56/𝜎𝑣,ℓ. The second claim
+follows by the triangle inequality through the common Gaussian
+surrogate.
+□
+Proposition C.1 makes E-WL’s failure mode precise in the dif-
+fuse regime: when 𝜎𝑣,ℓis large (many moderate-probability edges),
+E-WL can only confuse graphs whose PWS label-count CDFs are
+within 𝑂(1/𝜎𝑣,ℓ) of each other everywhere. As 𝜎𝑣,ℓ→0 this bound
+is vacuous, but the two-moment summary is then faithful for a
+complementary reason: the label count concentrates at its mean,
+E|𝐶𝜔
+𝑣,ℓ−𝜇𝑣,ℓ| ≤𝜎𝑣,ℓby Jensen’s inequality, so two graphs agreeing
+on (𝜇𝑣,ℓ, 𝜎2
+𝑣,ℓ) have label-count laws within Wasserstein-1 distance
+2𝜎𝑣,ℓof each other. The pair thus controls the distribution in both
+regimes (in Kolmogorov distance when 𝜎𝑣,ℓis large, in Wasser-
+stein distance when it is small). The residual beyond the Gauss-
+ian surrogate is controlled by the third absolute central moment
+Í
+𝑢𝑝𝑢𝑣(1−𝑝𝑢𝑣) (1−𝑝𝑢𝑣)2+𝑝2
+𝑢𝑣
+, which given (𝑆1,𝑆2) is determined
+by the third power sum Í
+𝑢𝑝3
+𝑢𝑣, the first quantity beyond (𝜇, 𝜎2)
+that E-WL does not encode.
+C.6
+End-to-End Preservation under Sketching
+(Sec. 3.4)
+Recall𝑐(𝐺) ∈ZT
+≥0 is the token-count vector,𝐾(𝐺,𝐺′) = ⟨𝑐(𝐺),𝑐(𝐺′)⟩
+the E-WL kernel, and ˜𝜙(𝐺) = 𝑆𝑐(𝐺) the count-sketch with 𝑆𝑗,𝑡=
+𝑠(𝑡) 1[ℎ(𝑡)=𝑗]. The sign function 𝑠and hash ℎsatisfy the standard
+
+
+KDD ’27, August, 2027, San Jose, CA, USA
+Andriotis et al.
+limited-independence assumptions of count-sketch analysis, real-
+ized in practice by a single seeded hash over the token set: (A1) 𝑠
+is four-wise independent with E[𝑠(𝑡)] = 0 and 𝑠(𝑡)2 = 1, (A2) ℎis
+pairwise independent, uniform on [𝑑], (A3) ℎand 𝑠are independent
+(ℎ⊥𝑠).
+Proof of Lemma 3.8 (Expected isometry). Writing 𝑥= 𝑐(𝐺), 𝑦=
+𝑐(𝐺′),
+⟨𝑆𝑥,𝑆𝑦⟩=
+∑︁
+𝑗
+ ∑︁
+𝑡:ℎ(𝑡)=𝑗
+𝑠(𝑡)𝑥𝑡
+  ∑︁
+𝑢:ℎ(𝑢)=𝑗
+𝑠(𝑢)𝑦𝑢
+
+=
+∑︁
+𝑡
+𝑥𝑡𝑦𝑡+
+∑︁
+𝑡≠𝑢
+𝑠(𝑡)𝑠(𝑢) 𝑥𝑡𝑦𝑢1[ℎ(𝑡)=ℎ(𝑢)]
+|                                  {z                                  }
+𝑍
+,
+using 𝑠(𝑡)2 = 1. By (A1) and (A3), E[𝑠(𝑡)𝑠(𝑢)] = 0 for 𝑡≠𝑢, so
+E[𝑍] = 0 and E⟨𝑆𝑥,𝑆𝑦⟩= ⟨𝑥,𝑦⟩= 𝐾(𝐺,𝐺′). Setting 𝑦= 𝑥gives
+E∥˜𝜙(𝐺)∥2 = ∥𝑐(𝐺)∥2. Linearity of 𝑆gives E∥𝑆(𝑥−𝑦)∥2 = ∥𝑥−𝑦∥2.
+□
+Sketch Variance. Proof. Var⟨𝑆𝑥,𝑆𝑦⟩= E[𝑍2]. Expanding 𝑍2 and
+taking E𝑠first, four-wise independence of 𝑠leaves only the index
+pairings {𝑡,𝑢} = {𝑡′,𝑢′} (two cases, both giving a product of squares
+= 1), with Eℎ1[ℎ(𝑡)=ℎ(𝑢)] = 1/𝑑for 𝑡≠𝑢(pairwise independence),
+E[𝑍2] = 1
+𝑑
+∑︁
+𝑡≠𝑢
+ 𝑥2
+𝑡𝑦2
+𝑢+𝑥𝑡𝑦𝑡𝑥𝑢𝑦𝑢
+ = 1
+𝑑
+
+∥𝑥∥2∥𝑦∥2+⟨𝑥,𝑦⟩2−2 Í
+𝑡𝑥2
+𝑡𝑦2
+𝑡
+
+,
+which is the stated equality. Dropping the non-negative last term
+gives the bound.
+□
+Theorem C.2 (Uniform preservation, full statement of the
+main-text remark in Sec. 3.4). For a collection {𝐺1, . . . ,𝐺𝑁} and
+𝜀,𝛿∈(0, 1), using 𝐿= ⌈8 ln(2𝑁2/𝛿)⌉independent count-sketches of
+width𝑤= ⌈12/𝜀2⌉(total dimension𝑑= 𝑤𝐿= 𝑂(𝜀−2 log(𝑁/𝛿))) and
+the median-of-estimates b𝐾, with probability at least 1−𝛿, |b𝐾(𝐺𝑖,𝐺𝑗)−
+𝐾(𝐺𝑖,𝐺𝑗)| ≤𝜀∥𝑐(𝐺𝑖)∥∥𝑐(𝐺𝑗)∥for all 𝑖, 𝑗.
+Proof. A single width-𝑤sketch is unbiased (Lemma 3.8) with vari-
+ance ≤
+1
+𝑤(∥𝑐𝑖∥2∥𝑐𝑗∥2 + 𝐾2
+𝑖𝑗) ≤
+2
+𝑤∥𝑐𝑖∥2∥𝑐𝑗∥2 (the sketch-variance
+bound and Cauchy–Schwarz). Chebyshev gives per-pair failure
+probability ≤2/(𝑤𝜀2) ≤1/6 for 𝑤≥12/𝜀2. The median of 𝐿inde-
+pendent estimates fails only if ≥𝐿/2 of them do. A Chernoff bound
+gives ≤𝑒−𝐿/8 ≤𝛿/𝑁2 for 𝐿≥8 ln(2𝑁2/𝛿). A union bound over the
+≤𝑁2 pairs completes the proof.
+□
+Remark (single-seed deployment). The deployed encoder uses a single
+fixed seed (𝐿= 1). The sketch-variance bound is then the operative
+per-pair guarantee. We do not invoke a single-sketch tail bound
+under a bounded coordinate-mass ratio ∥𝑐(𝐺)∥∞/∥𝑐(𝐺)∥2, since
+a hub-heavy graph or a coarse 𝑁𝑏𝑖𝑛can concentrate mass. The
+deployment relies only on unbiasedness and the 1/𝑑variance.
+Proof of Corollary 3.9 (Separation lift). For a separating pair (𝐺,𝐺′)
+of Theorem 3.6, 𝑐𝜇(𝐺) = 𝑐𝜇(𝐺′) while 𝑐𝐸(𝐺) ≠𝑐𝐸(𝐺′). Since 𝑆is
+a fixed linear map, 𝑆𝑐𝜇(𝐺) = 𝑆𝑐𝜇(𝐺′) deterministically (identical
+sketches on the equated side). On the separating side, the two
+sketches coincide, ˜𝜙𝐸(𝐺) = ˜𝜙𝐸(𝐺′), exactly when the token-count
+difference 𝑐𝐸(𝐺) −𝑐𝐸(𝐺′) lies in the null space ker𝑆= {𝑥: 𝑆𝑥= 0}
+of the sketch. That is, when 𝑆collapses this nonzero difference to
+zero (a sketch collision). By Lemma 3.8 and the sketch-variance
+bound, E∥𝑆(𝑐𝐸(𝐺)−𝑐𝐸(𝐺′))∥2 = Δ := ∥𝑐𝐸(𝐺) −𝑐𝐸(𝐺′)∥2 > 0 with
+100
+10K
+1.0M
+100M
+Number of edges |E|
+0
+20
+40
+60
+80
+100
+Share of E-WL runtime (%)
+P2: mass aggregation
+P5: label building
+P1: label mapping
+P4: vectorize + bin
+P3: bin edges
+Figure 5: E-WL phase breakdown on Network Repository
+graphs. Phase 5 (label building) dominates on small graphs;
+Phase 2 (mass aggregation) becomes the bottleneck above
+∼5M edges.
+variance ≤2Δ2/𝑑, so a collision has small probability over the seed
+but is not guaranteed for one fixed seed. Hence each token-level
+separation of Theorem 3.6 is preserved in the deployed embedding
+with high probability over the seed.
+□
+D
+Computational Bottleneck Ablation
+To understand where E-WL spends its time on real-world graphs,
+we decompose each of the 137 Network Repository runs into five
+phases (cf. Sec.3.5): label mapping (P1), mass aggregation (P2),
+threshold retrieval (P3), normalization and quantization (P4), and
+label building (P5).
+Figure 5 plots the share of E-WL runtime consumed by each
+phase as a function of |𝐸|, using binned medians across all graphs.
+On small graphs (|𝐸| < 10K), Phase 5 (string concatenation and
+MD5 hashing) dominates at 80–90% of runtime, while Phase 2
+(sparse COO mass aggregation) accounts for under 15%. As graphs
+grow, this balance shifts: on the largest graphs (|𝐸| > 10M), Phase 2
+consumes 45–63% of runtime and Phase 5 drops to 33–44%. The
+crossover occurs around |𝐸| ≈5M.
+This shift has a practical implication: Phase 5 is embarrassingly
+parallel (each node’s label depends only on its own neighborhood),
+and our adaptive worker allocation exploits this effectively on
+medium graphs. However, for the largest graphs, further optimiza-
+tion of Phase 2 (the sparse matrix construction) would yield the
+greatest benefit. Phases P1, P3, and P4 remain negligible (< 5%
+combined) at all scales.
+E
+System Optimizations
+Sec. 3.5 described four engineering optimizations that enable E-WL
+to scale: CSR + sparse COO aggregation, parallel label hashing,
+disk-backed corpus, and threshold caching. We now quantify their
+individual contributions on controlled synthetic graphs, isolating
+each optimization’s effect on runtime and memory.
+All experiments use Barabási–Albert graphs (𝑚=50, edge prob-
+abilities ∼U(0.1, 0.9)) with 𝑇=3 WL iterations and 𝑁𝑏𝑖𝑛=8 bins.
+Edge counts range from 48K to 1M. Each configuration runs in an
+isolated subprocess so that peak resident set size (RSS) reflects a
+single variant. We report mean ± std over 3 repetitions.
+
+
+E-WL: Sampling-Free Uncertain Graph Embeddings
+KDD ’27, August, 2027, San Jose, CA, USA
+50K
+100K
+250K
+500K
+1000K
+Number of edges
+0
+5000
+10000
+15000
+20000
+Peak allocation (MiB)
+93x
+Dense aggregation (NetworkX)
+Sparse aggregation (CSR)
+Figure 7: Peak RSS vs. edge count. The NetworkX + dense
+path grows quadratically (21 GiB at ∼1M edges); the CSR +
+sparse COO stack stays under 700 MiB, a 93× reduction.
+1
+2
+4
+8
+16
+Phase-5 workers
+1.0
+1.1
+1.2
+1.3
+1.4
+1.5
+Speedup over serial
+86%
+83%
+77%
+71%
+68%
+Figure 8: Label-hashing parallel scaling (|𝑉|=20,000, 𝑚=10). 16
+workers yield a 1.6× speedup over serial. The percentages
+under the data points note % of time occupied by Phase 5.
+50K
+100K
+250K
+500K
+1000K
+Number of edges
+100
+101
+E-WL extraction time (s)
+4.8x
+Dense aggregation (NetworkX)
+Sparse aggregation (CSR)
+Figure 6: E-WL extraction time vs. edge count. The CSR +
+sparse COO stack provides a 4.8× speedup over the NetworkX
++ dense baseline at ∼1M edges.
+E.1
+CSR + Sparse Mass Aggregation
+Phase 2 aggregates probability-weighted neighbor masses into a
+node-by-label matrix. A dense implementation built on top of Net-
+workX dict-of-dict adjacency allocates a full |𝑉| × |L| array (where
+L is the number of unique labels). Since |L| ≈|𝑉| on these graphs,
+this is quadratic in both time and space. Our optimized path replaces
+both layers jointly: the input graph is held in CSR (row pointers,
+column indices, edge probabilities), and Phase 2 builds the mass
+matrix as a COO sparse matrix from non-zero entries only, reducing
+complexity to 𝑂(|𝐸|). The numbers below therefore measure the
+combined effect of switching from a NetworkX dict-of-dicts + dense
+|𝑉| × |L| matrix to a CSR adjacency + COO mass matrix.
+Runtime (Figure 6). At ∼1M edges, the NetworkX + dense base-
+line requires 23.6 s while the CSR + COO path completes in 4.9 s, a
+4.8× speedup. The gap widens with graph size because the dense
+path’s quadratic cost grows faster than the CSR + COO path’s
+𝑂(|𝐸|) cost.
+Memory (Figure 7). At ∼1M edges (|𝑉|=20,000), the NetworkX
++ dense baseline consumes 21.2 GiB of peak RSS, while the CSR +
+COO path requires only 232 MiB, a 93× reduction. The dense path’s
+quadratic memory growth makes it infeasible beyond moderate
+graph sizes. The CSR + COO path remains practical through the
+entire range tested.
+E.2
+Parallel Label Building
+Phase 5’s string concatenation and MD5 hashing of sorted neighbor
+features is embarrassingly parallel: each node’s label depends only
+on its own neighborhood. We distribute this phase across CPU
+cores using fork-based multiprocessing with copy-on-write shared
+memory for the read-only sparse arrays.
+Figure 8 shows the effect on a BA graph with |𝑉|=20,000 (𝑇=2,
+𝑁𝑏𝑖𝑛=16). Increasing from 1 to 16 workers reduces total E-WL time
+from 2.62 s to 1.62 s, a 1.6× speedup. Phase 5 accounts for 86% of
+serial runtime at this scale, so the end-to-end gain is bounded by
+the serial fraction (Phase 2 aggregation). Returns diminish beyond
+8 workers due to fork and IPC overhead. On larger graphs where
+Phase 2 becomes the bottleneck (cf. Sec. D), further gains require
+optimizing the sparse matrix construction itself.

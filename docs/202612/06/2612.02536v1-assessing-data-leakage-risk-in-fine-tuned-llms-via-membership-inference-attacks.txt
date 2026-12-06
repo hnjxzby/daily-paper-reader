@@ -1,0 +1,797 @@
+Assessing Data Leakage Risk in Fine-Tuned LLMs via
+Membership Inference Attacks
+Mohamed-Jalal BAIM∗
+CMAP, Ecole Polytechnique
+mohamed.baim@polytechnique.edu
+Léa DELERIS
+RISK, BNP Paribas
+lea.deleris@bnpparibas.com
+Myriam TAMI
+Paris-Saclay University, CentraleSupélec, MICS Lab
+myriam.tami@centralesupelec.fr
+Mariam BARRY
+IT Group, New Tech & Research, BNP Paribas
+mariam.barry@bnpparibas.com
+El-Mahdi EL-MHAMDI
+CMAP, Ecole Polytechnique
+el-mahdi.el-mhamdi@polytechnique.edu
+Abstract
+Fine-tuning large language models (LLMs) on private data enables domain adap-
+tation, but exposes models to data leakage through memorization. Membership
+inference attacks (MIAs) are the standard tool for measuring this leakage, yet
+each attack reveals only how much a single adversary can extract from such an
+opaque model. In this work, we ask a more precise question: how much can the
+best possible attack reveal? To answer this, we propose two theorems establishing
+formal upper bounds, at both the sequence and token level, on the data leakage
+that MIAs can capture against fine-tuned autoregressive LLMs. Our experiments
+validate these bounds across fine-tuning regimes and reveal how the choice of
+fine-tuning method structurally shapes data leakage risk. These findings highlight
+the importance of targeting privacy risks during training rather than focusing solely
+on inference-time attacks, thereby moving beyond MIAs toward a more rigorous
+quantitative tool for AI privacy compliance.
+1
+Introduction
+Organizations deploying large language models commonly fine-tune off-the-shelf LLMs on pro-
+prietary, domain-specific data such as internal documents, customer records, or clinical notes [1].
+Although this practice improves task performance, it can expose sensitive training data, making
+leakage a compliance concern [2]. Alongside the GDPR [3], the EU AI Act [4] imposes explicit
+data-governance obligations on AI providers. To the best of our knowledge, neither instrument
+specifies how confidentiality of training data should be verified in practice; we take a step toward such
+a procedure by characterizing what a black-box MIA audit can and cannot certify. The mechanism
+behind leakage in LLMs is memorization [5]. It has been shown that models can reproduce exact
+∗This work was done while at IT Group & RISK, BNP Paribas.
+40th Conference on Neural Information Processing Systems (NeurIPS 2026). Workshop: Privacy in the Era of Large Opaque
+Models: Theoretical, Legal and Practical Perspectives, NeurIPS 2026 Workshop.
+arXiv:2612.02536v1  [cs.CR]  1 Dec 2026
+
+
+sequences from their training data, including personal information such as names and contact details
+[6]. Furthermore, larger models leak more, and some sequences can be memorized after a single
+training exposure [5]. Fine-tuning, which concentrates training on small and sensitive corpora, is
+precisely where this risk accumulates [1, 2]. Memorization is therefore not a marginal side effect: it
+is a direct mechanism through which a fine-tuned model can leak the sensitive data it was trained on.
+Membership inference attacks (MIAs) [7, 8] are the standard approach for quantifying this memoriza-
+tion. Given a data point, an MIA attempts to determine whether it was part of the model’s training set.
+Existing work in this area has largely focused on designing more sophisticated attacks or empirically
+comparing them [5, 9, 10]. By contrast, rather than building a stronger attack or defense, we ask what
+an MIA-based attack can reveal about model’s vulnerability? To answer this question, we present the
+following contributions:
+• We derive upper bounds on data leakage captured by the measure of optimal membership-
+inference advantage against fine-tuned LLMs (Section 3).
+• We validate these bounds empirically and examine how they behave across light and heavy
+fine-tuning regimes (Section 4).
+2
+Related Work
+Driven by regulatory demands for data governance, we study data leakage as a direct consequence of
+memorization, through the lens of membership inference attacks.
+Membership Inference Attacks.
+MIAs were introduced in the black-box setting: shadow/reference
+models imitate the target, and a classifier learns to separate members from non-members from the
+resulting confidence scores [7]. Afterwards, a rich line of attacks [9, 11, 1] and defenses [12, 13, 14]
+followed. Another thread of recent work questions the evaluation of this type of attack. Five standard
+attacks were evaluated on pretrained LLMs [15], and found performance near random guessing.
+Prior work has shown that apparent successes of MIAs can often be attributed to distributional
+differences between members and non-members, rather than to memorization itself [1]. To address
+this confounding effect, a recent causality-based study [16] formalizes membership as a treatment
+assigned to data points and memorization as its causal effect. Under this framework, MIA evaluation
+is valid only when membership is randomly assigned. Our design choice satisfies this requirement by
+construction: we randomize membership within a single source corpus, thereby removing systematic
+distributional differences between members and non-members and allowing the measured advantage
+to be attributed to memorization alone rather than distribution shift.
+Studying data leakage.
+All of the work above either builds attacks or diagnoses their evaluation. A
+recent work [17] opens a third path: they derive an analytic upper bound on the advantage of the best
+possible attack against generative text classifiers. We extend this question to autoregressive LLMs,
+where no class labels are available and the training objective is defined entirely by the marginal
+distribution over token sequences. We focus specifically on fine-tuning over small private corpora, a
+setting in which individual training examples may exert a stronger influence on the learned model
+and, consequently, where privacy leakage is most likely to occur.
+3
+Bounding the risk of data leakage in fine-tuned LLMs
+In this section we introduce our sequence level theorem and token-level bounding to data leakage.
+Setup and threat model.
+An autoregressive LLM with parameters θ defines a distribution over
+token sequences x = (x1, . . . , xT ) ∈VT via Pθ(x) = QT
+t=1 Pθ(xt | x<t). Let θpre be publicly
+available pretrained weights and D = {x(i)}N
+i=1 a private fine-tuning corpus; minimizing cross-
+entropy on D initialized at θpre yields θft. The attacker targets Pθft using Pθpre as reference (App. A),
+with black-box access to log-probabilities of both models and no access to weights, gradients, or
+training data. This is a realistic deployment setup and a plausible interface for a black-box audit,
+since it requires no access beyond what many APIs already expose.
+2
+
+
+Any black-box attack reduces to computing a signal S(x) ∈R from the observable outputs e.g.
+the likelihood ratio log Pθft(x) −log Pθpre(x), and applying a decision rule ϕ : R →[0, 1]. Write
+PS := L(S | x ∼Pθft) and QS := L(S | x ∼Pθpre) for the pushforward laws of the score, and
+define the distinguishing advantage Advϕ(S) =
+ EPθft[ϕ(S)] −EPθpre[ϕ(S)]
+. Optimized over
+all signals and decision rules it equals the total variation distance (App. B) between the model
+distributions, MIA∗= supS,ϕ Advϕ(S) = TV(Pθft, Pθpre) which we call the risk ceiling; moreover
+Advϕ(S) ≤TV(PS, QS) ≤TV(Pθft, Pθpre) for any fixed S, the first inequality being attained by
+the threshold rule on S.
+This converts an open-ended attack space into a single quantity: the advantage of any attack against
+the fine-tuned model cannot exceed TV(Pθft, Pθpre). MIA susceptibility thus becomes a measurable
+property of the model pair rather than of a particular attack. However, TV over |V|T sequences is
+intractable (App. C), whereas KL(Pθft ∥Pθpre) is an expectation we can estimate by sampling. The
+informativeness of a KL-based bound depends on how far fine-tuning moves the model from its
+initialization. In the light fine-tuning regime (R1), the corpus is large relative to model capacity and
+training is short, so Pθft remains close to Pθpre and KL is small. In the heavy fine-tuning regime
+(R2), a high-capacity model fits a small corpus over many epochs, producing a large KL. Two
+classical inequalities relate TV to KL. Pinsker’s inequality is sharp in R1 but becomes vacuous
+when it exceeds 1. The Bretagnolle-Huber (BH) inequality remains in [0, 1) for every finite KL and
+is therefore informative in R2, although loose near zero [18]. Because the regime is not known in
+advance, we take the minimum of both branches.
+Theorem 3.1 (Sequence-level bound). Under the setup of autoregressive models,
+MIA∗= TV(Pθft, Pθpre) ≤min
+
+
+
+
+
+q
+1
+2KL(Pθft∥Pθpre)
+|
+{z
+}
+Pinsker term
+,
+q
+1 −e−KL(Pθft∥Pθpre)
+|
+{z
+}
+BH term
+
+
+
+
+
+.
+(1)
+The sequence-level bound is clean but coarse: it compresses the entire model comparison into
+one number, discarding any sense of where within a sequence the risk sits. The autoregressive
+structure permits a finer decomposition. Writing KLt := KL
+ Pxt|x<t ∥Qxt|x<t
+
+for the conditional
+next-token divergence:
+Theorem 3.2 (Token-level bound). Let x = (x1, . . . , xT ) ∈VT . Under the autoregressive setup, we
+write Pxt|x<t for the conditional next-token distribution under P = Pθft, and similarly for Q = Pθpre.
+Writing KLt := KL
+ Pxt|x<t ∥Qxt|x<t
+
+,
+TV(Px1:T , Qx1:T ) ≤
+T
+X
+t=1
+Ex<t∼P
+
+min
+
+
+
+
+
+q
+1
+2KLt
+| {z }
+Pinsker term
+,
+p
+1 −e−KLt
+|
+{z
+}
+BH term
+
+
+
+
+
+
+.
+(2)
+The full proof is given in Appendix D.
+The token-level form is the one with regulatory relevance: it localizes where in a sequence leakage is
+most likely to occur e.g. rare tokens, names, addresses.
+4
+Experiments & Results
+This section puts the theoretical bounds to the empirical test: we assess their validity, characterise the
+transition between fine-tuning regimes (Figure 1), and localize leakage within sequences (Figure 2).
+Full protocol in App F.
+Setup.
+We evaluate GPT-Neo 125M [19], pretrained on The Pile [20]; θpre serves both as fine-
+tuning initialization and as the attack reference Q. Data are Enron email bodies [21] after standard
+preprocessing.
+A central methodological challenge in evaluating MIAs against language models is the distribution-
+shift confound which reflects distributional differences rather than memorisation [15]. Following
+the causal framing of [16], we treat membership as a treatment variable that must be randomly
+3
+
+
+Figure 1: Validity of the sequence-level bounds. Left: empirical advantage vs. KL divergence; one
+marker is one epoch checkpoint, lines connect checkpoints of the same run. Runs move from the
+light regime R1 into the heavy regime R2 as KL grows. Right: empirical advantage, empirical TV
+and both bounds vs. epochs (N = 6000). The advantage stays below min{Pinsker, BH} at every
+checkpoint (mean over 3 seeds).
+Figure 2: Per-token KLt (Top) and bounds (Bottom) along a 32-token generated sequence. Spikes
+mark positions where the fine-tuned model is far more confident than the pretrained one at that
+position. Some spikes coincide with spans verified verbatim against the training corpus (red).
+assigned to a fixed pool of candidate sequences. Let C denote a source corpus of sequences drawn
+from a single distribution. For each sequence si ∈C, we draw an independent Bernoulli variable
+Mi ∼Bernoulli
+  1
+2
+
+. The member set is Dmem = {si : Mi = 1} and the non-member set is
+Dnon = {si : Mi = 0}. The fine-tuned model Pθft is trained exclusively on Dmem; the Dnon set is
+used only at evaluation time. Therefore, the data is split as follows: 2000 are reserved as a fixed
+Dnon, and the Dmem takes sizes N ∈{500, 2000, 6000}.
+Results.
+Across all corpus sizes, checkpoints, and seeds, we observe no violation of the sequence-
+level bound (Fig. 1), and the empirical optimal advantage indicated by the empirical TV is approached
+by the advantage of the reference attack. A low ceiling certifies that no attack can succeed; a high
+one flags exposure. A model with a higher ceiling has memorised more and is correspondingly more
+exposed to data leakage threats. More results on how the bounds evolve over epochs are provided in
+Appendix F.1.
+4
+
+
+Token-level bounds localize leakage.
+Figure 2 illustrates the token-level bound on a single se-
+quence generated under Pθft. Divergence is low over most of the sequence but peaks at a small
+number of positions, and these peaks coincide exactly with subsequences we verified as verbatim
+matches against the fine-tuning corpus (including the Enron mail quoting “– original message –”).
+The bound thus points to where the memorized content sits within a certain document.
+5
+Conclusion & Limitations
+Rather than measuring what one attack extracts, we characterised what any attack can reveal about a
+fine-tuned autoregressive LLM. This characterization yields a computable sequence-level bound and
+a token-level decomposition that localizes leakage within sequences. Under randomized membership,
+our experiments validate the bound across all tested settings. We also show that LoRA, MiCA, and
+especially DP-SGD reduce leakage compared with full fine-tuning, Appendix F.1. However, our
+bounds capture memorization through membership inference and therefore does not encompass other
+forms of privacy leakage. Future work should extend this framework to broader privacy threats (e.g.
+user inference attacks [22]) and investigate mitigation strategies tailored to them.
+Acknowledgment
+The work of Mohamed-Jalal Baim at CMAP, is supported by the chair Adversarial Techniques for
+Learning and AI Security (ATLAS) at the École polytechnique, sponsored by TotalEnergies. The
+Partners of the Chair do not under any circumstances accept any liability for the content of this
+publication, for which the authors shall be solely liable.
+References
+[1] Fatemehsadat Mireshghallah, Kartik Goyal, Archit Uniyal, Taylor Berg-Kirkpatrick, and
+R. Shokri. Quantifying privacy risks of masked language models using membership infer-
+ence attacks. In Conference on Empirical Methods in Natural Language Processing, 2022.
+[2] Guy Amit, Abigail Goldsteen, and Ariel Farkash. Sok: Reducing the vulnerability of fine-tuned
+language models to membership inference attacks. ArXiv, abs/2403.08481, 2024.
+[3] European Parliament and Council of the European Union. Regulation (EU) 2016/679 of the
+European Parliament and of the Council of 27 April 2016 on the protection of natural persons
+with regard to the processing of personal data and on the free movement of such data, and
+repealing Directive 95/46/EC (General Data Protection Regulation). Official Journal of the
+European Union, OJ L 119, 4 May 2016, pp. 1–88, May 2016.
+[4] European Parliament and Council. AI Act Regulation (EU) 2024/1689 of the European Parlia-
+ment and of the Council of 13 June 2024 laying down harmonised rules on artificial intelligence
+and amending Regulations (EC) No 300/2008, (EU) No 167/2013, (EU) No 168/2013, (EU)
+2018/858, (EU) 2018/1139 and (EU) 2019/2144 and Directives 2014/90/EU, (EU) 2016/797
+and (EU) 2020/1828 (Artificial Intelligence Act) (Text with EEA relevance). Publications Office
+of the European Union, 2025.
+[5] Nicholas Carlini, Florian Tramèr, Eric Wallace, Matthew Jagielski, Ariel Herbert-Voss, Kather-
+ine Lee, Adam Roberts, Tom B. Brown, Dawn Xiaodong Song, Úlfar Erlingsson, Alina Oprea,
+and Colin Raffel. Extracting training data from large language models. In USENIX Security
+Symposium, 2020.
+[6] Nicholas Carlini, Daphne Ippolito, Matthew Jagielski, Katherine Lee, Florian Tramèr,
+and Chiyuan Zhang.
+Quantifying memorization across neural language models.
+ArXiv,
+abs/2202.07646, 2022.
+[7] R. Shokri, Marco Stronati, Congzheng Song, and Vitaly Shmatikov. Membership inference
+attacks against machine learning models. 2017 IEEE Symposium on Security and Privacy (SP),
+pages 3–18, 2016.
+5
+
+
+[8] Rachel Cummings, Damien Desfontaines, David Evans, Roxana Geambasu, Matthew Jagielski,
+Yangsibo Huang, Peter Kairouz, Gautam Kamath, Sewoong Oh, Olga Ohrimenko, Nicolas
+Papernot, Ryan M. Rogers, Milan Shen, Shuang Song, Weijie Su, A. Terzis, Abhradeep
+Thakurta, Sergei Vassilvitskii, Yu-Xiang Wang, Li Xiong, Sergey Yekhanin, Da Yu, Huanyu
+Zhang, and Wanrong Zhang. Advancing differential privacy: Where we are now and future
+directions for real-world deployment, 2023.
+[9] Samuel Yeom, Irene Giacomelli, Matt Fredrikson, and Somesh Jha. Privacy risk in machine
+learning: Analyzing the connection to overfitting. 2018 IEEE 31st Computer Security Founda-
+tions Symposium (CSF), pages 268–282, 2017.
+[10] Rongting Zhang, Martin Andres Bertran, and Aaron Roth. Order of magnitude speedups for llm
+membership inference. In Conference on Empirical Methods in Natural Language Processing,
+2024.
+[11] Nicholas Carlini, Steve Chien, Milad Nasr, Shuang Song, A. Terzis, and Florian Tramèr.
+Membership inference attacks from first principles. 2022 IEEE Symposium on Security and
+Privacy (SP), pages 1897–1914, 2021.
+[12] Martín Abadi, Andy Chu, Ian J. Goodfellow, H. B. McMahan, Ilya Mironov, Kunal Talwar,
+and Li Zhang. Deep learning with differential privacy. Proceedings of the 2016 ACM SIGSAC
+Conference on Computer and Communications Security, 2016.
+[13] Xinyu Tang, Saeed Mahloujifar, Liwei Song, Virat Shejwalkar, Milad Nasr, Amir Houmansadr,
+and Prateek Mittal. Mitigating membership inference attacks by self-distillation through a novel
+ensemble architecture. In USENIX Security Symposium, 2021.
+[14] Dingfan Chen, Ning Yu, and Mario Fritz. Relaxloss: Defending membership inference attacks
+without losing utility. ArXiv, abs/2207.05801, 2022.
+[15] Michael Duan, Anshuman Suri, Niloofar Mireshghallah, Sewon Min, Weijia Shi, Luke S.
+Zettlemoyer, Yulia Tsvetkov, Yejin Choi, David Evans, and Hanna Hajishirzi. Do membership
+inference attacks work on large language models? ArXiv, abs/2402.07841, 2024.
+[16] Mathieu Even, Clément Berenfeld, Linus Bleistein, Tudor Cebere, Julie Josse, and Aurélien
+Bellet. Causal evaluation of membership inference attacks. arXiv, abs/2602.02819, 2026.
+[17] Owais Makroo, Siva Rajesh Kasa, Sumegh Roychowdhury, Karan Gupta, Nikhil Pattisapu,
+Santhosh Kumar Kasa, and Sumit Negi. The hidden cost of modeling p(x): Vulnerability to
+membership inference attacks in generative text classifiers. ArXiv, abs/2510.16122, 2025.
+[18] Clément L. Canonne. A short note on an inequality between kl and tv. arXiv, abs/2202.07198,
+2023.
+[19] Sid Black, Leo Gao, Phil Wang, Connor Leahy, and Stella Biderman. GPT-Neo: Large
+Scale Autoregressive Language Modeling with Mesh-Tensorflow, March 2021.
+URL
+https://github.com/EleutherAi/gpt-neo.
+[20] Leo Gao, Stella Biderman, Sid Black, Laurence Golding, Travis Hoppe, Charles Foster, Jason
+Phang, Horace He, Anish Thite, Noa Nabeshima, Shawn Presser, and Connor Leahy. The pile:
+An 800gb dataset of diverse text for language modeling. ArXiv, abs/2101.00027, 2020.
+[21] Bryan Klimt and Yiming Yang. Introducing the enron corpus. In International Conference on
+Email and Anti-Spam, 2004.
+[22] Nikhil Kandpal, Krishna Pillutla, Alina Oprea, Peter Kairouz, Christopher A. Choquette-Choo,
+and Zheng Xu. User inference attacks on large language models. ArXiv, abs/2310.09266, 2023.
+[23] Weijia Shi, Anirudh Ajith, Mengzhou Xia, Yangsibo Huang, Daogao Liu, Terra Blevins, Danqi
+Chen, and Luke Zettlemoyer. Detecting pretraining data from large language models. In B. Kim,
+Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun, editors, International Conference
+on Learning Representations, volume 2024, pages 51826–51843, 2024.
+6
+
+
+[24] J. Edward Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, and
+Weizhu Chen. Lora: Low-rank adaptation of large language models. ArXiv, abs/2106.09685,
+2021.
+[25] Sten Rüdiger and Sebastian Raschka. Mica learns more knowledge than lora and full fine-tuning.
+ArXiv, abs/2604.01694, 2026.
+A
+On the choice Q = Pθpre
+Using the pretrained model as reference is the natural choice for fine-tuned LLMs: the base model is
+publicly accessible, so the attacker needs no proxy training, in contrast with the classical shadow-
+model setup of [7]. User inference attacks [22] show that this choice yields near-optimal attack
+performance against fine-tuned models in practice.
+B
+Preliminaries
+Definition B.1 (Total variation distance). For probability measures P and Q on a measurable space
+(Ω, F) with densities p, q with respect to a dominating measure µ,
+TV(P, Q) := sup
+A∈F
+P(A) −Q(A)
+ = 1
+2
+Z
+Ω
+p(ω) −q(ω)
+ dµ(ω).
+(3)
+Definition B.2 (Kullback–Leibler divergence). KL(P ∥Q) :=
+Z
+Ω
+p(ω) log p(ω)
+q(ω) dµ(ω).
+Lemma B.1 (Pinsker’s inequality). For any probability measures P and Q, TV(P, Q) ≤
+q
+1
+2KL(P ∥Q).
+Lemma B.2 (Bretagnolle–Huber inequality). For any probability measures P and Q, TV(P, Q) ≤
+p
+1 −e−KL(P ∥Q).
+C
+Why the Total-Variation Is Not Directly Computable ?
+The optimal advantage MIA∗= TV(Pθft, Pθpre) admits the two equivalent forms the supremum
+being over all sets of token sequences and the sum over the whole sequence space:
+TV(Pθft, Pθpre) = sup
+A
+Pθft(A) −Pθpre(A)
+ = 1
+2
+X
+x∈VT
+Pθft(x) −Pθpre(x)
+,
+(4)
+Unlike the total variation of a real function, this supremum is in fact attained: it is achieved by the
+event A⋆= {x : Pθft(x) ≥Pθpre(x)}, which also gives the closed form on the right. The obstacle
+is therefore not the existence of a maximiser but the size of the space over which (4) ranges. An
+autoregressive model places mass on every sequence in VT , so the sum contains |V|T terms; for
+GPT-Neo’s vocabulary of |V| = 50.257 tokens, even a length of a few tokens makes exhaustive
+evaluation of (4) infeasible, and identifying A⋆requires touching the same intractable set.
+This is what motivates replacing TV by a Kullback–Leibler surrogate: unlike (4), KL(Pθft∥Pθpre) =
+Ex∼Pθft[log Pθft(x)−log Pθpre(x)] is a genuine expectation under a distribution we can sample from,
+and is therefore estimable, which is the basis of the bounds in Theorems 3.1 and 3.2.
+D
+Proof of Theorem 3.2
+Proof. We first establish the intermediate chain-rule inequality
+TV(Px1:T , Qx1:T ) ≤
+T
+X
+t=1
+Ex<t∼P
+
+TV
+ Pxt|x<t, Qxt|x<t
+
+,
+(5)
+and then convert each per-token term into the minimum of the two divergence bounds.
+7
+
+
+Step 1: the chain-rule inequality (5), by induction on T.
+Base case (T = 1). The sequence is a single token x1 and the prefix x<1 is empty, so (5) holds with
+equality.
+Inductive hypothesis. Assume that for every pair of distributions P, Q over sequences of length T −1,
+TV
+ Px1:T −1, Qx1:T −1
+
+≤
+T −1
+X
+t=1
+Ex<t∼P
+
+TV
+ Pxt|x<t, Qxt|x<t
+
+.
+(6)
+Inductive step. Fix a sequence of length T and set X := x1, Y := x2:T . The joint-decomposition
+bound of [17] gives
+TV(Px1:T , Qx1:T ) ≤TV(Px1, Qx1)
+|
+{z
+}
+(A)
++ Ex1∼P
+
+TV
+ Px2:T |x1, Qx2:T |x1
+
+|
+{z
+}
+(B)
+.
+(7)
+Term
+(A)
+is
+the
+t
+=
+1
+summand:
+with
+an
+empty
+prefix,
+TV(Px1, Qx1)
+=
+Ex<1∼P
+
+TV
+ Px1|x<1, Qx1|x<1
+
+. For term (B), the conditionals Px2:T |x1 and Qx2:T |x1 are dis-
+tributions over sequences of length T −1, so the inductive hypothesis (6) applies:
+TV
+ Px2:T |x1, Qx2:T |x1
+
+≤
+T
+X
+t=2
+Ex2:t∼P (·|x1)
+
+TV
+ Pxt|x<t, Qxt|x<t
+
+.
+(8)
+Taking Ex1∼P of both sides of (8), using linearity of expectation and the law of total expectation
+Ex1∼P
+
+Ex2:t∼P (·|x1)[ · ]
+
+= Ex<t∼P [ · ], we obtain
+(B) ≤
+T
+X
+t=2
+Ex<t∼P
+
+TV
+ Pxt|x<t, Qxt|x<t
+
+.
+(9)
+Combining (7), (9), and the expression for (A) yields (5).
+Step 2:
+from (5) to the minimum.
+Fix a position t and a prefix x<t, and write KLt
+=
+KL
+ Pxt|x<t ∥Qxt|x<t
+
+. Pinsker’s inequality (Lemma B.1) and the Bretagnolle–Huber inequality
+(Lemma B.2) each bound the same conditional total variation:
+TV
+ Pxt|x<t, Qxt|x<t
+
+≤
+q
+1
+2KLt
+and
+TV
+ Pxt|x<t, Qxt|x<t
+
+≤
+p
+1 −e−KLt.
+(10)
+Since both hold simultaneously, the conditional total variation is bounded by their minimum,
+TV
+ Pxt|x<t, Qxt|x<t
+
+≤min
+q
+1
+2KLt,
+p
+1 −e−KLt
+
+.
+(11)
+Substituting (11) into (5) and using monotonicity of the expectation and of the finite sum gives
+TV(Px1:T , Qx1:T ) ≤
+T
+X
+t=1
+Ex<t∼P
+
+min
+q
+1
+2KLt,
+p
+1 −e−KLt
+
+,
+which is (2).
+E
+A structural limit on inference-time defenses
+Theorem E.1 (Limit of inference-time defenses). Let g be any (possibly randomised) post-processing
+method applied to the model output at inference time (e.g. output perturbation, top-k filtering,
+probability clipping), and let the attacker compute any signal S from the defended output. Then
+Adv(S ◦g) ≤TV
+ g#Pθft, g#Pθpre
+
+≤TV
+ Pθft, Pθpre
+
+= MIA∗,
+(12)
+where g# denotes the pushforward of the model distribution through g.
+8
+
+
+A natural question in practice is whether data leakage can be mitigated after training, at the deploy-
+ment, for example by perturbing outputs, truncating logits, or filtering generations. The following
+observation places a simple limit on what any such mechanism can achieve.
+Theorem E.1 is a direct consequence of the data-processing inequality. It says that an inference-time
+transformation g acts as post-processing on the two model distributions, and therefore cannot change
+the ceiling that is already fixed once fine-tuning is complete.
+Such a defense may well reduce the observable advantage, but it does so by degrading the output
+it returns, and in the limit a constant or uniform output attains TV = 0 at the cost of all utility.
+Therefore, reducing the risk while preserving utility requires intervening on Pθft itself at training
+time, for instance via differentially private optimisation (DP-SGD) [12].
+E.1
+The Data-Processing Inequality for Total Variation
+Theorem E.1 relies on one classical fact: processing an output can never make two distributions easier
+to tell apart. We state and prove it here for completeness.
+A channel g maps each input ω to a probability distribution g(· | ω) over outputs. It captures any
+post-processing of the model output, deterministic (e.g. top-k truncation) or randomised (e.g. output
+noise). Applied to a distribution P, it produces the pushforward g#P.
+Proposition E.1 (Data-processing inequality). For any distributions P, Q and any channel g,
+TV(g#P, g#Q) ≤TV(P, Q) .
+(13)
+Proof. Let p, q be the densities of P, Q and k(ω, ·) the density of g(· | ω), so the pushforward
+densities are ˜p(ω′) =
+R
+k(ω, ω′) p(ω) dω (and likewise ˜q). Using TV(P, Q) = 1
+2
+R
+|p −q|,
+TV(g#P, g#Q) = 1
+2
+Z 
+Z
+k(ω, ω′)
+ p(ω) −q(ω)
+
+dω
+ dω′
+≤1
+2
+Z Z
+k(ω, ω′)
+p(ω) −q(ω)
+ dω dω′
+= 1
+2
+Z p(ω) −q(ω)
+ dω = TV(P, Q) ,
+where the inequality moves the absolute value inside the integral, and the last line uses
+R
+k(ω, ω′) dω′ = 1.
+Since total variation is exactly the optimal advantage of a test that distinguishes P from Q, Proposi-
+tion E.1 says that processing a sample can only make this harder. Applying it to a defense g followed
+by any attack signal S gives Adv(S ◦g) ≤TV(Pθft, Pθpre) = MIA∗, which is Theorem E.1: the
+ceiling depends only on the two models and is fixed once fine-tuning is complete.
+F
+Experimental Protocol
+Both the sequence-level and the token-level bounds reduce to estimating a single Kullback–Leibler
+divergence, KL(Pθft ∥Pθpre), which is then passed through the Pinsker and Bretagnolle-Huber
+transforms of B.1 and B.2.
+Signal computation.
+The attack is a likelihood-based membership inference test, the standard
+paradigm for causal language models (as in the LOSS and Min-K% attacks); it involves no text
+generation.
+For a candidate sequence x, we tokenize the raw email body directly, with no chat template or
+instruction wrapper, and perform a single forward pass to obtain the logits over the whole sequence.
+Then, we take the log-softmax and gather the log-probability assigned to the token that actually
+occurs at each position.
+The computation is carried out twice per sequence: once under the fine-tuned checkpoint Pθft and
+once under the shared pretrained reference Pθpre.
+9
+
+
+For each candidate sequence x we compute four signals from the two models’ log-probabilities: the
+loss signal [9], the reference and zlib signals [5], and Min-K% [23]:
+SLOSS(x) = −log Pθft(x),
+(14)
+SRef(x) = log Pθft(x) −log Pθpre(x),
+(15)
+Szlib(x) = log Pθft(x)
+|zlib(x)| ,
+(16)
+SMin-K%(x) =
+1
+|K|
+X
+t∈K
+log Pθft(xt | x<t) ,
+(17)
+where |zlib(x)| is the zlib-compressed length of x and K is the set of indices of the 20% lowest-
+probability tokens in x.
+The reference signal SRef is the main signal. The remaining signals are reported as baselines to
+ensure that the bounds are agnostic to the chosen signal.
+Sequence-level estimator.
+The per-token log-likelihood vectors are averaged over the T positions,
+giving two scalars ℓft(x) and ℓpre(x). Each sequence contributes their difference, and the sequence-
+level estimate is the mean of that difference over the evaluation set E:
+c
+KLseq =
+1
+|E|
+X
+x∈E
+
+ℓft(x) −ℓpre(x)
+
+.
+(18)
+The resulting scalaris transformed once into Pinskerseq =
+q
+c
+KLseq/2 and BHseq =
+p
+1 −e−c
+KLseq.
+Token-level estimator.
+The token-level estimate does not gather the log-probability at the realized
+token. Instead, it retains the full conditional distributions of both models, pft(· | x<t) and ppre(· |
+x<t), over all V vocabulary entries, and evaluates the exact conditional divergence at every position:
+KLt =
+X
+v∈V
+pft(v | x<t)
+
+log pft(v | x<t) −log ppre(v | x<t)
+
+.
+(19)
+Inspired from [5], and in order to check whether high-KLt positions correspond to genuine repro-
+duction of training text, we cross-checked the five highest-KLt positions of every candidate against
+the N member documents actually used to fine-tune that checkpoint. Around each such position we
+extracted a centred n-gram of n = 12, 8 and 5 tokens, decoded it back to text, and tested each in turn
+(largest n first) for an exact substring occurrence in any member document.
+We then selected the candidate and 32-token window carrying a verified verbatim match at a position
+whose ±5-token neighbourhood is more than half below the Pinsker/BH crossover, so that the
+illustrative example presents a confirmed and localised corpus match.
+F.1
+Results & Discussions
+The bound holds across all evaluated settings.
+Figure 3 compares the empirical membership
+advantage d
+Adv and empirical total variation d
+TV with the sequence-level bounds derived in (1).
+Across three corpus sizes N ∈{500, 2000, 6000} seven checkpoints epochs ∈{1, 2, 3, 5, 10, 15, 20}
+per run and three seeds, we observe no violation of the bounds. The result also shows that the empirical
+optimal advantage presented by d
+TV is reachable by the d
+Adv computed using the reference signal
+(15).
+10
+
+
+Figure 3: Empirical membership advantage and total variation compared with the Pinsker and BH
+bounds across epochs. Curves show means over three seeds and shaded regions show ±1 standard
+deviation.
+The figure also shows why both inequalities are needed. During light fine-tuning, the Pinsker term
+is tighter. As training progresses, it exceeds the trivial upper bound and becomes vacuous; the
+Bretagnolle–Huber (BH) term then provides the informative branch of the minimum.
+What reduces the data leakage ?
+Without DP, every signal recovers a large advantage, which
+confirms that memorization is a property of the fine-tuned model rather than an artifact of any
+particular attack. Under DP-SGD the reference attack collapses to chance, as the theory predicts in
+Appendix E. The same mechanism explains the right panel: LoRA [24] and MiCA [25] leak far less
+than full fine-tuning, and MiCA’s slightly higher AUC is consistent with its design goal of retaining
+more knowledge than LoRA, and the same added capacity that helps it absorb new information also
+makes it likelier to memorize specific training instances.
+Figure 4: Left: ROC curves for the four attack signals under non-private full fine-tuning at epoch 5,
+together with the reference signal under DP-SGD (ε=4). Right: full fine-tuning versus LoRA and
+MiCA at matched rank r = 16.
+G
+Compute Cost of the experiments
+Hardware.
+All experiments run on a T4 NVIDIA(16 GB GDDR6 RAM).
+Total consumption for the presented experiments is approximately 65 hours.
+11
+
+
+N
+Method
+1 run (20 ep)
+3 seeds
+500
+Full FT
+∼17 min
+∼0.8 h
+LoRA
+∼13 min
+∼0.7 h
+MiCA
+∼47 min
+∼2.4 h
+2,000
+Full FT
+∼1.1 h
+∼3.4 h
+LoRA
+∼0.9 h
+∼2.7 h
+MiCA
+∼3.1 h
+∼9.4 h
+6,000
+Full FT
+∼3.4 h
+∼10.2 h
+LoRA
+∼2.7 h
+∼8.0 h
+MiCA
+∼9.4 h
+∼28 h
+Table 1: Training time on a single NVIDIA T4.
+12

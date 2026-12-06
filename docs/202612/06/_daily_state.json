@@ -1,0 +1,313 @@
+{
+  "date": "20261206",
+  "date_label": "",
+  "generated_at": "2026-12-06 00:40:19 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.02536v1",
+      "route": "202612/06/2612.02536v1-assessing-data-leakage-risk-in-fine-tuned-llms-via-membership-inference-attacks",
+      "title": "Assessing Data Leakage Risk in Fine-Tuned LLMs via Membership Inference Attacks",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 9.0,
+      "evidence": "成员推理评估数据泄露",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.00859v1",
+      "route": "202612/06/2612.00859v1-spar-sparse-space-poisoning-attack-on-retrieval-augmented-generation-systems",
+      "title": "SPAR: Sparse-space Poisoning Attack on Retrieval-Augmented Generation Systems",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "针对RAG知识库的投毒攻击",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.00864v1",
+      "route": "202612/06/2612.00864v1-a-persuaded-agent-cannot-persuade-the-checker-verified-differential-privacy-configuration-by-llm-agents-under-malicious-requesters",
+      "title": "A Persuaded Agent Cannot Persuade the Checker: Verified Differential Privacy Configuration by LLM Agents under Malicious Requesters",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "恶意请求者通过备注字段实施提示注入",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.01883v1",
+      "route": "202612/06/2612.01883v1-who-is-in-the-image-benchmarking-any-identity-anonymization-in-multimodal-large-language-models",
+      "title": "Who Is in the Image? Benchmarking Any Identity Anonymization in Multimodal Large Language Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "多模态大模型身份泄露与匿名化",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05070v1",
+      "route": "202612/06/2612.05070v1-system-prompt-extraction-against-vision-language-models",
+      "title": "System Prompt Extraction against Vision-Language Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "恶意查询提取视觉语言模型系统提示",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05484v1",
+      "route": "202612/06/2612.05484v1-can-llm-agents-program-model-safety-exploring-autonomous-safety-control-in-weight-space",
+      "title": "Can LLM Agents Program Model Safety? Exploring Autonomous Safety Control in Weight Space",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "权重空间自主安全控制",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05583v1",
+      "route": "202612/06/2612.05583v1-sok-understanding-the-gap-between-jailbreak-evaluation-scores-and-attack-effectiveness",
+      "title": "SoK: Understanding the Gap Between Jailbreak Evaluation Scores and Attack Effectiveness",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "越狱攻击评估与有效性度量的系统化梳理",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05693v1",
+      "route": "202612/06/2612.05693v1-safety-critical-parameters-in-llms-and-mllms-identification-characterization-and-intervention",
+      "title": "Safety-Critical Parameters in LLMs and MLLMs: Identification, Characterization, and Intervention",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "安全关键参数识别与干预",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05728v1",
+      "route": "202612/06/2612.05728v1-enhanced-two-phase-membership-inference-attacks-on-large-language-models",
+      "title": "Enhanced Two-Phase Membership Inference Attacks on Large Language Models",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "揭示大模型训练数据隐私泄露的成员推理攻击",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2611.41162v1",
+      "route": "202612/06/2611.41162v1-from-textual-outputs-to-probabilistic-signatures-robust-black-box-model-ownership-verification",
+      "title": "From Textual Outputs to Probabilistic Signatures: Robust Black-Box Model Ownership Verification",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "基于指纹的模型窃取与所有权验证",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05336v1",
+      "route": "202612/06/2612.05336v1-slae-sparse-locality-aware-editing-for-safety-aligned-mllms",
+      "title": "SLAE: Sparse Locality-Aware Editing for Safety-Aligned MLLMs",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "通过编辑修复多模态大模型视觉安全失效的防御方法",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.05620v1",
+      "route": "202612/06/2612.05620v1-the-binary-speaks-fine-tuning-a-vision-language-model-to-identify-and-describe-malware-from-its-bytes",
+      "title": "The Binary Speaks: Fine-Tuning a Vision-Language Model to Identify and Describe Malware from its Bytes",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "用微调视觉语言模型从字节图像识别恶意软件家族",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.00801v1",
+      "route": "202612/06/2612.00801v1-tree-constrained-adaptive-coverage-search-for-knowledge-extraction-attacks-against-retrieval-augmented-generation",
+      "title": "Tree-Constrained Adaptive Coverage Search for Knowledge Extraction Attacks against Retrieval-Augmented Generation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "知识抽取攻击恢复RAG敏感语料",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.00836v1",
+      "route": "202612/06/2612.00836v1-now-you-see-it-now-you-dont-manipulating-perception-and-attention-in-code-vulnerability-detection-llm-agents",
+      "title": "Now You See It, Now You Don't: Manipulating Perception and Attention in Code Vulnerability Detection LLM Agents",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "操纵基于LLM的代码漏洞检测智能体的对抗攻击",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.01078v1",
+      "route": "202612/06/2612.01078v1-from-dilution-to-alignment-understanding-and-mitigating-long-context-safety-degradation",
+      "title": "From Dilution to Alignment: Understanding and Mitigating Long-Context Safety Degradation",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "缓解大模型长上下文安全退化",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.02259v1",
+      "route": "202612/06/2612.02259v1-copied-and-perturbed-a-string-based-likelihood-ratio-membership-inference-attack-on-llm-in-context-table-synthesis",
+      "title": "Copied and Perturbed: A String-Based Likelihood-Ratio Membership Inference Attack on LLM In-Context Table Synthesis",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对LLM合成数据的成员推断隐私攻击",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.02513v1",
+      "route": "202612/06/2612.02513v1-forensic-visibility-of-malicious-model-context-protocol-mcp-servers-an-empirical-study-across-agent-and-kernel-trust-boundaries",
+      "title": "Forensic Visibility of Malicious Model Context Protocol (MCP) Servers: An Empirical Study Across Agent and Kernel Trust Boundaries",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "恶意MCP服务器使大模型智能体面临凭据窃取与诱导泄露",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.02865v1",
+      "route": "202612/06/2612.02865v1-what-gets-lost-in-the-mix-revisiting-the-universal-refusal-direction-under-multilingual-blending",
+      "title": "What Gets Lost in the Mix: Revisiting the Universal Refusal Direction under Multilingual Blending",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "多语言混合攻击削弱安全拒绝方向",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    },
+    {
+      "paper_id": "2612.03503v1",
+      "route": "202612/06/2612.03503v1-e-wl-sampling-free-uncertain-graph-embeddings",
+      "title": "E-WL: Sampling-Free Uncertain Graph Embeddings",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向图结构数据的免训练整图嵌入学习",
+      "first_seen_at": "2026-12-06 00:40:19 UTC",
+      "updated_at": "2026-12-06 00:40:19 UTC"
+    }
+  ]
+}

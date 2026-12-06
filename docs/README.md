@@ -48,7 +48,7 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-05</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-06</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
     <strong class="dpr-home-dashboard-count">共 19 篇</strong>
@@ -58,7 +58,7 @@
     <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>7</dd></div>
     <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>12</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-05 02:12:37 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-06 00:40:19 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,7 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日共筛选 19 篇论文，精读 7 篇，重点聚焦基于大语言模型（LLM）的恶意软件检测防御与提示注入系统性风险。最值得看的是两篇 9.0 分精读：一项研究用 LLM 重构代码，加固基于 FCG 的恶意软件检测器，以抵御 Android 变形变种；另一项系统拆解了 LLM 工具中提示注入的威胁模型与缓解策略。普通读者可先读这两篇精读文章中的威胁模型与防御结论，再结合速读中的评估审计类工作，建立对攻防全貌的基本判断。</p>
+<p>今日完成19篇AI安全论文筛选，精读7篇、速读12篇，重点覆盖微调模型数据泄露与RAG投毒攻击。最值得关注的是《Assessing Data Leakage Risk in Fine-Tuned LLMs via Membership Inference Attacks》（9.0分）揭示的微调数据泄露风险，以及《SPAR》（8.0分）提出的稀疏空间RAG投毒手法。普通读者可优先了解成员推断攻击原理，并在使用微调或RAG系统时留意训练数据与检索库的隐私和投毒防护。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -81,9 +81,9 @@
     <strong class="dpr-home-dashboard-count">7 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Defending FCG-Based Malware Detectors Against Metamorphic Android Variants via LLM-Powered Code Refactoring">Defending FCG-Based Malware Detectors Against Metamorphic Android Variants via LLM-Powered Code Refactoring</span></li><li><span class="dpr-home-dashboard-paper-title" title="Prompt Injection as a Systemic Vulnerability in LLM-Based Tools: Threat Models, Empirical Analysis, and Mitigation Strategies">Prompt Injection as a Systemic Vulnerability in LLM-Based Tools: Threat Models, Empirical Analysis, and Mitigation Strategies</span></li><li><span class="dpr-home-dashboard-paper-title" title="Paper2Skill: Compiling Jailbreak Research into Reusable and Evidence-Grounded Evaluation Skills">Paper2Skill: Compiling Jailbreak Research into Reusable and Evidence-Grounded Evaluation Skills</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Assessing Data Leakage Risk in Fine-Tuned LLMs via Membership Inference Attacks">Assessing Data Leakage Risk in Fine-Tuned LLMs via Membership Inference Attacks</span></li><li><span class="dpr-home-dashboard-paper-title" title="SPAR: Sparse-space Poisoning Attack on Retrieval-Augmented Generation Systems">SPAR: Sparse-space Poisoning Attack on Retrieval-Augmented Generation Systems</span></li><li><span class="dpr-home-dashboard-paper-title" title="A Persuaded Agent Cannot Persuade the Checker: Verified Differential Privacy Configuration by LLM Agents under Malicious Requesters">A Persuaded Agent Cannot Persuade the Checker: Verified Differential Privacy Configuration by LLM Agents under Malicious Requesters</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>6</strong></span><span class="dpr-home-dashboard-tag">gnn-malware <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>7</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -94,7 +94,7 @@
     <strong class="dpr-home-dashboard-count">12 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Retokenization Reveals the Gap Between Semantics and Behavior">Retokenization Reveals the Gap Between Semantics and Behavior</span></li><li><span class="dpr-home-dashboard-paper-title" title="JailFlowEval: A Workflow-Safety Benchmark for LLM-Driven Enterprise Service Workflows">JailFlowEval: A Workflow-Safety Benchmark for LLM-Driven Enterprise Service Workflows</span></li><li><span class="dpr-home-dashboard-paper-title" title="What Do Evaluations of LLM Defenses Report? An Audit of Papers on Jailbreak and Prompt Injection Defenses">What Do Evaluations of LLM Defenses Report? An Audit of Papers on Jailbreak and Prompt Injection Defenses</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Safety-Critical Parameters in LLMs and MLLMs: Identification, Characterization, and Intervention">Safety-Critical Parameters in LLMs and MLLMs: Identification, Characterization, and Intervention</span></li><li><span class="dpr-home-dashboard-paper-title" title="Enhanced Two-Phase Membership Inference Attacks on Large Language Models">Enhanced Two-Phase Membership Inference Attacks on Large Language Models</span></li><li><span class="dpr-home-dashboard-paper-title" title="From Textual Outputs to Probabilistic Signatures: Robust Black-Box Model Ownership Verification">From Textual Outputs to Probabilistic Signatures: Robust Black-Box Model Ownership Verification</span></li></ul>
   </div>
   <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>10</strong></span><span class="dpr-home-dashboard-tag">gnn-malware <strong>2</strong></span></div>
 </section>

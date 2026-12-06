@@ -1,0 +1,4943 @@
+Copied and Perturbed: A String-Based Likelihood-Ratio
+Membership Inference Attack on LLM In-Context Table Synthesis
+Joshua Ward
+University of California, Los Angeles
+Los Angeles, California, USA
+Haoyuan Cheng
+New York University
+New York, New York, USA
+Yue Zhang
+University of Utah
+Salt Lake City, Utah, USA
+Guang Cheng
+University of California, Los Angeles
+Los Angeles, California, USA
+Abstract
+Large Language Models (LLMs) have recently been shown to be
+excellent generators of tabular synthetic data for small training
+datasets through in-context learning. Privacy audits of tabular syn-
+thetic data, however, largely rely on Membership Inference Attacks
+(MIAs) that search for overly dense regions of the feature space.
+LLMs instead generate a table as text: they memorize the categori-
+cal values and digit patterns of their context and often reproduce
+them with small numeric perturbations, a signal that feature-space
+attacks can miss. We propose the String Likelihood Ratio Attack
+(String-LRA), a no-box MIA that targets string memorization and
+perturbation in LLM-generated tabular data. String-LRA uses char-
+acter and digit Witten–Bell Character Tries fit on a reference sample
+to estimate a likelihood ratio that weighs whether the values of
+a synthetic row were reproduced from a target record, exactly or
+within a neighborhood of its numeric strings, or drawn from the
+population by chance. In a benchmark of nine generators and 34
+datasets, String-LRA outperforms existing string-space attacks
+and the strongest corresponding baseline among ten feature-space
+attacks for AUC on every generator. In ablations, we find that
+String-LRA is insensitive to hyperparameters, needs only a small
+reference sample to achieve most of its advantage and runs in about
+a second of CPU time, is model agnostic, and, at the shadow bud-
+get we test, matches shadow-model attacks that assume generator
+access and a much greater computational budget. We further use
+String-LRA to show that LLMs behaviorally differ in whether
+they copy values exactly or perturb them, and that many common
+defenses offer little protection against the attack.
+Keywords
+membership inference, synthetic data, large language models, in-
+context learning, tabular data, privacy auditing
+1
+Introduction
+Synthetic data are often released to support analysis without di-
+rectly disclosing the records from which they were generated. Large
+language models (LLMs) have recently expanded this approach to
+small tabular datasets: a data holder can serialize a limited number
+of records in a prompt and generate additional rows with the same
+schema and statistical characteristics. Such in-context generation
+requires no model training and is therefore attractive when con-
+ventional tabular generators are difficult to fit or there is limited
+training data. Recent work has applied this approach to synthetic
+health records [20, 25, 34], advocated LLMs for health-data synthe-
+sis more broadly [33], and used them to augment scarce labeled
+data [22, 31].
+However, the absence of training does not imply the absence
+of privacy risk. Records in the prompt form the generator’s con-
+text and may influence its output at the level of complete rows,
+individual fields, or character sequences. This issue is especially
+important for small datasets, where each record constitutes a sub-
+stantial fraction of the context. Moreover, membership can itself be
+sensitive: learning that a person appears in a clinic, benefit program,
+or other narrowly defined dataset may disclose information even
+when no complete record is reconstructed. Membership inference
+attacks (MIAs) therefore provide a standard empirical instrument
+for auditing synthetic-data releases [19, 32, 36].
+Existing MIAs for tabular synthetic data primarily operate in
+feature space [7, 19, 36, 37, 42]. They encode each record as a nu-
+merical vector and detect membership through proximity to the
+release or excess synthetic density near the target. This abstraction
+is natural for generators that model tabular records directly in fea-
+ture space. An LLM, however, usually generates a serialized record
+autoregressively as text. Its output may preserve a rare categorical
+value, a distinctive digit sequence, or several fields from a context
+record without reproducing the entire feature vector. Conventional
+distances do not distinguish an exact match on a rare value from a
+coincidental match on a common value, and record-level density
+estimates can dilute the evidence from one reproduced field with
+variation in the remaining fields.
+LevAtt [39] was the first attack to address this mismatch directly
+by comparing serialized target and synthetic records with the Lev-
+enshtein edit distance under a no-box threat model. Its results,
+together with the in-context privacy evaluation of Byun et al. [2],
+demonstrate that string-space leakage is relevant to LLM-based
+tabular generation and that this regime can induce extreme privacy
+leakage in the form of context example identification. While the
+results of LevAtt are impressive, edit distance remains a heuristic
+privacy score, and its main weakness is how it treats numbers. It
+treats the distance between strings uniformly, in units of one edit,
+which may not capture a generator’s perturbation or memorization
+tendencies. It also has no notion of how common a value, or a value
+near it, is in the population. As a result, it cannot distinguish strong
+evidence of memorization from a match that is likely to occur by
+chance.
+We address this limitation with the String Likelihood Ratio At-
+tack (String-LRA), a no-box MIA for released tabular data. Instead
+1
+arXiv:2612.02259v1  [cs.CR]  1 Dec 2026
+
+
+Anonymous
+of using a distance-to-closest-record approach as in other attacks,
+String-LRA constructs a likelihood ratio test based on the like-
+lihoods of observing fields represented as text in the synthetic
+data given a candidate record and population data. Here, we em-
+ploy character-level Witten–Bell tries fitted to a disjoint reference
+sample to estimate the population probability of each sequential
+field value. String-LRA then compares two release likelihoods: a
+reference-only likelihood corresponding to a non-member, and a
+candidate-conditioned likelihood that assigns additional probability
+to values reproduced from the target evaluated over a neighbor-
+hood of numerically close values. String-LRA aggregates evidence
+of context-record memorization across the numeric and categor-
+ical string representations of fields and released rows into a log-
+likelihood ratio measured in bits. The attack requires only the
+released table, the target record, and a population reference sample;
+it assumes neither knowledge of the generator nor query access.
+String-LRA is therefore a computationally efficient attack that can
+be applied to any generic language model using in-context tabular
+data generation.
+We evaluate the attack across nine large language models from
+multiple model families, 34 datasets, and 4,088 synthetic releases.
+We compare against string- and feature-space no-box attacks, ex-
+amine the additional power obtained by shadow generation, char-
+acterize the forms of leakage exhibited by different generators,
+and evaluate post-processing and generation-time defenses. Our
+contributions are as follows:
+• A likelihood ratio attack for string memorization and
+perturbation. We propose String-LRA, a no-box MIA that
+utilizes a likelihood ratio testing framework to score each
+value a synthetic release reproduces from a target record by
+how rare categorical and numeric digit strings are relative
+to the population using a trie structure (Section 4).
+• An effective and deployable audit. Across nine LLMs,
+34 datasets and 4,088 synthetic releases, String-LRA is
+ahead of LevAtt and of the strongest corresponding baseline
+among ten feature-space attacks in AUC on every generator.
+On average, its AUC is 18.8 percentage points above chance,
+against 14.3 for LevAtt and 16.1 for DCR. It is insensitive to
+its hyperparameter and to the size of its reference set, runs
+in under a second of CPU time, and matches shadow-model
+attacks that utilize generator access at the shadow budget
+we test (Section 6).
+• A characterization of how LLMs leak. We find that ev-
+ery LLM we benchmark experiences substantial privacy
+leakage: at a false-positive rate of 10%, the attack identifies
+about half of the members of the two Gemma models on
+average. We use String-LRA to study generator behavior,
+finding that some reproduce the values of their context ex-
+actly, whereas for others about half of the signal comes from
+slight perturbations of memorized examples (Section 7).
+• An evaluation of defenses. We find that many defenses
+that perturb the released synthetic data are ineffective against
+String-LRA. While some sample-time defenses do defend
+against String-LRA, they come at a substantial cost to data
+quality (Section 8).
+These results show that the privacy of an LLM-generated table
+cannot be reliably inferred from the absence of verbatim row copies.
+It must instead be evaluated against attacks aligned with the gener-
+ator’s output representation. String-LRA supplies such an audit in
+the realistic setting where only the release and auxiliary population
+data are available.
+2
+Background and Related Work
+2.1
+LLM-Based Tabular Synthesis
+Language models generate tabular data by representing field values
+and rows as textual token sequences that are then decoded to their
+numeric and categorical representations. Existing approaches fol-
+low two principal paradigms. Fine-tuning methods such as GReaT [1]
+and REaLTabFormer [35] fine-tune a pretrained model on a private
+table and subsequently sample synthetic rows. In-context methods
+leave the model parameters unchanged and instead place examples
+from the private table in the prompt [2, 22, 25, 31, 34]. The latter
+require neither training nor a large dataset, making them particu-
+larly relevant to small and potentially sensitive tables. Other tabular
+foundation models such as TabPFN-v2 [17] likewise condition on
+observed tabular examples and can sample new rows following a
+large transformer-based architecture. While String-LRA and its
+variants apply to both supervised fine-tuning and in-context genera-
+tion, we focus on the latter. Recent diffusion-based approaches have
+demonstrated strong performance on conventional tabular synthe-
+sis benchmarks, whereas in-context generation offers a promising
+alternative in data-scarce settings, where fitting dataset-specific
+generative models may lead to overfitting. Recent work has demon-
+strated the effectiveness of in-context example selection for tabular
+synthesis [9] and reported improvements in both fidelity and pri-
+vacy under limited training data [14]. These findings motivate our
+focus on the privacy risks of in-context tabular synthesis.
+2.2
+Membership Inference for Synthetic Data
+Membership inference attacks seek to determine whether a target
+record was included in the data used to train a model [5, 32]. In
+the no-box synthetic-data setting, the attacker observes a released
+synthetic table and may possess a reference sample from the same
+population, but does not access or query the generator. Most attacks
+in this setting compare records in feature space. Distance-to-closest-
+record (DCR) attacks score a target by its distance to the nearest
+synthetic record, optionally relative to its nearest reference record
+[7]. Density-ratio attacks compare estimated synthetic and pop-
+ulation densities at the target; DOMIAS [37] and Gen-LRA [42]
+are prominent examples. These methods estimate likelihood ratios
+over complete feature vectors and are designed to identify regions
+in which the release is excessively concentrated relative to the
+population.
+Other synthetic-data MIAs use Monte Carlo statistics, discrim-
+inative models, or measures of nearest neighbors [15, 16, 19, 41].
+We evaluate these attacks through their implementations in the
+Synth-MIA library [40]. Byun et al. [2] provide an initial privacy
+evaluation of in-context tabular generators using these existing
+feature-space-oriented MIAs.
+Instead of assuming only synthetic and reference set access,
+shadow attacks additionally assume knowledge of the model to
+2
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+generate releases from datasets whose membership is controlled by
+the attacker and learn to distinguish member from non-member be-
+havior. Groundhog [36] and TAPAS [19] apply this strategy to syn-
+thetic data, while LiRA [3] and RMIA [45] calibrate record-specific
+scores against reference models. Section 6.3 compares String-LRA
+with attacks that have access to shadow generation and we further
+compare this threat model to our formalized model in Section 3.
+Membership inference against in-context learning has also been
+studied in deployed models, where an adversary queries a model
+conditioned on private demonstrations and analyzes its predictions
+or generated text [8, 18, 23, 43]. Related work examines member-
+ship leakage from tabular foundation models using prediction con-
+fidence and internal attention representations [6]. In contrast, we
+consider a no-box synthetic-data setting: the adversary observes
+a single released synthetic table and may have a population refer-
+ence sample, but cannot query the generator or inspect its internal
+representations. The attack must therefore infer membership from
+the released records themselves.
+2.3
+String-Space Evidence and Record Linkage
+Feature-space representations can obscure memorization that oc-
+curs in the serialized output of a language model. LevAtt [39] ad-
+dresses this issue by serializing the target and synthetic records
+and using the minimum Levenshtein distance as its membership
+score. To our knowledge, it is the only prior synthetic-tabular MIA
+designed specifically for the numeric and categorical strings pro-
+duced by an LLM. String-LRA retains this focus on the emitted
+representation but replaces uniform edit costs with population-
+normalized likelihood ratios. It therefore assigns greater weight to
+reproduction of rare values and treats numeric proximity in value
+space rather than character space.
+This construction is related to Fellegi–Sunter record linkage [10],
+in which agreement on a field provides evidence in proportion to
+the rarity of that agreement. The objective here is different: record
+linkage determines whether two records refer to the same entity,
+whereas membership inference determines whether the released
+table contains evidence that a candidate influenced the generator.
+Language models can reproduce training sequences verbatim
+[4, 5]. Defenses that suppress only exact reproduction may therefore
+provide incomplete protection, because paraphrased or otherwise
+transformed copies can evade verbatim filters [21]. We study the
+analogous phenomenon for tabular generation, where a model may
+perturb numeric values (Section 7).
+For LLM-based table generators, Ward et al. [39] propose a post-
+hoc Digit Modifier and a Tendency-based Logit Processor that flat-
+tens digit selection during sampling. Related generation-time ap-
+proaches limit the increase in output probability attributable to a
+protected example [38]. Section 8 evaluates these defense families
+against String-LRA while measuring both privacy and utility.
+3
+Audit Setting and Threat Model
+Membership inference game. In our setting, a challenger samples
+a private context table 𝑇= {𝑥𝑖}𝑛
+𝑖=1 ∼𝑃𝑛from a population 𝑃over
+a domain X = X1 × · · · × X𝑑containing numeric and categorical
+attributes. The challenger provides 𝑇to a generator 𝐺and releases
+a synthetic table 𝑆= (𝑠1, . . . ,𝑠𝑁) ←𝐺(𝑇). It then samples a bit 𝑏∼
+Bernoulli(1/2). If 𝑏= 1, the target 𝑥★is selected uniformly from 𝑇;
+if 𝑏= 0, 𝑥★is sampled independently from 𝑃. The attacker receives
+𝑆, 𝑥★, and an auxiliary reference sample 𝑅= (𝑟𝑖)|𝑅|
+𝑖=1 ∼𝑃|𝑅| that is
+independent of 𝑇and the target-selection procedure. It computes a
+score 𝑓(𝑆, 𝑅,𝑥★) and predicts
+A(𝑆, 𝑅,𝑥★) = I{𝑓(𝑆, 𝑅,𝑥★) > 𝛾}
+(1)
+for a threshold 𝛾. The attack succeeds when A(𝑆, 𝑅,𝑥★) = 𝑏.
+This game tests whether the release contains distinguishable
+evidence that 𝑥★was included in the generator’s context. Under
+𝐻0 (𝑏= 0), the target is not an element of 𝑇; under 𝐻1 (𝑏= 1), it is
+one of the records included in the context window of the LLM.
+No-box attacker. Our primary attacker observes only the released
+synthetic table 𝑆, the target record 𝑥★, and the population reference
+sample 𝑅. It cannot inspect or query 𝐺, observe its prompt or logits,
+modify the context, or obtain additional releases. We refer to this as
+the no-box setting. It captures both an external recipient auditing a
+published synthetic table and a data holder who wishes to evaluate
+a release without relying on access to the generator’s internals.
+We assume that 𝑅is disjoint from 𝑇and is not used to produce 𝑆.
+Section 6.3 evaluates sensitivity to its size.
+This setting reflects a common synthetic-data release scenario
+in which an organization distributes a static table but does not
+provide recipients with access to the underlying generator or the
+private records used to construct it. An external recipient may still
+possess auxiliary data about a target individual and a reference
+sample drawn from the relevant population, for example from pub-
+lic data or an independently collected dataset. The same setting
+also supports release-level auditing by a data holder who wishes
+to assess the information exposed by 𝑆without relying on the gen-
+erator’s implementation or internals. Because the attack operates
+on the release, it can be applied across generators with different
+architectures and adaptation procedures.
+Shadow-model attacker. A stronger Shadow-box threat model
+additionally assumes access or knowledge of the generator𝐺. Strate-
+gies like [19, 36] utilize this information in tabular privacy auditing
+to train or generate shadow releases from models whose member-
+ship it controls, with and without the target, and learns from them
+how a release differs when 𝑥★is a member. While these attacks
+have been shown to work well against older generative models,
+they require adversarial knowledge of the generator which may not
+necessarily be assumed in synthetic data release. Additionally, these
+attacks often use hundreds or thousands of shadow models for each
+target to perform auditing which can be computationally inaccessi-
+ble to practioners. We therefore do not assume this threat model
+but evaluate shadow-model attacks as a comparison in (Section 6.3).
+Privacy objective. Membership is privacy-sensitive whenever in-
+clusion in 𝑇reveals association with a protected group, institution,
+condition, or event. A released row that exactly or approximately
+reproduces a target can additionally disclose its attributes, but such
+reconstruction is not required for success in the game. We therefore
+evaluate the narrower and standard question of whether member-
+ship can be inferred from the release [19, 36].
+Evaluation protocol. For each release, we construct a balanced
+evaluation set containing the 𝑛members of 𝑇and 𝑛independently
+3
+
+
+Anonymous
+held-out non-members from 𝑃. We report the area under the re-
+ceiver operating characteristic curve (AUC) and the true-positive
+rate (TPR) at a false-positive rate (FPR) of 10% (cf. Carlini et al. [3]).
+4
+Method
+LLM-based tabular generators serialize numeric and categorical
+values as text. Language models can reproduce training strings
+verbatim [4, 5], and prior work identifies leakage through repro-
+duced category labels and numeric strings in generated tables [39].
+String-LRA targets this memorization by measuring whether re-
+leased rows agree with a target record on values that are rare in
+the population, allowing numeric perturbations.
+4.1
+Membership Inference as a
+Likelihood-Ratio Test
+Following prior work [3, 42, 45], we frame membership inference as
+hypothesis testing. Given a release 𝑆and target 𝑥★, we distinguish
+the non-member hypothesis 𝐻0 from the member hypothesis 𝐻1 in
+the game of Section 3. For the release distributions induced by that
+game, the Neyman–Pearson lemma gives a most powerful test at a
+fixed false-positive rate by thresholding
+Λ★(𝑥★;𝑆) = 𝑝𝐺(𝑆| 𝐻1,𝑥★)
+𝑝𝐺(𝑆| 𝐻0,𝑥★) .
+(2)
+These distributions average over the private context table as well as
+the generator. They are thus unavailable to a no-box attacker as we
+assume that we do not have generator access to estimate Equation 2.
+We therefore approximate Λ★by a surrogate ratio Λ(𝑥★;𝑆, 𝑅), built
+from a population model fitted to the reference sample 𝑅and an
+alternative that favors reproductions of the target. It requires only
+𝑥★, 𝑆, and 𝑅.
+4.2
+The String-LRA Score
+Let 𝑆= (𝑠1, . . . ,𝑠𝑁) have 𝑑columns, and let 𝑄(𝑠) = Î𝑑
+𝑐=1 𝑄𝑐(𝑠𝑐)
+be a population model of one row, fitted to 𝑅. For each target cell
+𝑥★
+𝑐, let N𝑐,ℓ(𝑥★
+𝑐) denote a neighborhood of that cell whose width is
+indexed by a level ℓ∈L, with mass 𝑚𝑐,ℓ(𝑥★) = 𝑄𝑐(N𝑐,ℓ(𝑥★
+𝑐)) > 0.
+We replace the two release distributions in Eq. (2) by explicit
+surrogates. Under the surrogate null 𝐻0, the target does not influ-
+ence the release, and every row is an independent draw from 𝑄
+conditioned on the sample of the population 𝑅:
+𝑃0(𝑆| 𝑅) =
+𝑁
+Ö
+𝑗=1
+𝑄(𝑠𝑗).
+(3)
+Under the surrogate alternative 𝐻1, one row of the release, chosen
+uniformly at random, is a signal row influenced by 𝑥★, and the
+others are population draws:
+𝑃1(𝑆| 𝑥★, 𝑅) = 1
+𝑁
+𝑁
+∑︁
+𝑗=1
+𝐴𝑥★(𝑠𝑗)
+Ö
+𝑘≠𝑗
+𝑄(𝑠𝑘).
+(4)
+The signal row has distribution 𝐴𝑥★: it selects a level uniformly
+from L and then, independently in each column, draws from 𝑄𝑐
+with probability 1 −𝑞𝑐and from 𝑄𝑐conditioned on N𝑐,ℓ(𝑥★
+𝑐) with
+probability 𝑞𝑐. Relative to 𝑄𝑐, a cell of the signal row at level ℓhas
+likelihood ratio
+𝑤𝑐,ℓ(𝑣;𝑥★) = (1 −𝑞𝑐) + 𝑞𝑐
+1{𝑣∈N𝑐,ℓ(𝑥★
+𝑐)}
+𝑚𝑐,ℓ(𝑥★)
+.
+(5)
+A match therefore contributes more evidence when its neighbor-
+hood has less population mass; a mismatch contributes the factor
+1 −𝑞𝑐. Dividing Eq. (4) by Eq. (3) gives
+𝑤(𝑠;𝑥★) = 𝐴𝑥★(𝑠)
+𝑄(𝑠)
+=
+1
+|L|
+∑︁
+ℓ∈L
+𝑑
+Ö
+𝑐=1
+𝑤𝑐,ℓ(𝑠𝑐;𝑥★),
+(6)
+Λ(𝑥★;𝑆, 𝑅) = 1
+𝑁
+𝑁
+∑︁
+𝑗=1
+𝑤(𝑠𝑗;𝑥★).
+(7)
+The masses 𝑚𝑐,ℓare fitted to 𝑅as a population surrogate and every
+quantity on the right-hand side is determined by 𝑥★, 𝑆, and 𝑅. The
+shared level represents a common perturbation scale across a row’s
+numeric cells.
+Interpretation. In Λ(𝑥★;𝑆, 𝑅) the factors of the rows that follow
+𝑄under both surrogate models cancel, so each row enters only
+through 𝑤(𝑠𝑗;𝑥★), its likelihood when generated near the target
+relative to its population likelihood. The score is therefore large
+when some released row agrees with the target on values that are
+jointly improbable under 𝑄, and the average over 𝑗discounts this
+evidence by the number of rows searched.
+For these surrogate distributions and their exact neighborhood
+masses, Eq. (7) is an exact likelihood ratio (Appendix A). String-
+LRA substitutes the reference-based masses below, obtaining bΛ,
+and ranks targets within a release by
+𝐿(𝑥★;𝑆, 𝑅) = log2 bΛ(𝑥★;𝑆, 𝑅).
+(8)
+Its effectiveness depends on how well the surrogate captures the
+generator’s memorization; Neyman–Pearson optimality does not
+transfer to the generator’s actual release distributions. Appendix B
+shows that 𝐿converges, as the reference sample grows, to the log-
+likelihood ratio of the surrogate models with population masses.
+Decision threshold. Because 𝐿is a log-likelihood ratio, it has
+a natural decision threshold. When members and non-members
+are equally likely a priori, as in the game of Section 3, predicting
+membership when bΛ > 1, that is 𝛾= 0 for 𝐿in Eq. (1), is the Bayes-
+optimal rule under the surrogate models and needs no labeled data
+to calibrate. This rule does not control the false-positive rate, so we
+evaluate the score by its AUC and its TPR at a fixed FPR.
+4.3
+String Neighborhoods and Population
+Masses
+The score requires, for every target cell and level, a neighborhood
+and its population mass 𝑚𝑐,ℓ. We obtain both from tries fitted to
+the reference sample, one per column: a character trie over the raw
+strings of a text column, and a digit trie over the aligned digit strings
+of a numeric column. In either trie a neighborhood of the target’s
+cell is a set of leaves, and its mass is estimated, with smoothing,
+from the reference counts that the trie stores.
+Text cells. We fit an interpolated Witten–Bell character model [44]
+(Appendix A) to each reference column 𝑅𝑐, using a character trie
+with an end-of-string symbol. At every level, a text neighborhood is
+4
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+(a) Inputs
+Target record
+x⋆= 123456
+Release S (N=4)
+s1
+123455
+s2
+187203
+s3
+064310
+s4
+251880
+Reference R
+060701
+123462
+...
+|R| = 1000
+Integers (D=0) aligned
+to six digits; q = 0.5.
+fit digit trie
+(b) Digit trie of R and neighborhoods Nℓ(x⋆)
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+next digit
+254 546 152
+38
+9
+1
+65
+67
+75
+91
+60
+46
+43
+30
+33
+36
+9
+6
+6
+6
+11
+3
+11
+8
+6
+9
+1
+2
+1
+1
+1
+1
+1
+ε
+1
+12
+123
+1234
+12345
+exact
+←123462, under
+sibling 12346
+x⋆
+s1
+Nℓ(x⋆)
+n n refs
+no node
+(c) Per-level evidence from s1 = 123455
+rℓ
+kℓ103 b
+mℓwℓs1∈Nℓlog2 wℓ(bits)
+105
+856 856.1 1.08
+✓
+0.12
+104
+140 140.9 4.05
+✓
+2.02
+103
+14
+15.0
+33.9
+✓
+5.08
+102
+3
+4.0
+125.6
+✓
+6.97
+10
+1
+2.0
+250.8
+✓
+7.97
+1
+0
+1.0
+501.0
+✓
+8.97
+0
+0
+1.0
+0.50
+✗
+−1.00
+Figure 1: Scoring a numeric target with the digit trie. We diagram a worked example of how a trie can find evidence of
+membership (measured in bits) between a target, a synthetic release with a perturbed digit string, and a reference dataset.
+(a) Consider a target 𝑥★= 123456, release 𝑆, and reference sample 𝑅(|𝑅| = 1000). (b) Each row expands one node on the trie path
+of 𝑥★into its children, labeled with reference counts. The blue interval is the neighborhood Nℓ(𝑥★) of radius 𝑟ℓ. Neighborhoods
+cross digit boundaries (e.g., 123462 at 𝑟ℓ= 10), and 𝑠1 = 123455 lies in every one except the exact match. (c) Every neighborhood
+except the exact match contains 𝑠1; the narrower the neighborhood, the less reference mass it holds and the more bits of
+membership evidence it gives. Appendix A.1 works through the computation.
+the singleton N𝑐,ℓ(𝑥★
+𝑐) = {𝑥★
+𝑐} and its mass is the modeled probabil-
+ity 𝑄𝑐(𝑥★
+𝑐) of the complete raw string. We use 𝑞𝑐= 1−𝜀, so an exact
+match to a rare string contributes approximately −log2 𝑄𝑐(𝑥★
+𝑐) bits,
+while a mismatch contributes log2 𝜀.
+Numeric cells. We align numeric strings in fixed point using the
+reference column’s precision 𝐷𝑐≤10, and index the reference val-
+ues in a digit trie over the aligned strings. Writing 𝜄𝑐(𝑣) = ⌊10𝐷𝑐𝑣⌋
+for a value in units of the last decimal place, a numeric neighbor-
+hood is the interval of radius 𝑟𝑐,ℓaround the target:
+N𝑐,ℓ(𝑥★
+𝑐) = {𝑢: |𝜄𝑐(𝑢) −𝜄𝑐(𝑥★
+𝑐)| ≤𝑟𝑐,ℓ}.
+(9)
+Unlike prefix matching, such an interval includes nearby values
+across digit boundaries.
+The level ℓsets the radius. Since the scale of a perturbation is
+unknown, the levels form a ladder of radii: one, two, or five units of
+a decimal place, at seven consecutive places, together with radius
+zero (equality at the column’s precision), for |L| = 22 levels in total.
+Columns differ in magnitude, so each column counts these places
+from its own anchor, the coarsest decimal place at which no single
+node of the digit trie contains half of its reference values. A level
+therefore denotes a comparable width relative to each column’s
+spread, which allows one level to be shared across a row.
+The mass of a neighborhood is estimated by the smoothed share
+of reference values inside it:
+b
+𝑚𝑐,ℓ(𝑥★) = 1 + Í
+𝑢∈𝑅𝑐1{𝑢∈N𝑐,ℓ(𝑥★
+𝑐)}
+1 + |𝑅𝑐|
+.
+(10)
+Appendix A gives the exact grid and boundary rules.
+Settings and ablations. We use 𝑞𝑐= 0.5 for numeric cells and
+𝜀= 2−6 for text cells. Among {0.3, 0.5, 0.7, 0.9}, the numeric setting
+0.5 has the highest aggregate AUC on the evaluation releases; Sec-
+tion 6.4 reports all four settings. String-LRA-exact treats every
+column as text, using exact raw-string matches and character-model
+masses. It evaluates verbatim matching in place of the numeric
+neighborhoods and their range-mass estimator. We also ablate the
+release average by retaining only its largest term; formulas appear
+in Appendix A.
+Computation. Let |𝑅| be the number of reference rows and𝑑num ≤
+𝑑the number of numeric columns, and treat the length of a cell
+string as bounded. Fitting the𝑑tries takes𝑂(𝑑|𝑅| log |𝑅|) time, once
+per reference sample. For each target, the neighborhood masses
+take 𝑂(𝑑) time for the trie lookups of its text cells and, with two
+binary searches per numeric cell and level, 𝑂(𝑑num|L| log |𝑅|) time
+for its numeric cells. Scoring the target against the 𝑁released rows
+then takes 𝑂(𝑁𝑑|L|) cell comparisons and additions, evaluated
+with log-sum-exp. Scoring 𝑀targets against one release therefore
+costs
+𝑂 𝑑|𝑅| log |𝑅| + 𝑀𝑑num|L| log |𝑅| + 𝑀𝑁𝑑|L|.
+(11)
+On the 25 benchmark datasets with a context of 𝑛= 128 rows,
+fitting the tries and scoring the 256 targets of one release takes
+0.20 CPU-seconds on average on one core (median 0.11, maximum
+0.96). String-LRA-exact has no levels: it costs 𝑂(𝑑|𝑅| log |𝑅|) to fit
+and 𝑂(𝑁𝑑) per target. Neither score requires generator queries or
+internal access. Appendix A gives the bounds with the cell length
+explicit.
+5
+
+
+Anonymous
+5
+Experimental Setup
+Data. We replicate the previous design of Byun et al. [2] and
+Ward et al. [39]. Here, we use 34 regression datasets from the
+OpenML-CTR23 suite [11] (Table 6). These are real tables with up
+to 82 columns, several of which contain records about individuals,
+including health-insurance charges, wages, student performance,
+and house sales. Following the small-sample regime in which in-
+context learning approaches excel, we create private tables con-
+taining 𝑛∈{8, 16, 32, 64, 128} context rows drawn with three seeds.
+Following Byun et al. [2] and Ward et al. [39], each release contains
+as many synthetic rows as its context (𝑁= 𝑛). For each release, 𝑛
+non-member records are sampled from the dataset’s test file, and
+the reference sample 𝑅comprises the remaining rows of the test file
+(ranging from about 230 to many thousands of rows); Section 6.3
+ablates this size. For measures of synthetic data fidelity and pri-
+vacy leakage from feature-space-oriented MIAs, we ordinal-encode
+categorical data and scale all numeric variables. For measures of
+synthetic data ML utility, we use the rightmost column as the target
+per the original benchmark.
+Generators. All generators receive the prompt of Byun et al. [2]
+(Listing 1) at temperature 1, in calls of at most 32 rows; a mal-
+formed call is retried up to five times. We benchmark nine mod-
+els spanning a variety of LLM families, parameter sizes, attention
+mechanisms and vendors, including Gemma-4-E4B and Gemma-4-
+31B [12], Qwen3.6-27B [30], OLMo-3.1-32B [27], gpt-oss-120b [29],
+Llama-4-Scout [26], Llama-3.3-70B [13] and GPT-4o-mini [28]. The
+transformer-based tabular foundation model TabPFN-v2 [17] is also
+included. For GPT-4o-mini, TabPFN-v2 and Llama-3.3-70B, we reuse
+the open-source runs from Byun et al. [2], and we sample the rest
+of the models with vLLM [24] on a server with two NVIDIA GH200
+GPUs, keeping raw replies and cells verbatim. Llama-4-Scout and
+gpt-oss-120b were too large for our server, so we quantized them
+to FP8 and FP4, respectively; for the others we used no quantiza-
+tion. As the models varied in their ability to successfully complete
+the prompt, coverage varies by generator, ranging from 419 to 480
+releases each across all datasets and seeds, 4,088 in total (Table 8).
+Attacks. We primarily evaluate String-LRA against attacks that
+follow a comparable threat model. We benchmark against the cur-
+rent state-of-the-art no-box string-targeting MIA, LevAtt [39], as
+well as ten feature-space attacks implemented in Synth-MIA [40],
+each in its default library configuration: DCR, DCR-diff, DOMIAS,
+Gen-LRA, a membership classifier, MC, a density attack, LOGAN,
+DPI and a local-neighborhood attack. All attacks are fit on the
+same reference and synthetic samples and called on the correspond-
+ing test set of all in-context examples with an equal number of
+held-out non-members. We give the feature-space attacks ordinal-
+encoded categorical columns and their default settings so that the
+kernel-density-based attacks, such as Gen-LRA and DOMIAS, have
+a greater chance of converging while all attacks remain comparable.
+These attacks still fail to converge on many releases (Appendix E).
+Appendix D describes every attack and its configuration.
+Metrics and statistics. For each release, we report the AUC of its
+2𝑛scored records and the true-positive rate at a fixed 10% false-
+positive rate (TPR@FPR=10%). We focus on these two metrics as
+AUC is a measure of the global performance of the attack whereas
+TPR@FPR measures the extent of leakage about which the attack
+is confident [3]. We focus on TPR@FPR=10% specifically as we use
+limited-size test sets in our experimentation, for which estimation
+at lower fixed false-positive rates requires greater interpolation
+from the ROC curve. For example, many of our synthetic release
+runs do not have 𝑛= 100 test examples and thus estimating a
+measure like TPR@FPR=1% is unsuitably noisy.
+We also report the utility of each release with two measures,
+both computed against held-out real rows. The correlation distance
+is the mean absolute difference between the Spearman correlations
+of the release and those of the real rows, over all pairs of numeric
+columns (lower is better). Train-on-synthetic, test-on-real (TSTR) is
+the balanced accuracy, on up to 1,000 real rows, of a random forest
+with 100 trees trained on the release to predict the dataset’s target,
+the binned rightmost column (higher is better).
+We statistically compare attacks with a paired design over re-
+leases. For each synthetic dataset generated we take the difference
+between the two attacks’ metrics, and we report the mean difference
+over all releases, oriented as String-LRA minus the other attack,
+with a two-sided paired 𝑡-test (∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001).
+6
+Attack Effectiveness
+6.1
+No-Box Comparison Across Generators
+Across the nine generators, String-LRA’s mean AUC ranges from
+0.582 (GPT-4o-mini) to 0.776 (Gemma-4-31B; Table 1). Over all re-
+leases it is 0.688, against 0.643 for LevAtt and 0.661 for DCR, the
+strongest feature-space attack overall. It outperforms each gener-
+ator’s strongest Synth-MIA feature-space baseline by 0.017–0.039
+AUC and LevAtt by 0.023–0.066, with 𝑝< 0.001 in every compari-
+son except the baseline on GPT-4o-mini (𝑝< 0.01). At 10% FPR it is
+ahead of LevAtt on all nine generators, by 0.024–0.114 TPR. Against
+the strongest baseline the TPR difference ranges from −0.008 to
++0.047: it is significant on six generators and not on Qwen3.6-27B
+(+0.016), Llama-4-Scout (+0.015) or Gemma-4-31B. Table 10 gives
+the comparison with each baseline.
+The two families of existing attacks fall short in different ways.
+The feature-space attacks pick up leakage but underestimate it:
+String-LRA leads DCR by 0.022 to 0.039 AUC and the density-
+ratio attack Gen-LRA by 0.031 to 0.065 on every generator. We
+hypothesize that String-LRA is correlated with distance and den-
+sity attacks, but attribute its gain to specifically targeting string
+memorization and perturbation. LevAtt attacks the string space but
+similarly underestimates privacy leakage, as it neither follows a
+likelihood ratio testing framework nor calibrates against a reference
+set.
+The tolerance for perturbed numbers is essential to these results.
+Requiring every cell to reproduce the target’s string exactly (String-
+LRA-exact) costs 0.072 AUC, more than the attack’s 0.045 lead over
+LevAtt; Section 6.4 isolates this and the other modeling choices.
+6.2
+Leakage by Context Size and Generator
+We analyze the effect of context size across our benchmark (Fig-
+ure 2). Overall, we find that String-LRA usually preserves its ad-
+vantage over LevAtt in both AUC and TPR@FPR=10% across 𝑛and
+generators. We also find that the ranking of the privacy leakage
+6
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Table 1: Membership inference on nine in-context generators (34 datasets, 𝑛∈{8, . . . , 128}, three seeds; 4,088 releases). Mean ±
+standard deviation over each generator’s releases of the AUC and the TPR at 10% FPR. “Best baseline” is, per generator, the best
+of the ten synth_mia attacks by mean. Stars on LevAtt and on the best baseline mark a two-sided paired 𝑡-test of String-LRA
+against that attack over the generator’s releases: ∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001. Best value of each attack metric in bold.
+Utility: Spearman correlation distance to the population (lower is better) and TSTR balanced accuracy (higher is better), mean
+± standard deviation over each generator’s releases (Appendix E.4).
+AUC
+TPR at 10% FPR
+Utility
+Generator
+String-LRA
+LevAtt
+Best baseline
+String-LRA
+LevAtt
+Best baseline
+Corr. dist. ↓
+TSTR ↑
+Llama-3.3-70B†
+0.705 ±0.152
+0.670∗∗∗±0.149
+0.666∗∗∗±0.146 (DCR)
+0.389 ±0.267
+0.328∗∗∗±0.259
+0.343∗∗∗±0.247 (Classifier)
+0.249 ±0.150
+0.381 ±0.158
+GPT-4o-mini†
+0.582 ±0.100
+0.560∗∗∗±0.097
+0.559∗∗±0.084 (DOMIAS)
+0.190 ±0.143
+0.166∗∗±0.129
+0.174∗±0.128 (DCR)
+0.253 ±0.116
+0.320 ±0.160
+TabPFN-v2†
+0.640 ±0.111
+0.574∗∗∗±0.103
+0.617∗∗∗±0.105 (DCR-diff)
+0.253 ±0.174
+0.173∗∗∗±0.139
+0.233∗±0.151 (DCR-diff)
+0.191 ±0.107
+0.378 ±0.153
+Gemma-4-E4B
+0.763 ±0.122
+0.717∗∗∗±0.129
+0.736∗∗∗±0.132 (DCR)
+0.499 ±0.240
+0.416∗∗∗±0.231
+0.470∗∗∗±0.242 (DCR)
+0.230 ±0.133
+0.410 ±0.169
+Qwen3.6-27B
+0.694 ±0.149
+0.650∗∗∗±0.138
+0.671∗∗∗±0.153 (DCR-diff)
+0.355 ±0.264
+0.272∗∗∗±0.222
+0.345 ±0.255 (Gen-LRA)
+0.250 ±0.150
+0.407 ±0.153
+Gemma-4-31B
+0.776 ±0.147
+0.715∗∗∗±0.145
+0.757∗∗∗±0.157 (DCR-diff)
+0.488 ±0.298
+0.373∗∗∗±0.256
+0.496 ±0.293 (DCR-diff)
+0.213 ±0.128
+0.432 ±0.152
+OLMo-3.1-32B
+0.634 ±0.112
+0.585∗∗∗±0.107
+0.603∗∗∗±0.112 (DCR)
+0.246 ±0.176
+0.182∗∗∗±0.136
+0.219∗∗±0.163 (Classifier)
+0.257 ±0.144
+0.365 ±0.162
+gpt-oss-120b
+0.715 ±0.153
+0.672∗∗∗±0.145
+0.692∗∗∗±0.163 (DCR)
+0.411 ±0.274
+0.335∗∗∗±0.234
+0.387∗∗∗±0.286 (DCR)
+0.322 ±0.192
+0.391 ±0.155
+Llama-4-Scout
+0.675 ±0.132
+0.637∗∗∗±0.135
+0.650∗∗∗±0.141 (DCR)
+0.318 ±0.231
+0.268∗∗∗±0.221
+0.304 ±0.227 (DCR-diff)
+0.259 ±0.161
+0.383 ±0.171
+†Releases produced for the benchmark of Byun et al. [2].
+for each generator is usually preserved across 𝑛: GPT-4o-mini con-
+sistently exhibits the least privacy leakage whereas the Gemma
+models exhibit the most.
+6.3
+Reference Data, Generator Access, and Cost
+Sensitivity to reference set size. We ablate String-LRA on |𝑅| = 16
+to 2,048 reference rows and the full reference sets (14 eligible
+datasets; 1,744 releases per |𝑅|; Figure 3). We find that the attack
+needs very little reference data to be effective. Averaged over gener-
+ators, its AUC is 0.012, 0.005 and 0.003 below its full-reference value
+at |𝑅| = 64, 128 and 256, respectively, and its TPR at 10% FPR is
+0.019, 0.008 and 0.004 below. All nine generators follow this trend: at
+|𝑅| = 64 each is within 0.019 AUC and 0.025 TPR of its full-reference
+value, and at |𝑅| = 256 within 0.005 and 0.007. The attack reaches
+95% of its full-reference gain over chance by |𝑅| = 64–128 for seven
+generators, by |𝑅| = 256 for OLMo-3.1-32B and by |𝑅| = 512 for
+GPT-4o-mini (Table 12). Appendix E.2 gives the same analysis for
+the baselines.
+Generator access. Shadow-model attacks are known to be state-
+of-the-art attacks for tabular synthetic data. Here, an adversary
+assumes knowledge of the generative model and constructs shadow
+models based on loading in-context examples to estimate Equation 2.
+We compare String-LRA to a limited deployment of these attacks.
+We benchmark LiRA, Groundhog, and TAPAS with 32 shadow
+releases per target release for Gemma-4-E4B, gpt-oss-120b and
+Qwen3.6-27B on 10 datasets at𝑛∈{16, 32}, attacking all 𝑛members
+and 𝑛non-members of each release, 20 releases and 960 targets per
+generator (see Appendix D.2 for full details).
+We find that at these compute budgets none are significantly
+ahead of no-box String-LRA (Table 2). String-LRA leads Ground-
+hog by 0.15–0.24 AUC (𝑝< 0.001) and a TAPAS-style query attack
+by 0.05–0.06 (𝑝< 0.05). Offline LiRA on our score is within 0.007 of
+it, a logistic classifier on shadow scores is 0.006–0.016 ahead (not
+significant), and boosting trails by 0.012–0.048, significantly only
+on Gemma-4-E4B. While the budget of this ablation is limited and
+prevents generalization, even computing 32 shadow releases costs
+0.15–0.48 GPU-hours per target release, versus at most about one
+CPU second for String-LRA (Table 14).
+This highlights the practical effectiveness of String-LRA. While
+attacks that follow less conservative threat models can perform
+better with large numbers of shadow models for each test example,
+such attacks can take days of GPU time to evaluate all in-context
+examples whereas String-LRA can efficiently compute the privacy
+leakage of all test examples in seconds.
+Compute. Auditing a release with String-LRA takes a median of
+0.06 to 0.10 s of CPU on one core, including the fit of the population
+model, and 0.52 to 0.65 s on the widest table, with 82 columns
+(Table 16). It is not the cheapest no-box attack: DCR and the other
+distance attacks take milliseconds. The point is that it needs about a
+second of CPU at most and, at the shadow budget we test, matches
+attacks that utilize orders of magnitude more compute.
+6.4
+Ablating String-LRA
+We ablate design choices for String-LRA and report the results
+across all runs in Table 3; Table 11 reports the result by generator.
+Copy probability and synthetic scoring. The primary hyperparam-
+eter of String-LRA is the copy probability prior 𝑞. The four values
+we consider give mean AUCs of 0.685, 0.688, 0.686 and 0.679 for
+𝑞= 0.3, 0.5, 0.7 and 0.9. With 4,088 paired releases the differences
+between them are statistically detectable but small: 𝑞= 0.7 is 0.002
+behind the value we use in AUC and 0.002 ahead of it in TPR at 10%
+FPR. We therefore conclude that String-LRA is insensitive to this
+choice; however, we disclose that the final value of 𝑞was selected
+from this ablation. We additionally ablate the scoring rule over
+𝑆. String-LRA takes the mean of all rows in a synthetic release
+in line with hypothesis testing all of 𝑆. We instead use the score
+associated with the highest-valued row in 𝑆. We find that this does
+not substantially change the performance of String-LRA.
+Tolerance for perturbed numbers is most of the gain. String-LRA
+employs a unique methodology for finding evidence of string mem-
+orization over inexact or perturbed synthetic examples. Instead of
+7
+
+
+Anonymous
+0.5
+0.6
+0.7
+0.8
+mean AUC
+String-LRA
+LevAtt
+8
+16
+32
+64
+128
+n (rows in the prompt)
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+mean TPR at 10% FPR
+8
+16
+32
+64
+128
+n (rows in the prompt)
+Llama-3.3-70B
+GPT-4o-mini
+TabPFN-v2
+Gemma-4-E4B
+Qwen3.6-27B
+Gemma-4-31B
+OLMo-3.1-32B
+gpt-oss-120b
+Llama-4-Scout
+Figure 2: Mean per-release AUC (top) and TPR at 10% FPR (bottom) against the number of context rows 𝑛for String-LRA (left)
+and LevAtt (right), by generator. Leakage is largest for small tables, the setting in which in-context synthesis is most attractive.
+employing this method, we modify String-LRA to only consider ev-
+idence from exactly reproduced values of cells (String-LRA-exact).
+In this variant, a near-exact cell counts as a mismatch. We find
+that String-LRA is 0.072 AUC and 0.113 TPR at 10% FPR ahead
+of this ablated method. Without the tolerance, the attack also falls
+behind the existing attacks: String-LRA-exact is 0.026 AUC be-
+hind LevAtt and 0.045 behind DCR on average (both 𝑝< 0.001).
+We attribute this to the evidence it discards: a released value that is
+close to the target’s but not identical counts as a mismatch, whereas
+edit distance and feature-space distance both still give such near
+matches credit. The lead over String-LRA-exact ranges from 0.033
+on Llama-3.3-70B to 0.130 on Gemma-4-31B in terms of AUC. This
+provides evidence that different models may exhibit different kinds
+of memorization behavior, where some LLMs are more likely to
+exactly copy categorical and numerical data whereas others slightly
+perturb it.
+7
+Explaining Privacy Leakage Signal
+In a membership inference attack, the adversary does not know
+a priori how closely a generator reproduces the numbers of its
+context. String-LRA therefore does not fix one radius around the
+target’s value: it averages its row ratio over 22 neighborhood levels
+(Section 4.3). In this section we measure what each radius con-
+tributes on its own, by scoring every release with one radius at a
+time (Figure 4). Generators differ in their sensitivity to the radius:
+the Gemma models gain substantially as it grows, whereas GPT-4o-
+mini and Llama-3.3-70B do not. How much the attack improves as
+the radius increases is evidence of a generator’s inherent leakage
+behavior: some reproduce the values of their context exactly, and
+others reproduce them with small perturbations. Table 19 reports
+the values behind Figure 4, and Appendix E.5 repeats the analysis
+in AUC.
+7.1
+Sensitivity to the Neighborhood Radius
+We recompute the String-LRA score holding fixed a single neigh-
+borhood radius size. At the equality level, a numeric cell counts as
+evidence of leakage only if it exactly equals the target’s value at
+the column’s precision. Every other level admits the values within
+a radius of the target’s value. We express the radius in units of the
+column’s anchor place (Section 4.3), so radius 0.5 is five units of the
+decimal place just below the anchor. We then compute the TPR at
+10% FPR of each fixed-radius score on the 4,088 releases of Table 1.
+Generators differ in the effect of neighborhood radius on privacy
+leakage. The left panel of Figure 4 separates the generators across
+this ablation. We find that the two Gemma models gain the most
+from greater numeric tolerance: Gemma-4-E4B rises from a TPR of
+0.313 at the equality level to 0.482 at radius 0.5, and Gemma-4-31B
+from 0.278 to 0.476. Qwen3.6-27B and gpt-oss-120b gain 0.119 and
+0.095. At the other end, the curve of Llama-3.3-70B is flat: its TPR
+is 0.350 at the equality level, the highest of the nine, and no radius
+is more than 0.008 above it. GPT-4o-mini moves little in absolute
+terms, from 0.137 to 0.187 at its best radius, and TabPFN-v2, OLMo-
+3.1-32B and Llama-4-Scout gain 0.05 to 0.06.
+8
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+16
+32
+64
+128
+256
+512
+1024
+2048
+full
+reference rows |R|
+0.50
+0.55
+0.60
+0.65
+0.70
+0.75
+mean AUC
+16
+32
+64
+128
+256
+512
+1024
+2048
+full
+reference rows |R|
+0.1
+0.2
+0.3
+0.4
+0.5
+mean TPR at 10% FPR
+Llama-3.3-70B
+GPT-4o-mini
+TabPFN-v2
+Gemma-4-E4B
+Qwen3.6-27B
+Gemma-4-31B
+OLMo-3.1-32B
+gpt-oss-120b
+Llama-4-Scout
+mean over generators
+Figure 3: Mean AUC (left) and TPR at 10% FPR (right) of String-LRA against the number of reference rows |𝑅|, by generator, on
+the 14 datasets whose reference holds more than 2,048 rows (1,744 releases per |𝑅|). The black line is the mean over generators.
+From |𝑅| = 64 every generator is within 0.02 AUC of its full-reference value.
+Table 2: No-box String-LRA minus shadow-model attacks
+with 32 shadow releases per target release (AUC; 10 datasets,
+𝑛∈{16, 32}, 20 releases per generator).
+Gemma-4-E4B
+gpt-oss-120b
+Qwen3.6-27B
+No-box String-LRA (AUC)
+0.838
+0.766
+0.756
+Offline LiRA (on String-LRA)
++0.003
+−0.004
+−0.007
+Groundhog
++0.241∗∗∗
++0.209∗∗∗
++0.151∗∗∗
+Query attack (TAPAS)
++0.050∗
++0.062∗
++0.047∗
+Score classifier, logistic
+−0.006
+−0.012
+−0.016
+Score classifier, boosting
++0.028∗∗
++0.012
++0.048
+A fixed-radius score improves with the radius only if released
+values fall near a member’s value, without equaling it, more often
+than they fall near a non-member’s. A steep curve is therefore
+evidence that a generator reproduces values of its context with
+small numeric changes, and a flat curve that what it reproduces,
+it reproduces exactly. By this reading the Gemma models perturb
+much of what they memorize and Llama-3.3-70B copies verbatim.
+The useful range of radii is narrow. The curves of the eight sensi-
+tive generators rise together between radius 0.02 and 0.5. Smaller
+radii add little: at radius 0.01 the TPR averaged over generators has
+gained 17% of its rise from the equality level to radius 0.5 (0.262
+against 0.246 and 0.335), and at radius 0.1 it has gained 70%. Beyond
+one unit of the anchor place the TPR falls back, to 0.242 at radius
+5, below its equality-level value, and to 0.200 at radius 50 where a
+ball that large contains many values by chance.
+The attacker need not know the radius. An attacker cannot know
+a generator’s best radius a priori, as our threat model assumes
+no knowledge of the generator. String-LRA therefore averages
+over a variety of neighborhood levels. Empirically, we find that
+this average does not lose against the best single choice. For every
+generator, the TPR of String-LRA is 0.003 to 0.030 above that of
+the generator’s best fixed radius, even though that radius is chosen
+in hindsight, and the difference is significant on six of the nine
+Table 3: What each modeling choice is worth: String-LRA
+minus the variant on all 4,088 releases.
+Variant
+AUC
+TPR@10%
+𝑞= 0.3
++0.003∗∗∗
++0.010∗∗∗
+𝑞= 0.5 (chosen parameter)
+—
+—
+𝑞= 0.7
++0.002∗∗∗
+−0.002∗
+𝑞= 0.9
++0.009∗∗∗
++0.005∗∗
+Max score over all 𝑆(Eq. (15))
++0.002∗∗∗
++0.001
+String-LRA-exact (every cell an exact string)
++0.072∗∗∗
++0.113∗∗∗
+LevAtt (edit distance)
++0.045∗∗∗
++0.071∗∗∗
+generators (𝑝< 0.05, paired 𝑡-test over releases). Over all releases,
+String-LRA reaches 0.351 against 0.337 for radius 0.5 (𝑝< 0.001).
+7.2
+Exact Reproduction and the Gain from
+Tolerance
+To further highlight the differences in generator behavior, the right
+panel of Figure 4 splits each generator’s TPR above chance into two
+parts. The equality-level signal is the TPR at the equality level minus
+the chance level of 0.10. The gain from tolerance is the TPR at radius
+0.5, the radius with the highest mean TPR, minus the TPR at the
+equality level, paired over releases. The two parts sum to the TPR
+above chance at radius 0.5, and the gain’s share of that sum is the
+advantage that tolerance gives the attack on a generator. We find
+that for all generators except Llama-3.3-70B, there is a statistically
+significant gain from including this perturbation tolerance.
+Perturbed sampling behavior explains up to half of the attack’s
+signal. As a share of the TPR above chance, the gain from neighbor-
+hood tolerance accounts for 53% on Gemma-4-31B, 50% on Qwen3.6-
+27B, 44% on Gemma-4-E4B and OLMo-3.1-32B, 33–34% on gpt-oss-
+120b and TabPFN-v2, and 28% on Llama-4-Scout. GPT-4o-mini has
+the largest share, 56%, despite its small gain: its equality-level signal
+is only 0.037, so most of the little it leaks is found through tolerance.
+On Llama-3.3-70B the share is 2%. The conclusion of this is that gen-
+erators act differently in the type of memorization and subsequent
+9
+
+
+Anonymous
+equality
+10
+4
+10
+3
+10
+2
+10
+1
+1
+10
+Radius Size
+0.1
+0.2
+0.3
+0.4
+0.5
+mean TPR at 10% FPR
+Llama-3.3-70B
+GPT-4o-mini
+TabPFN-v2
+Gemma-4-E4B
+Qwen3.6-27B
+Gemma-4-31B
+OLMo-3.1-32B
+gpt-oss-120b
+Llama-4-Scout
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+TPR above chance (0.10)
+GPT-4o-mini
+OLMo-3.1-32B
+TabPFN-v2
+Llama-4-Scout
+Qwen3.6-27B
+Llama-3.3-70B
+gpt-oss-120b
+Gemma-4-31B
+Gemma-4-E4B
+equality level
+added by tolerance (radius 0.5)
+Figure 4: Left: mean TPR at 10% FPR of String-LRA when every numeric cell uses one fixed radius, by generator, against that
+radius in units of the column’s anchor place; the larger outlined marker is each generator’s best radius. Right: each generator’s
+TPR above chance (0.10) at radius 0.5, split into the equality-level signal and the gain from tolerance, with 95% intervals for the
+gain.
+privacy leakage they exhibit. By measuring String-LRA’s ability
+to find signal in exact versus perturbed formulations, practitioners
+can deploy the attack to study behavioral differences.
+8
+Defenses
+We evaluate the effectiveness of different defenses against String-
+LRA. A data holder who wants to release in-context synthetic data
+can try to reduce its privacy leakage in two ways: by editing the
+table after it has been generated, or by changing how the generator
+samples it. We refer to the first as post-hoc defenses and to the second
+as generation-time protections. A post-hoc defense can be applied to
+the output of any generator, including a model served through an
+API, whereas a generation-time protection requires access to the
+model’s logits.
+Experiment design. For each defense, we produce a defended
+release from the same private table as an undefended release of our
+benchmark, and we attack both with String-LRA. The attack is
+the same as in Section 5: it uses the same reference sample, and
+it is not told which defense was applied. We report the difference
+between the defended and undefended release for each measure,
+averaged over releases and tested with the paired 𝑡-test in Section 5.
+We measure privacy with the AUC and the TPR at 10% FPR of
+the attack. Utility is measured with the correlation distance and
+the TSTR balanced accuracy of Section 5, and also with the mean
+Wasserstein distance between the numeric columns of the release
+and those of held-out real rows, computed on the quantile scale
+(W1). An effective defense lowers the AUC of the attack without a
+large loss in utility.
+Defenses. We first consider the two defenses that Ward et al. [39]
+propose against LevAtt. The Digit Modifier is a post-hoc defense.
+It replaces each digit of a numeric cell by a different random digit,
+with a probability between 𝑝min and 𝑝max that increases with the
+magnitude of the cell’s value. The Tendency-based Logit Processor
+(TLP) is a generation-time protection. It flattens the generator’s
+distribution over digit tokens during sampling: a tendency of 𝑡= 1
+leaves the distribution unchanged, and a larger 𝑡makes unlikely
+digits more likely to be sampled. TLP was implemented for the
+constrained decoder of REaLTabFormer [35], and we port it to in-
+context LLMs by applying it only to the digit tokens inside numeric
+cells (Appendix F.4).
+We additionally evaluate a set of ad hoc defenses that a data
+holder could reasonably try. As post-hoc defenses, we add Gaussian
+noise to the numeric cells, coarsen the numeric cells to quantile
+bins, and shuffle every column independently. As generation-time
+protections, we raise the sampling temperature, and we clip the
+generator’s token probabilities so that no synthetic row is more
+than 2𝑘times as likely as it is under a safe model that has not seen
+the private table, in the spirit of provable copyright protection [38].
+Appendix F gives the full details and settings of every defense, and
+Figure 9 plots the privacy gain of every setting against its utility
+cost.
+8.1
+Post-Hoc Defenses
+We apply each post-hoc defense to the seed-0 releases of all nine
+generators. This gives 1,369 releases, on which the undefended
+String-LRA has a mean AUC of 0.688. The top panel of Table 4
+10
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Table 4: Defenses: change relative to the undefended release.
+Top: post-hoc, nine generators, seed 0 (1,369 releases; unde-
+fended String-LRA AUC 0.688). Bottom: generation-time,
+Gemma-4-E4B, seed 0, 𝑛∈{16, 32} (undefended AUC 0.835).
+Corr. and W1: distance to the population, positive is worse;
+TSTR: negative is worse.
+String-LRA
+Utility
+Defense
+AUC TPR@10%
+Corr.
+W1
+TSTR
+Digit Modifier, 𝑝0.25–0.5
+−0.045∗∗∗
+−0.079∗∗∗
++0.071∗∗∗
++0.064∗∗∗−0.035∗∗∗
+Value noise, sd 0.25 IQR
+−0.028∗∗∗
+−0.065∗∗∗
+−0.004∗
++0.005∗∗∗−0.008∗∗∗
+Coarsen to 5 bins
+−0.033∗∗∗
+−0.071∗∗∗−0.006∗∗∗
++0.009∗∗∗−0.014∗∗∗
+Shuffle each column
+−0.082∗∗∗
+−0.148∗∗∗
++0.125∗∗∗
++0.000 −0.113∗∗∗
+TLP, numeric cells, 𝑡= 3
+−0.133∗∗∗
+−0.249∗∗∗
++0.014
++0.015∗∗∗
+−0.036∗∗
+TLP, numeric cells, 𝑡= 5
+−0.190∗∗∗
+−0.373∗∗∗
++0.063∗∗
++0.057∗∗∗−0.052∗∗∗
+TLP, numeric cells, 𝑡= 10 −0.219∗∗∗
+−0.403∗∗∗
++0.107∗∗∗
++0.150∗∗∗−0.101∗∗∗
+Clip to population, 𝑘= 16 −0.239∗∗∗
+−0.407∗∗∗
++0.132∗∗∗
+−0.009∗∗−0.107∗∗∗
+Clip to population, 𝑘= 0
+−0.314∗∗∗
+−0.479∗∗∗
++0.167∗∗∗−0.015∗∗∗−0.156∗∗∗
+Clip to LLM on 𝑇′, 𝑘= 0
+−0.319∗∗∗
+−0.507∗∗∗
++0.014
++0.002 −0.038∗∗∗
+reports the strongest setting of each defense, and Table 22 reports
+every setting.
+Perturbing the released values offers little protection. We find that
+the defenses that keep every row and only change its numeric values
+lower the AUC of String-LRA by at most 0.045. At its strongest
+setting, where a digit is replaced with probability 0.25 to 0.5, the
+Digit Modifier lowers the AUC by 0.045 and the TPR at 10% FPR
+by 0.079. It is also the most expensive of the three in utility: W1
+increases by 0.064 and TSTR decreases by 0.035. Gaussian noise
+with a standard deviation of a quarter of the column’s interquartile
+range lowers the AUC by 0.028, and coarsening to five quantile bins
+lowers it by 0.033, both at a smaller utility cost. We hypothesize
+that these defenses have a limited effect because String-LRA is
+designed to find values that were perturbed (Section 7). When a
+perturbation moves a cell out of every neighborhood of the target’s
+value, the row loses one bit of evidence for that cell, and the other
+values that the row reproduces still count.
+Shuffling the columns does not remove the signal. Shuffling ev-
+ery column independently keeps the marginal distribution of each
+column and destroys the rest of the table. We include it as a refer-
+ence point for how far editing a finished table can go, and not as
+a practical defense: it increases the correlation distance by 0.125
+and decreases TSTR by 0.113. Even so, String-LRA has a mean
+AUC of about 0.61 on the shuffled releases. We hypothesize that
+the remaining signal comes from the values of the private rows
+themselves, which are still present in every column of the release.
+8.2
+Generation-Time Protections
+Generation-time protections need the logits of the model, so we
+evaluate them on one open-weight generator. We choose Gemma-4-
+E4B, which is one of the two generators that leak the most (Table 1).
+We regenerate its seed-0 releases for 𝑛∈{16, 32} under each pro-
+tection, which gives 51 to 64 releases per setting, and we compare
+each to the undefended release of the same private table. On these
+releases the undefended String-LRA has a mean AUC of 0.835. A
+regenerated release differs from the original even when nothing is
+changed, so we also run each pipeline at a setting that has no effect.
+These identity controls change the AUC of String-LRA by 0.012 to
+0.020, which is not significant, and we do not interpret differences
+of this size. The bottom panel of Table 4 reports selected settings,
+and Table 24 reports all of them.
+TLP protects more than post-hoc perturbation. TLP lowers the
+AUC of String-LRA by 0.133 at 𝑡= 3, by 0.190 at 𝑡= 5 and by
+0.219 at 𝑡= 10. Its utility cost grows with 𝑡. At 𝑡= 3 the change in
+correlation distance is not significant and TSTR decreases by 0.036,
+whereas at 𝑡= 10 W1 increases by 0.150 and TSTR decreases by
+0.101. This is more protection than we obtained by perturbing the
+finished table: on the same private tables, the strongest settings of
+the Digit Modifier, Gaussian noise and coarsening lower the AUC
+by 0.056 to 0.074. Raising the sampling temperature from 1 to 1.5
+lowers the AUC by 0.077, and at a temperature of 2 the generator
+no longer produced a valid table.
+Clipping is effective, and its cost depends on the safe model. Token
+clipping gives each synthetic row a budget of 𝑘bits by which
+its probability may exceed that of the safe model, and at 𝑘= 0
+the generator samples from the safe model itself. We first use the
+population model of String-LRA, fit on the reference sample, as
+the safe model. Clipping to it lowers the AUC of String-LRA by
+0.239 at 𝑘= 16 and by 0.314 at 𝑘= 0, to about 0.52. It is also the
+protection with the highest utility cost: at 𝑘= 0 the correlation
+distance increases by 0.167 and TSTR decreases by 0.156, which is
+expected from a safe model that treats the columns independently.
+We then use the same LLM as the safe model, prompted with a
+second private table 𝑇′ that shares no row with 𝑇. At 𝑘= 0 this
+lowers the AUC by 0.319 at a small utility cost: the change in
+correlation distance is not significant and TSTR decreases by 0.038.
+However, this protection shifts the leakage rather than removing
+it. At 𝑘= 0 the release is an undefended generation from 𝑇′, and
+Section 6 shows that such a release leaks the rows of its context. A
+privacy claim for this scheme has to cover every private row that
+the generator was shown.
+9
+Discussion
+In this work, we study the privacy leakage of in-context tabular
+synthesis through the strings of the released table. Fundamentally,
+LLMs generate categorical and numeric data as text, and prior work
+shows that they memorize the categorical values and the digit
+patterns of their context [2, 39]. However, a generator does not
+always reproduce what it memorizes exactly, and it may instead
+perturb the numbers that it copies. By targeting these perturbations
+in the string representation of tabular data, we build String-LRA,
+a surrogate likelihood ratio attack for string memorization and
+perturbation under a conservative no-box threat model. Here, the
+adversary only requires the synthetic release, a target record and a
+reference sample, and never interacts with the generator.
+String-LRA is an effective and deployable attack. String-LRA is
+consistently ahead of existing no-box attacks. On average, its AUC
+is 18.8 percentage points above chance, against 14.3 for LevAtt and
+16.1 for DCR, the strongest feature-space attack overall. In AUC, it
+outperforms both LevAtt and the strongest feature-space baseline
+on all nine generators, and in TPR at 10% FPR it outperforms LevAtt
+11
+
+
+Anonymous
+on all nine generators and the strongest baseline on six (Section 6.1).
+Moreover, these results do not depend on careful tuning. String-
+LRA is insensitive to its copy probability 𝑞, and it does not require
+the adversary to choose a neighborhood radius, as averaging over
+the radii performs at least as well as the best single radius of each
+generator (Sections 6.4 and 7.1). The attack is also insensitive to
+the size of the reference set: with as few as 64 reference rows, it is
+within 0.02 AUC of its performance with the full reference set on
+every generator (Section 6.3).
+String-LRA is also computationally efficient, as it audits a re-
+lease in about a second of CPU time at most in our experimentation.
+In comparison, shadow-model attacks assume a more permissive
+threat model in which the adversary can run the generator, and
+they require orders of magnitude more compute. Even so, at the
+budget of 32 shadow releases that we test, we find that none of the
+shadow-model attacks that we evaluate is significantly ahead of
+String-LRA, and that String-LRA significantly outperforms two
+of them (Section 6.3). Together, these properties make String-LRA
+highly deployable: a data holder can audit a release before publish-
+ing it with only a small sample of population data and without any
+access to the generator.
+Existing defenses offer limited protection. We find that many de-
+fenses are not effective against String-LRA (Section 8). Post-hoc
+defenses that perturb the values of a finished table, including the
+Digit Modifier of Ward et al. [39], lower its AUC by at most 0.045.
+We attribute this to the design of String-LRA, which looks for
+evidence of membership in values that were perturbed. The protec-
+tions that we find effective intervene while the table is generated,
+and each of them comes at a cost. TLP lowers the AUC of String-
+LRA substantially, but it reduces the utility of the release as its
+tendency grows. Clipping to a safe model either has the highest
+utility cost of the protections that we evaluate or moves the privacy
+leakage to a second private table. This highlights that defending
+in-context synthesis without a large loss in utility is still an open
+problem.
+Generators memorize in different ways. String-LRA not only
+measures privacy leakage effectively, it also showcases that different
+LLMs behave differently. All nine generators leak membership, but
+the amount of leakage varies widely (Table 1). The type of leakage
+varies as well (Section 7). Llama-3.3-70B reproduces the values
+of its context exactly, and tolerance for perturbed numbers adds
+almost nothing to the attack on its releases. In contrast, the Gemma
+models and Qwen3.6-27B perturb much of what they memorize, and
+about half of the signal that String-LRA finds on these generators
+comes from this tolerance. The conclusion is that memorization
+and perturbation are distinct behaviors, and that LLMs differ in
+which of the two they exhibit. A practitioner should therefore audit
+the specific model and table that they intend to release, since an
+audit that only searches for verbatim copies will underestimate the
+privacy leakage of the generators that leak the most.
+Limitations. We note several limitations of our study. We con-
+sider in-context generation and not fine-tuning [39], on 34 datasets
+with contexts of at most 128 rows and tables of at most 82 columns.
+We assume that the reference sample is drawn from the same pop-
+ulation as the private table and is disjoint from it, and we do not
+study a reference sample under distribution shift. The likelihood
+ratio of String-LRA is defined under a surrogate model and not
+under the generator’s own distribution, so it carries no optimality
+guarantee and its score is not calibrated as a probability, which is
+an advantage of shadow-model attacks. We use the score to rank
+the targets of a release, and with only 𝑛non-members per release
+we further do not estimate the TPR at very low false-positive rates.
+The attack also scores one synthetic row at a time, so it does not
+score leakage that is spread over several rows. The baselines use
+their library configurations and so may underreport a more care-
+fully tuned attack. We selected 𝑞and the neighborhood levels of
+String-LRA on the releases on which we evaluate it, not on held-
+out datasets. However, the attack changes by at most 0.009 AUC
+across the tested values of 𝑞(Section 6.4), and our benchmark is
+comprehensive, with over 4,000 releases from 34 datasets and nine
+generators. Our shadow-model comparison covers three generators,
+contexts of at most 32 rows and 32 shadow releases, so it does not
+bound what a better-resourced adversary could achieve. Finally,
+our defense results assume an adversary who does not adapt to
+the defense, with post-hoc defenses evaluated on one seed and
+generation-time protections on one generator.
+10
+Conclusion
+In-context learning has made LLMs attractive generators of tabular
+synthetic data for small private datasets, as they require no training
+and only a handful of example rows. In this work, we show that this
+convenience comes with a privacy cost that can be estimated under
+a conservative threat model. We propose String-LRA, a no-box
+membership inference attack that treats the synthetic release as text
+and constructs a likelihood ratio test for whether its rows reproduce
+the values of a target record, either exactly or with perturbed num-
+bers, more often than they would by chance in the population. In a
+large benchmark across nine generators and 34 datasets, we find
+that String-LRA outperforms both the edit-distance attack LevAtt
+and the strongest corresponding baseline among ten feature-space
+attacks, while it is insensitive to its hyperparameter 𝑞, requires no
+choice of neighborhood radius, and needs only a small reference
+set. It audits a release in about a second of CPU time, and, at the
+shadow budget we test, it is not significantly outperformed by the
+shadow-model attacks that we evaluate, which assume access to
+the generator and far more compute.
+Beyond measuring privacy leakage, we use String-LRA to study
+how LLMs leak. We find that every generator that we test leaks
+membership, most of all for small private tables, and that generators
+differ in whether they reproduce the values of their context verbatim
+or perturb them. We also find that defenses that edit a finished table
+offer little protection against an attack that tolerates perturbations,
+whereas the protections that are effective act during generation
+and reduce utility. We hope that String-LRA gives practitioners a
+practical audit to run before releasing in-context synthetic data, and
+gives the community a stronger attack against which to evaluate
+future defenses. In future work, we plan to extend the attack to
+leakage that is spread across several released rows, to fine-tuned
+generators, and to defenses that adapt to it.
+12
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Acknowledgments
+This work was financially supported by the National AI Research
+Resource (NAIRR-250187) and Codas AI.
+Ethical Considerations
+Fundamentally, this work attacks a widely used synthetic data
+generation method and presents a technique that is a risk to users
+and organizations whose data may have been or may be used in
+these systems. The attack needs nothing beyond a released synthetic
+table and a sample of public records from the same population,
+information that an adversary of a real release could reasonably
+have.
+We judge that the main use of our work is defensive: it lets a
+data holder measure, cheaply and with a per-record likelihood ratio,
+what an in-context synthetic table discloses before releasing it. The
+leakage we report is a property of how in-context synthesis is used,
+not a flaw in a particular product, so we did not undertake coordi-
+nated disclosure with model providers. We believe adversarial work
+is critical in creating high quality Privacy Enhancing Technologies
+and that the vulnerability of these systems being openly published
+with fully reproducible code and results is better for broader privacy
+efforts than not disclosing these risks.
+This work minimizes said risk to the broader community by using
+only public benchmark datasets (the OpenML-CTR23 suite [11]); no
+new data about people were collected and no human subjects were
+involved in this attack’s testing. Furthermore, language models
+were used through their public weights or APIs under their terms
+of use.
+AI Use
+AI-based tools (Claude Opus and Sonnet 5.5) were used during this
+research to write and debug experiment and analysis code, to run
+analyses and summarize their outputs, to edit the text of this paper
+from the authors’ original drafts and results and lastly to better
+clean and document the codebase and artifact. Every number in the
+paper’s tables is produced by scripts from the experiment outputs,
+and every number in the text was traced to those outputs by the
+authors. We have manually verified and are responsible for the
+accuracy, originality, and integrity of the output of all AI-based
+tools.
+References
+[1] Vadim Borisov, Kathrin Seßler, Tobias Leemann, Martin Pawelczyk, and Gjergji
+Kasneci. 2023. Language Models are Realistic Tabular Data Generators. In 11th
+International Conference on Learning Representations (ICLR). https://openreview.
+net/forum?id=cEygmQNOeI
+[2] Jessup Byun, Xiaofeng Lin, Joshua Ward, and Guang Cheng. 2025. Risk In
+Context: Benchmarking Privacy Leakage of Foundation Models in Synthetic
+Tabular Data Generation. arXiv:2507.17066 https://arxiv.org/abs/2507.17066
+KDD Workshop on Agentic & GenAI Evaluation.
+[3] Nicholas Carlini, Steve Chien, Milad Nasr, Shuang Song, Andreas Terzis, and
+Florian Tramèr. 2022. Membership Inference Attacks From First Principles. In
+IEEE Symposium on Security and Privacy (S&P). 1897–1914.
+[4] Nicholas Carlini, Daphne Ippolito, Matthew Jagielski, Katherine Lee, Florian
+Tramèr, and Chiyuan Zhang. 2023. Quantifying Memorization Across Neural
+Language Models. In 11th International Conference on Learning Representations
+(ICLR). https://openreview.net/forum?id=TatRHT_1cK
+[5] Nicholas Carlini, Florian Tramèr, Eric Wallace, Matthew Jagielski, Ariel Herbert-
+Voss, Katherine Lee, Adam Roberts, Tom Brown, Dawn Song, Úlfar Erlingsson,
+Alina Oprea, and Colin Raffel. 2021. Extracting Training Data from Large Lan-
+guage Models. In 30th USENIX Security Symposium (USENIX Security 21). USENIX
+Association, 2633–2650. https://www.usenix.org/conference/usenixsecurity21/
+presentation/carlini-extracting
+[6] Tânia Carvalho and Maxime Cordy. 2026. Privacy Vulnerabilities of Attention
+Layers in Tabular Foundation Models and Protection of High-Risk Queries.
+arXiv:2606.26021 https://arxiv.org/abs/2606.26021
+[7] Dingfan Chen, Ning Yu, Yang Zhang, and Mario Fritz. 2020. GAN-Leaks: A
+Taxonomy of Membership Inference Attacks against Generative Models. In
+Proceedings of the ACM SIGSAC Conference on Computer and Communications
+Security (CCS). 343–362. doi:10.1145/3372297.3417238
+[8] Haonan Duan, Adam Dziedzic, Nicolas Papernot, and Franziska Boenisch. 2023.
+Flocks of Stochastic Parrots: Differentially Private Prompt Learning for Large Lan-
+guage Models. In Advances in Neural Information Processing Systems 36 (NeurIPS),
+Vol. 36. 76852–76871. https://proceedings.neurips.cc/paper_files/paper/2023/
+hash/f26119b4ffe38c24d97e4c49d334b99e-Abstract.html
+[9] Liancheng Fang, Aiwei Liu, Hengrui Zhang, Henry Peng Zou, Weizhi Zhang, and
+Philip S. Yu. 2025. TABGEN-ICL: Residual-Aware In-Context Example Selection
+for Tabular Data Generation. In Findings of the Association for Computational
+Linguistics: ACL 2025. Association for Computational Linguistics, 20027–20041.
+doi:10.18653/v1/2025.findings-acl.1027
+[10] Ivan P. Fellegi and Alan B. Sunter. 1969. A Theory for Record Linkage. J. Amer.
+Statist. Assoc. 64, 328 (Dec. 1969), 1183–1210.
+[11] Sebastian F. Fischer, L. Harutyunyan, Matthias Feurer, and Bernd Bischl. 2023.
+OpenML-CTR23 – A Curated Tabular Regression Benchmarking Suite. In Work-
+shop at the International Conference on Automated Machine Learning (AutoML
+2023). Berlin, Germany. https://openreview.net/forum?id=HebAOoMm94
+[12] Gemma Team. 2026. Gemma 4 Technical Report. arXiv:2607.02770 doi:10.48550/
+arXiv.2607.02770
+[13] Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, Ab-
+hishek Kadian, et al. 2024. The Llama 3 Herd of Models. arXiv:2407.21783
+https://arxiv.org/abs/2407.21783
+[14] Xinyan Han, Yan Lu, Xiaoyu Lin, Yuanyuan Jiang, Yuanrui Wang, Xuanyue Li,
+Wenchao Zou, and Xingxuan Zhang. 2026. Breaking the Quality-Privacy Tradeoff
+in Tabular Data Generation via In-Context Learning. In Advances in Neural
+Information Processing Systems. https://openreview.net/forum?id=PKGG71vTok
+[15] Jamie Hayes, Luca Melis, George Danezis, and Emiliano De Cristofaro. 2019.
+LOGAN: Membership Inference Attacks Against Generative Models. Proceedings
+on Privacy Enhancing Technologies 2019, 1 (2019), 133–152. doi:10.2478/popets-
+2019-0008
+[16] Benjamin Hilprecht, Martin Härterich, and Daniel Bernau. 2019. Monte Carlo
+and Reconstruction Membership Inference Attacks against Generative Models.
+Proceedings on Privacy Enhancing Technologies 2019, 4 (2019), 232–249. doi:10.
+2478/popets-2019-0067
+[17] Noah Hollmann, Samuel Müller, Lennart Purucker, Arjun Krishnakumar, Max
+Körfer, Shi Bin Hoo, Robin Tibor Schirrmeister, and Frank Hutter. 2025. Accurate
+Predictions on Small Data with a Tabular Foundation Model. Nature 637, 8045
+(2025), 319–326. doi:10.1038/s41586-024-08328-6
+[18] Dai Hou, Zhenkai Yang, Lei Zheng, Bo Jin, Huan Xu, Ying Li, Bo Xu, and Kai Peng.
+2025. Neighborhood Deviation Attack Against In-Context Learning. Applied
+Sciences 15, 8 (2025), 4177. doi:10.3390/app15084177
+[19] Florimond Houssiau, James Jordon, Samuel N. Cohen, Owen Daniel, Andrew
+Elliott, James Geddes, Callum Mole, Camila Rangel-Smith, and Lukasz Szpruch.
+2022. TAPAS: A Toolbox for Adversarial Privacy Auditing of Synthetic Data. In
+NeurIPS 2022 Workshop: SyntheticData4ML. arXiv:2211.06550 https://arxiv.org/
+abs/2211.06550
+[20] Arshia Ilaty, Hossein Shirazi, and Hajar Homayouni. 2025. SynLLM: A Com-
+parative Analysis of Large Language Models for Medical Tabular Synthetic
+Data Generation via Prompt Engineering. In NeurIPS 2025 Second Workshop
+on GenAI for Health: Potential, Trust, and Policy Compliance. arXiv:2508.08529
+https://arxiv.org/abs/2508.08529
+[21] Daphne Ippolito, Florian Tramèr, Milad Nasr, Chiyuan Zhang, Matthew Jagiel-
+ski, Katherine Lee, Christopher A. Choquette-Choo, and Nicholas Carlini. 2023.
+Preventing Generation of Verbatim Memorization in Language Models Gives a
+False Sense of Privacy. In Proceedings of the 16th International Natural Lan-
+guage Generation Conference (INLG), C. Maria Keet, Hung-Yi Lee, and Sina
+Zarrieß (Eds.). Association for Computational Linguistics, Prague, Czechia, 28–53.
+doi:10.18653/v1/2023.inlg-main.3
+[22] Jinhee Kim, Taesung Kim, and Jaegul Choo. 2024. EPIC: Effective Prompting for
+Imbalanced-Class Data Synthesis in Tabular Data Classification via Large Lan-
+guage Models. In Advances in Neural Information Processing Systems 37 (NeurIPS),
+Vol. 37. 31504–31542. doi:10.52202/079017-0990
+[23] Tejas Kulkarni, Antti Koskela, and Laith Zumot. 2026. Membership Inference
+Attacks for Retrieval Based In-Context Learning for Document Question An-
+swering. arXiv:2605.04116 https://arxiv.org/abs/2605.04116
+[24] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng,
+Cody Hao Yu, Joseph E. Gonzalez, Hao Zhang, and Ion Stoica. 2023. Efficient
+Memory Management for Large Language Model Serving with PagedAttention.
+In Proceedings of the 29th Symposium on Operating Systems Principles (SOSP).
+ACM, Koblenz, Germany, 611–626. doi:10.1145/3600006.3613165
+13
+
+
+Anonymous
+[25] Yaobin Ling, Xiaoqian Jiang, and Yejin Kim. 2026. MALLM-GAN: Multi-Agent
+Large Language Model as Generative Adversarial Network for Synthesizing
+Tabular Data. In Findings of the Association for Computational Linguistics: ACL
+2026. Association for Computational Linguistics, San Diego, California, United
+States, 120–136.
+[26] Meta AI. 2025.
+The Llama 4 Herd: The Beginning of a New Era of Na-
+tively Multimodal AI Innovation. https://ai.meta.com/blog/llama-4-multimodal-
+intelligence/. Blog post, April 5, 2025. Accessed 2026-10-27.
+[27] Olmo Team. 2025. Olmo 3. arXiv:2512.13961 https://arxiv.org/abs/2512.13961
+[28] OpenAI. 2024. GPT-4o mini: Advancing Cost-Efficient Intelligence. https://
+openai.com/index/gpt-4o-mini-advancing-cost-efficient-intelligence/. Accessed
+2026-10-27.
+[29] OpenAI. 2025. gpt-oss-120b & gpt-oss-20b Model Card. arXiv:2508.10925 doi:10.
+48550/arXiv.2508.10925
+[30] Qwen Team. 2026. Qwen3.6. https://huggingface.co/collections/Qwen/qwen36.
+Open-weight models Qwen3.6-35B-A3B and Qwen3.6-27B. Accessed 2026-10-27.
+[31] Nabeel Seedat, Nicolas Huynh, Boris van Breugel, and Mihaela van der Schaar.
+2024. Curated LLM: Synergy of LLMs and Data Curation for Tabular Augmenta-
+tion in Low-Data Regimes. In Proceedings of the 41st International Conference on
+Machine Learning (ICML) (Proceedings of Machine Learning Research, Vol. 235).
+PMLR, 44060–44092. https://proceedings.mlr.press/v235/seedat24a.html
+[32] Reza Shokri, Marco Stronati, Congzheng Song, and Vitaly Shmatikov. 2017. Mem-
+bership Inference Attacks Against Machine Learning Models. In IEEE Symposium
+on Security and Privacy (S&P). 3–18.
+[33] Daniel Smolyak, Margrét V. Bjarnadóttir, Kenyon Crowley, and Ritu Agarwal.
+2024. Large Language Models and Synthetic Health Data: Progress and Prospects.
+JAMIA Open 7, 4 (2024), ooae114. doi:10.1093/jamiaopen/ooae114
+[34] Daniel Smolyak, Arshana Welivita, Margrét V. Bjarnadóttir, and Ritu Agarwal.
+2024. Improving Equity in Health Modeling with GPT4-Turbo Generated Syn-
+thetic Data: A Comparative Study. arXiv:2412.16335 https://arxiv.org/abs/2412.
+16335
+[35] Aivin V. Solatorio and Olivier Dupriez. 2023.
+REaLTabFormer: Generating
+Realistic Relational and Tabular Data using Transformers. arXiv:2302.02041
+doi:10.48550/arXiv.2302.02041
+[36] Theresa Stadler, Bristena Oprisanu, and Carmela Troncoso. 2022. Synthetic
+Data – Anonymisation Groundhog Day. In 31st USENIX Security Symposium
+(USENIX Security 22). USENIX Association, Boston, MA, 1451–1468.
+https:
+//www.usenix.org/conference/usenixsecurity22/presentation/stadler
+[37] Boris van Breugel, Hao Sun, Zhaozhi Qian, and Mihaela van der Schaar. 2023.
+Membership Inference Attacks against Synthetic Data through Overfitting Detec-
+tion. In Proceedings of the 26th International Conference on Artificial Intelligence
+and Statistics (AISTATS) (Proceedings of Machine Learning Research, Vol. 206).
+PMLR, 3493–3514. https://proceedings.mlr.press/v206/breugel23a.html
+[38] Nikhil Vyas, Sham M. Kakade, and Boaz Barak. 2023. On Provable Copyright
+Protection for Generative Models. In Proceedings of the 40th International Con-
+ference on Machine Learning (ICML) (Proceedings of Machine Learning Research,
+Vol. 202). PMLR, 35277–35299. https://proceedings.mlr.press/v202/vyas23b.html
+[39] Joshua Ward, Bochau Gu, Chi-Hua Wang, and Guang Cheng. 2026. When Tables
+Leak: Attacking String Memorization in LLM-Based Tabular Data Generation.
+Proceedings on Privacy Enhancing Technologies 2026, 3 (2026), 408–425. doi:10.
+56553/popets-2026-0088
+[40] Joshua Ward, Xiaofeng Lin, Chi-Hua Wang, and Guang Cheng. 2025. Synth-
+MIA: A Testbed for Auditing Privacy Leakage in Tabular Data Synthesis.
+arXiv:2509.18014 https://arxiv.org/abs/2509.18014
+[41] Joshua Ward, Chi-Hua Wang, and Guang Cheng. 2024. Data Plagiarism Index:
+Characterizing the Privacy Risk of Data-Copying in Tabular Generative Models.
+arXiv:2406.13012 https://arxiv.org/abs/2406.13012 KDD Workshop on GenAI
+Evaluation.
+[42] Joshua Ward, Chi-Hua Wang, and Guang Cheng. 2025.
+Privacy Auditing
+Synthetic Data Release through Local Likelihood Attacks. arXiv:2508.21146
+https://arxiv.org/abs/2508.21146
+[43] Rui Wen, Zheng Li, Michael Backes, and Yang Zhang. 2024. Membership Inference
+Attacks Against In-Context Learning. In Proceedings of the 2024 ACM SIGSAC
+Conference on Computer and Communications Security (CCS). ACM, 3481–3495.
+doi:10.1145/3658644.3690306
+[44] Ian H. Witten and Timothy C. Bell. 1991. The Zero-Frequency Problem: Esti-
+mating the Probabilities of Novel Events in Adaptive Text Compression. IEEE
+Transactions on Information Theory 37, 4 (1991), 1085–1094.
+[45] Sajjad Zarifzadeh, Philippe Liu, and Reza Shokri. 2024. Low-Cost High-Power
+Membership Inference Attacks. In Proceedings of the 41st International Conference
+on Machine Learning (ICML) (Proceedings of Machine Learning Research, Vol. 235).
+PMLR, 58244–58282. https://proceedings.mlr.press/v235/zarifzadeh24a.html
+A
+String-LRA: Implementation Details
+This appendix gives the details needed to reimplement the score of
+Section 4.
+Surrogate release likelihoods. In Eq. (4) the signal row has dis-
+tribution 𝐴𝑥★(𝑠) = |L|−1 Í
+ℓ∈L
+Î
+𝑐𝐴𝑐,ℓ(𝑠𝑐| 𝑥★), with 𝐴𝑐,ℓ(𝑣|
+𝑥★) = (1 −𝑞𝑐)𝑄𝑐(𝑣) + 𝑞𝑐𝑄𝑐(𝑣| N𝑐,ℓ(𝑥★
+𝑐)). Dividing by Eq. (3)
+cancels all background-row factors and gives 𝑃1(𝑆| 𝑥★, 𝑅)/𝑃0(𝑆|
+𝑅) = 𝑁−1 Í
+𝑗𝐴𝑥★(𝑠𝑗)/𝑄(𝑠𝑗), which is Eq. (7). For exact masses,
+E𝑉∼𝑄𝑐[𝑤𝑐,ℓ(𝑉;𝑥★)] = 1. The numeric estimates in Eq. (10) are
+smoothed counts for individual neighborhoods; they need not be
+the masses of one common probability distribution over all inter-
+vals. We therefore interpret the implemented statistic as a plug-in
+score, without asserting exact likelihood-ratio normalization or
+false-positive calibration for it. The surrogate also omits population
+dependencies between columns and between released rows.
+Column types and text smoothing. A column is numeric when
+its values parse as real numbers and its reference values are non-
+constant; otherwise it is text. Text models preserve raw strings
+and append an end-of-string symbol. For prefix 𝑝, let 𝑛(𝑝) be its
+reference count, 𝑛(𝑝𝑎) the count of next character 𝑎, and 𝑡(𝑝) the
+number of distinct observed next characters. The base distribution
+𝐵𝑐is the add-one-smoothed distribution of the characters of the
+reference column, over an alphabet of its observed characters, the
+end-of-string symbol, the digits and the characters ‘.’, ‘-’ and ‘e’.
+We use
+𝑄𝑐(𝑎| 𝑝) =
+
+
+𝑛(𝑝𝑎) + 𝑡(𝑝)𝐵𝑐(𝑎)
+𝑛(𝑝) + 𝑡(𝑝)
+,
+𝑛(𝑝) > 0,
+𝐵𝑐(𝑎),
+𝑛(𝑝) = 0.
+(12)
+The complete-string mass is the product of these conditionals, in-
+cluding the end-of-string symbol.
+Numeric precision and levels. The digit trie aligns reference val-
+ues at the decimal point. Its precision 𝐷𝑐is the largest number
+of decimal places of a reference value, capped at 10. Place 𝑝has
+unit 10−𝑝; a node at that place contains the values 𝑣with the same
+⌊10𝑝𝑣⌋, that is, the values that agree through place 𝑝. The anchor
+𝑎𝑐is the coarsest place at which no node contains at least half the
+reference values; if no place qualifies, 𝑎𝑐= 𝐷𝑐. Define
+L =  {−1, 0, . . . , 5} × {1, 2, 5} ∪{ℓ=}.
+(13)
+At level ℓ= (𝑜, 𝑗), column 𝑐uses place 𝑝= 𝑎𝑐+ 𝑜and radius
+𝑟𝑐,ℓ= 𝑗10𝐷𝑐−𝑝in Eq. (9). At ℓ= it uses 𝑟𝑐,ℓ= 0, testing equality after
+fixed-point conversion. If 𝑝is coarser than the place at which all
+reference values share a node, the neighborhood is the whole line
+and its multiplier is 1. If 𝑝> 𝐷𝑐, the neighborhood uses radius zero.
+A numeric cell whose target or released value cannot be parsed, or
+exceeds 4×1017 in magnitude after fixed-point conversion, is scored
+as a miss; such reference values are left out of 𝑅𝑐. For example, at
+𝐷𝑐= 3, target 0.385, and one step at the hundredths place, the
+neighborhood extends from 0.375 to 0.395 on the fixed-point grid
+and includes released value 0.39.
+Exact-match ablation. Fitting character models to every column
+and removing the level mixture gives
+𝑤exact(𝑠;𝑥★) =
+𝑑
+Ö
+𝑐=1
+
+𝜀+ (1 −𝜀) 1{𝑠𝑐= 𝑥★
+𝑐}
+𝑄𝑐(𝑥★𝑐)
+
+.
+(14)
+Its release score is 𝐿exact(𝑥★;𝑆, 𝑅) = log2[𝑁−1 Í
+𝑗𝑤exact(𝑠𝑗;𝑥★)]. A
+numeric formatting difference or a one-digit change is a mismatch.
+14
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Largest-term ablation. For either row score,
+e𝐿(𝑥★;𝑆, 𝑅) = max
+𝑗
+log2 𝑤(𝑠𝑗;𝑥★) −log2 𝑁
+≤log2
+"
+1
+𝑁
+∑︁
+𝑗
+𝑤(𝑠𝑗;𝑥★)
+#
+.
+(15)
+This lower bound is close to the full score when one row dominates
+the sum. In implementation the same inequality holds with the
+plug-in row scores.
+Further variants. Table 11 reports two more variants of the nu-
+meric cells, both at 𝑞𝑐= 0.5. Equality level only restricts L to ℓ=: a
+numeric cell counts only when it equals the target’s value at the
+column’s precision, with the count-based mass of Eq. (10). One level
+per cell averages over the levels separately in each numeric column,
+Î
+𝑐|L𝑐|−1 Í
+ℓ∈L𝑐𝑤𝑐,ℓ(𝑠𝑐;𝑥★), where L𝑐holds the radii of one, two
+and five units at every place of the column’s digit trie, together
+with radius zero. It drops the assumption of one perturbation scale
+per row.
+Cost. Let 𝜆bound the length of a cell string. Each column model
+is fitted once to the reference sample and reused for every tar-
+get. The character trie of a column is built by sorting its reference
+strings, 𝑂(|𝑅|𝜆log |𝑅|), and storing their shared prefixes, 𝑂(|𝑅|𝜆2).
+The digit trie is built by converting the values to fixed point,𝑂(|𝑅|𝜆),
+sorting them, 𝑂(|𝑅| log |𝑅|), and counting the nodes at each of at
+most 18 places to find the anchor, 𝑂(|𝑅| log |𝑅|) per place. For one
+target, a text cell costs one trie lookup, 𝑂(𝜆2) with hashed prefixes,
+and a numeric cell two binary searches in the sorted reference
+column per level, 𝑂(|L| log |𝑅|). Comparing the target with a re-
+leased row costs 𝑂(𝜆) per text cell and 𝑂(|L|) per numeric cell, and
+combining the cells over the levels costs 𝑂(𝑑|L|) per row. With 𝜆
+treated as a constant these bounds give Eq. (11).
+A.1
+Worked Example of Figure 1
+Setup. The example has a single numeric column, so we drop the
+column index 𝑐. Values are six-digit integers (𝐷= 0, so 𝜄(𝑣) = 𝑣).
+The reference sample 𝑅holds |𝑅| = 1000 integers drawn from a
+log-normal distribution with median 140,000 and log-scale stan-
+dard deviation 0.5; we replaced one draw with 123462 so that the
+example contains a neighbor across a digit boundary. The target
+𝑥★= 123456 does not occur in 𝑅, the release is 𝑆= (123455,
+187203, 064310, 251880), and 𝑞= 0.5. For readability the example
+uses seven levels, radius zero and one unit at each decimal place
+from 100 to 105, in place of the 22 levels and the column anchor of
+Section 4.3.
+Neighborhoods and per-level ratios. Along the path of 𝑥★, the
+nodes of the digit trie hold 1000 (root), 546 (1), 75 (12), 6 (123) and 2
+(1234) reference values, and no reference value begins with 12345.
+The neighborhood at level ℓis the interval [𝑥★−𝑟ℓ, 𝑥★+𝑟ℓ] (Eq. (9)),
+which is not a node of the trie: at 𝑟ℓ= 103 it contains the 6 values
+under 123 together with 2 under 122 and 6 under 124, and at𝑟ℓ= 10
+it contains only 123462. Table 5 lists the number 𝑘ℓof reference
+values in each neighborhood, its mass b
+𝑚ℓ= (1 + 𝑘ℓ)/(1 + |𝑅|)
+(Eq. (10)) and the ratio 𝑤ℓ(𝑠1;𝑥★) of the first released row (Eq. (5)).
+Since |𝑠1 −𝑥★| = 1, the row 𝑠1 lies in every neighborhood with
+𝑟ℓ≥1, where 𝑤ℓ= 1
+2 + 1
+2 b
+𝑚−1
+ℓ, and it misses at 𝑟ℓ= 0, where 𝑤ℓ= 1
+2.
+Table 5: Per-level computation for 𝑠1 = 123455 and 𝑥★=
+123456 in Figure 1, with |𝑅| = 1000 and 𝑞= 0.5.
+𝑟ℓ
+Nℓ(𝑥★)
+𝑘ℓ
+b
+𝑚ℓ
+𝑠1 ∈Nℓ
+𝑤ℓ
+log2 𝑤ℓ
+105
+[23456, 223456]
+856
+857/1001
+yes
+1.084
+0.12
+104
+[113456, 133456]
+140
+141/1001
+yes
+4.050
+2.02
+103
+[122456, 124456]
+14
+15/1001
+yes
+33.87
+5.08
+102
+[123356, 123556]
+3
+4/1001
+yes
+125.6
+6.97
+10
+[123446, 123466]
+1
+2/1001
+yes
+250.8
+7.97
+1
+[123455, 123457]
+0
+1/1001
+yes
+501.0
+8.97
+0
+{123456}
+0
+1/1001
+no
+0.500
+−1.00
+The evidence grows as the neighborhood narrows, up to 𝑤ℓ= 501
+(8.97 bits) at the smoothing floor b
+𝑚ℓ= 1/(1 + |𝑅|).
+Aggregation. Averaging over the levels (Eq. (6)) gives𝑤(𝑠1;𝑥★) =
+1
+7
+Í
+ℓ𝑤ℓ= 130.98, or 7.03 bits; the score averages 𝑤ℓand not its
+logarithm. The rows 𝑠2 and 𝑠3 lie within 105 of the target, so they
+match only at the coarsest level and receive 𝑤= (1.084 + 6 · 1
+2)/7 =
+0.583. The row 𝑠4 matches no level and receives 𝑤= 1
+2. By Eqs. (7)
+and (8),
+bΛ(𝑥★;𝑆, 𝑅) = 1
+4 (130.98 + 0.58 + 0.58 + 0.50) = 33.16,
+𝐿(𝑥★;𝑆, 𝑅) = log2 bΛ(𝑥★;𝑆, 𝑅) = 5.05 bits.
+The average over rows discounts the single near-copy by about
+log2 𝑁= 2 bits. If 𝑠1 were replaced by a row that matches no level,
+the score would fall to bΛ = 0.542, that is, 𝐿= −0.88 bits.
+B
+Why the Reference Scores Estimate
+Likelihood Ratios
+The tries of Section 4.3 estimate, from the reference sample, the
+population mass of a neighborhood of each target cell. We make
+precise how error in those masses affects the likelihood ratio of
+Section 4.2. The results concern the two surrogate release models
+in Eqs. (3) and (4); they do not assume that either model equals the
+generator’s distribution.
+Let 𝑃𝑐be the population distribution of raw strings in column 𝑐,
+including the end-of-string symbol in their character representation,
+and let 𝑄𝑐,𝑅be the Witten–Bell trie fitted to a reference sample 𝑅of
+|𝑅| independent rows. We first treat String-LRA-exact, in which
+every cell is a text cell. Write 𝐿exact(𝑥★;𝑆, 𝑅) for its score (Eq. (14))
+computed with these tries, and 𝐿𝑃,exact(𝑥★;𝑆) for the same algebraic
+score with every 𝑄𝑐,𝑅(𝑥★
+𝑐) replaced by 𝑃𝑐(𝑥★
+𝑐). Both use the same
+𝜀∈(0, 1) and the same fixed target 𝑥★and release 𝑆= (𝑠1, . . . ,𝑠𝑁).
+Proposition (consistency and stability of the exact score).
+Assume the character alphabet of each column is finite and contains
+the end-of-string symbol, the reference rows are i.i.d. from 𝑃, and
+𝑃𝑐(𝑥★
+𝑐) > 0 for every column of 𝑥★. Then, almost surely, for every
+column 𝑐,
+𝑄𝑐,𝑅(𝑥★
+𝑐) −→𝑃𝑐(𝑥★
+𝑐),
+𝐿exact(𝑥★;𝑆, 𝑅) −→𝐿𝑃,exact(𝑥★;𝑆)
+as |𝑅| −→∞.
+(16)
+More precisely, whenever the fitted probabilities are positive,
+𝐿exact(𝑥★;𝑆, 𝑅) −𝐿𝑃,exact(𝑥★;𝑆)
+
+≤max
+1≤𝑗≤𝑁
+∑︁
+𝑐:𝑠𝑗𝑐=𝑥★
+𝑐
+log2 𝑄𝑐,𝑅(𝑥★
+𝑐) −log2 𝑃𝑐(𝑥★
+𝑐)
+ .
+(17)
+15
+
+
+Anonymous
+Proof. Fix a column and a prefix 𝑝of 𝑥★
+𝑐with 𝑃𝑐(𝑝) > 0. Let 𝑎be
+its next character, possibly the end-of-string symbol. By the strong
+law of large numbers, 𝑛(𝑝)/|𝑅| →𝑃𝑐(𝑝) and 𝑛(𝑝𝑎)/|𝑅| →𝑃𝑐(𝑝𝑎)
+almost surely. The number 𝑡(𝑝) of observed continuations is at most
+the alphabet size, and 0 ≤𝐵𝑐(𝑎) ≤1. Thus the smoothing terms in
+Eq. (12), divided by |𝑅|, vanish, giving 𝑄𝑐,𝑅(𝑎| 𝑝) →𝑃𝑐(𝑝𝑎)/𝑃𝑐(𝑝).
+Because 𝑃𝑐(𝑥★
+𝑐) > 0, this holds for each of its finitely many prefixes.
+Multiplying the conditional probabilities, including that of the end-
+of-string symbol, proves 𝑄𝑐,𝑅(𝑥★
+𝑐) →𝑃𝑐(𝑥★
+𝑐) > 0.
+For a released cell that does not equal 𝑥★
+𝑐, both scores contribute
+the constant log2 𝜀. For a matching cell, set ℎ(𝑧) = log2[𝜀+ (1 −
+𝜀)2−𝑧], where 𝑧= log2 𝑄𝑐(𝑥★
+𝑐). Its derivative has magnitude
+|ℎ′(𝑧)| =
+(1 −𝜀)2−𝑧
+𝜀+ (1 −𝜀)2−𝑧≤1.
+The mean-value theorem bounds the change in each matching
+cell’s log score by the corresponding difference in log population
+probability. Summing over cells bounds each row-score error by
+the sum in Eq. (17). Finally, log2(𝑁−1 Í
+𝑗2𝑢𝑗) is 1-Lipschitz in the
+maximum norm: if |𝑢𝑗−𝑣𝑗| ≤𝑑for all 𝑗, the two sums differ by
+factors between 2−𝑑and 2𝑑. Applying this fact to the released rows
+proves the bound. Its right-hand side tends to zero, proving Eq. (16).
+When every released cell also has positive probability under its
+column’s 𝑃𝑐, 𝐿𝑃,exact(𝑥★;𝑆) is the log-likelihood ratio obtained by
+replacing𝑄𝑐with 𝑃𝑐in the two surrogate release models. The propo-
+sition therefore shows that the trie-based exact score estimates that
+population-model likelihood ratio. It does not show that the score
+converges to Λ★(𝑥★;𝑆) of Eq. (2): the generator may have depen-
+dence between columns or produce strings outside the population
+model’s support.
+Extension to numeric neighborhoods. The numeric factors of String-
+LRA use empirical neighborhood masses in place of trie probabili-
+ties. Their population target is nonetheless another likelihood ratio.
+For a fixed neighborhood 𝐵of population mass 𝑚= 𝑃𝑐(𝐵) > 0, the
+target-conditioned distribution (1−𝑞)𝑃𝑐+𝑞𝑃𝑐(· | 𝐵) has likelihood
+ratio (1 −𝑞) + 𝑞1{𝑠𝑐∈𝐵}/𝑚against 𝑃𝑐. In the implemented score,
+𝐵also depends on the reference sample, through the precision 𝐷𝑐
+and the anchor 𝑎𝑐of the column’s digit trie (Appendix A). The
+following statement accounts for that dependence.
+For each numeric column, interpret 𝑃𝑐on parsed numeric values.
+Let 𝐷∗
+𝑐be the largest number of decimal places of a value in the
+support of 𝑃𝑐, capped at 10, and let 𝑎∗
+𝑐be the coarsest place at which
+no node of the digit trie at precision 𝐷∗
+𝑐has population mass at
+least 1/2, or 𝐷∗
+𝑐if no place qualifies. For a level ℓ, let N∗
+𝑐,ℓbe the
+neighborhood of Eq. (9) built with 𝐷∗
+𝑐and 𝑎∗
+𝑐, and 𝑚∗
+𝑐,ℓ= 𝑃𝑐(N∗
+𝑐,ℓ).
+Let 𝐿(𝑥★;𝑆, 𝑅) be the implemented log release score (Eq. (8)), and
+let 𝐿𝑃(𝑥★;𝑆) use 𝑃𝑐(𝑥★
+𝑐) for text matches, N∗
+𝑐,ℓfor numeric neigh-
+borhoods, and 𝑚∗
+𝑐,ℓfor their masses. Both average over the same
+levels L and released rows, with fixed 𝑞∈(0, 1).
+Proposition (consistency of String-LRA). Assume the refer-
+ence rows are i.i.d., the text columns satisfy the conditions of the
+preceding proposition, and the numeric/text column partition is
+fixed. For every numeric column, assume that 𝑃𝑐puts positive prob-
+ability on values with at least 𝐷∗
+𝑐decimal places, that no node of
+its digit trie has population mass exactly 1/2, and that 𝑚∗
+𝑐,ℓ> 0 for
+every ℓ∈L. For fixed 𝑥★and 𝑆, then
+𝐿(𝑥★;𝑆, 𝑅) −→𝐿𝑃(𝑥★;𝑆)
+almost surely as |𝑅| −→∞.
+(18)
+Once the sample precision and anchor of every numeric column
+equal 𝐷∗
+𝑐and 𝑎∗
+𝑐, write 𝑀𝑡
+𝑗= {𝑐∈Ctext : 𝑠𝑗𝑐= 𝑥★
+𝑐} and 𝑀𝑛
+𝑗,ℓ=
+{𝑐∈Cnum : 𝑠𝑗𝑐∈N∗
+𝑐,ℓ}. Let 𝑑𝑡
+𝑐= | log2 𝑄𝑐,𝑅(𝑥★
+𝑐) −log2 𝑃𝑐(𝑥★
+𝑐)| and
+𝑑𝑛
+𝑐,ℓ= | log2 b
+𝑚𝑐,ℓ(𝑥★) −log2 𝑚∗
+𝑐,ℓ|. The score error is at most
+𝐿(𝑥★;𝑆, 𝑅) −𝐿𝑃(𝑥★;𝑆)
+ ≤max
+𝑗,ℓ
+
+
+∑︁
+𝑐∈𝑀𝑡
+𝑗
+𝑑𝑡
+𝑐+
+∑︁
+𝑐∈𝑀𝑛
+𝑗,ℓ
+𝑑𝑛
+𝑐,ℓ
+
+
+.
+(19)
+Proof. The sample precision is nondecreasing in |𝑅| and at most 𝐷∗
+𝑐,
+and a value with at least 𝐷∗
+𝑐decimal places is observed almost surely,
+so the sample precision equals 𝐷∗
+𝑐for all large |𝑅|. At that precision,
+the largest node mass at a place can only grow as the place gets
+coarser, for the population and for the sample alike, because the
+nodes of a coarser place are unions of the nodes of a finer one. The
+anchor is therefore determined by the largest node masses at the
+two places 𝑎∗
+𝑐and 𝑎∗
+𝑐−1. The empirical distribution of a discrete
+variable converges in total variation, so these two maxima converge
+almost surely to their population values, one below 1/2 and one
+above it. Hence the sample anchor equals 𝑎∗
+𝑐for all large |𝑅|. If no
+place qualifies, the largest node mass at place 𝐷∗
+𝑐exceeds 1/2 in
+the population and therefore in all large samples, and both anchors
+equal 𝐷∗
+𝑐. From then on every sample neighborhood is the fixed
+set N∗
+𝑐,ℓ: it is defined on the integer grid of the fixed-point values,
+so which released cells it contains no longer depends on 𝑅, and its
+smoothed empirical mass converges to 𝑚∗
+𝑐,ℓ> 0 by the strong law.
+For a matching numeric cell, the function𝑔(𝑧) = log2[(1−𝑞)+𝑞2−𝑧],
+with 𝑧= log2 𝑚, has |𝑔′(𝑧)| = 𝑞2−𝑧/[(1−𝑞)+𝑞2−𝑧] ≤1; a mismatch
+contributes the constant log2(1 −𝑞). The preceding proposition
+gives the corresponding bound for text cells. Finally, the log score is
+a log-sum-exp over the finitely many row–level pairs (𝑗, ℓ), so the
+same maximum-norm argument proves Eq. (19) and hence Eq. (18).
+Why tolerance can add signal. The preceding proposition justi-
+fies estimation of the surrogate ratio; it does not compare attack
+accuracy. A one-cell example shows why the numeric alternative
+can help. Let 𝑌be a released value, let 𝐵have population mass
+𝑚∈(0, 1), and suppose 𝑌∼𝑃𝑐under 𝐻0 while under 𝐻1 it comes
+from (1 −𝑞)𝑃𝑐+ 𝑞𝐾, where 𝐾(𝐵) = 1. The neighborhood score has
+two values, according to whether 𝑌∈𝐵, and its AUC is
+AUC𝐵= 1
+2 + 1
+2
+
+Pr
+1 (𝑌∈𝐵) −Pr
+0 (𝑌∈𝐵)
+
+= 1
+2 + 𝑞
+2 (1 −𝑚).
+(20)
+This holds for any perturbation distribution 𝐾supported in 𝐵; when
+𝐾= 𝑃𝑐(· | 𝐵), the neighborhood score is also the exact likelihood
+ratio for this one-cell model. If perturbation changes the stored
+string and exact equality has the same probability under 𝐻0 and
+𝐻1, an exact-match score has AUC 1/2 in this example. The gain is
+therefore explained by crediting nearby values that are individually
+unlikely to match exactly, but jointly occupy a small fraction 𝑚
+of the population. This example does not imply that String-LRA
+always outperforms exact matching for the full release or for every
+generator, nor does it identify the generator-specific likelihood
+ratio. In our ablation (Table 3), String-LRA gains 0.072 AUC over
+String-LRA-exact, while restricting numeric cells to the equality
+level recovers only 0.009 of that gain (Table 11 gives both variants
+16
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Table 6: ICL Experiment Dataset Characteristics
+Dataset Name
+Num. Numeric
+Num. Categorical
+Instances
+Moneyball
+9
+6
+1232
+QSAR_fish_toxicity
+7
+0
+908
+abalone
+8
+1
+4177
+airfoil_self_noise
+6
+0
+1503
+auction_verification
+6
+2
+2043
+brazilian_houses
+6
+4
+10692
+california_housing
+9
+0
+20640
+cars
+18
+0
+804
+concrete_compressive_strength
+9
+0
+1030
+cps88wages
+3
+4
+28155
+cpu_activity
+22
+0
+8192
+diamonds
+7
+3
+53940
+energy_efficiency
+9
+0
+768
+fifa
+28
+1
+19178
+forest_fires
+11
+0
+517
+fps_benchmark
+31
+13
+24624
+grid_stability
+13
+0
+10000
+health_insurance
+5
+7
+22272
+kin8nm
+9
+0
+8192
+kings_county
+18
+4
+21613
+miami_housing
+16
+0
+13932
+naval_propulsion_plant
+15
+0
+11934
+physiochemical_protein
+10
+0
+45730
+pumadyn32nh
+33
+0
+8192
+red_wine
+12
+0
+1599
+sarcos
+22
+0
+48933
+socmob
+2
+4
+1156
+solar_flare
+3
+8
+1066
+space_ga
+7
+0
+3107
+student_performance_por
+14
+17
+649
+superconductivity
+82
+0
+21263
+video_transcoding
+17
+2
+68784
+wave_energy
+49
+0
+72000
+white_wine
+12
+0
+4898
+by generator). The example gives one mechanism for the observed
+benefit of tolerance.
+C
+Datasets and Generation Prompt
+C.1
+Datasets
+Table 6 lists the 34 datasets of the OpenML-CTR23 suite [11] that
+we use in the experiments of Section 5, with the number of numeric
+and categorical columns and the number of instances of each.
+C.2
+Generation Prompt
+Listing 1 gives the prompt of Byun et al. [2], which every gener-
+ator receives. The fields in braces are filled with the name of the
+dataset, its column names, summary statistics of the context table,
+the context table as CSV, and the number of rows requested in the
+call. A release has as many synthetic rows as its context (𝑁= 𝑛),
+requested in calls of at most 32 rows.
+Listing 1: ICL Prompt Template
+System role: You are a tabular synthetic data generation
+model.
+Your goal is to produce data that mirrors the given
+examples in
+causal structure and feature/label distributions ,
+while maximizing diversity.
+Context: Leverage your in-context learning to generate
+realistic ,
+diverse samples.
+Output format: JSON.
+Dataset name: {dataset_name}
+Column names (in order): {col_names}
+Summary statistics:
+{summary_stats}
+CSV of full data:
+{data}
+Please generate {batch_size} rows of synthetic data.
+Treat the rightmost column as the target. Return only a
+JSON object:
+{
+"synthetic_data ": "<CSV string >"
+}
+Do not include any additional text.
+D
+Attack Details
+This appendix describes the attacks of Section 5 and how each is
+configured. Every attack scores the same 2𝑛records of a release,
+its 𝑛members and 𝑛non-members, and a higher score indicates
+a member. The attacks that use reference data receive the same
+reference sample 𝑅as String-LRA.
+D.1
+No-Box Attacks
+String-LRA. We use a copy probability of 𝑞𝑐= 0.5 in numeric
+columns and 𝑞𝑐= 1 −𝜀with 𝜀= 2−6 in text columns, the |L| = 22
+neighborhood levels of Section 4.3, and we average the row ratios
+over all rows of the release. Appendix A gives the implementation
+details.
+LevAtt. LevAtt [39] serializes a record as the text of its cells,
+joined by commas as they appear in the released file. The score
+of a record is the negative of the smallest Levenshtein distance
+between its string and the string of any synthetic row. LevAtt uses
+no reference data and has no hyperparameters.
+Feature-space attacks. The ten feature-space attacks are taken
+from Synth-MIA [40], each in its default configuration (Table 7).
+They share one representation of the data, which is fit on the ref-
+erence sample. Numeric columns are parsed as numbers and stan-
+dardized, and a cell that does not parse is replaced by the median
+of its column in the reference. Text columns are ordinal-encoded,
+and a value that does not occur in the reference receives the code
+−1. The three attacks that estimate a density use a Gaussian kernel
+density estimate with Silverman’s bandwidth. On some releases
+this estimate cannot be computed, and the attack then returns no
+score for the release (Appendix E). LOGAN and the classifier attack
+are not seeded, so their scores vary slightly between runs. The
+“best baseline” of Table 1 is, for each generator, the attack with the
+highest mean among the ten.
+D.2
+Shadow-Model Attacks
+The shadow-model attacks of Section 6.3 assume an attacker who
+can run the target generator. We attack the seed-0 releases of
+17
+
+
+Anonymous
+Table 7: The ten feature-space attacks of Synth-MIA [40], in the default configuration that we use. 𝑥∗is the scored record, 𝑆the
+release and 𝑅the reference sample, all in the shared feature representation; distances are Euclidean.
+Attack
+Score of a record 𝑥∗
+Uses 𝑅
+Origin
+DCR
+negative distance from 𝑥∗to the closest row of 𝑆
+no
+[7]
+DCR-diff
+distance from 𝑥∗to the closest row of 𝑅minus its distance to the closest row of 𝑆
+yes
+[7]
+MC
+share of the rows of 𝑆that are closer to 𝑥∗than 𝜀, the median over the scored records of the distance to their
+closest row of 𝑆
+no
+[16]
+Local neighborhood
+share of the rows of 𝑆within distance 1 of 𝑥∗
+no
+[40]
+Density
+kernel density estimate of 𝑆at 𝑥∗
+no
+[19]
+DOMIAS
+kernel density estimate of 𝑆at 𝑥∗divided by that of 𝑅at 𝑥∗
+yes
+[37]
+Gen-LRA
+log-likelihood of the 5 rows of 𝑆closest to 𝑥∗under a kernel density estimate of 𝑅∪{𝑥}, minus their log-likelihood
+under that of 𝑅
+yes
+[42]
+Classifier
+a random forest is trained to separate 𝑆from 𝑅; the score is its predicted probability that 𝑥∗is synthetic
+yes
+[19]
+LOGAN
+a network with two hidden layers of 256 units is trained to separate 𝑆from as many rows of 𝑅; the score is its
+logit for the synthetic class at 𝑥∗
+yes
+[15]
+DPI
+among the 20 nearest neighbors of 𝑥∗in 𝑅∪𝑆, the number of rows of 𝑆divided by the number of rows of 𝑅
+yes
+[41]
+10 datasets at 𝑛∈{16, 32} for Gemma-4-E4B, gpt-oss-120b and
+Qwen3.6-27B, which gives 20 target releases per generator.
+Shadow releases. The targets of a release are its 2𝑛scored records.
+The attacker forms a pool of 4𝑛records from the targets and 2𝑛
+additional rows of the test file. A shadow context is a sample of 𝑛
+rows drawn from this pool without replacement, so each target is
+in about a quarter of the shadow contexts. The generator is run on
+every shadow context with the prompt and the sampling settings of
+the target release, which gives one shadow release per context. We
+generate 32 shadow releases for each target release. The reference
+sample of every score in this comparison is the test file without the
+pool. Every attack is fit on the shadow releases only and is then
+applied to the target release.
+LiRA. We apply LiRA [3] to the score of String-LRA. For each
+target, we use the offline variant, which takes the mean of its scores
+on the shadow releases whose context does not contain it. The
+attack score is the target’s score on the target release minus this
+mean, divided by a standard deviation that is pooled over the targets
+of the release.
+Groundhog. Following Stadler et al. [36], we train one random
+forest of 100 trees per target on features of a whole release, labeled
+by whether the target is in the context of the shadow release. The
+features are the mean, median, standard deviation, minimum and
+maximum of each numeric column, the frequencies of the ten most
+common reference values of each text column, and the pairwise
+correlations of the numeric columns.
+Query attack. Following TAPAS [19], we train one random forest
+of 100 trees per target on 60 query features. Each feature is the share
+of the rows of a release that match the target on a random subset
+of one to three columns, where numeric values are compared by
+their decile bin in the reference.
+Meta-classifiers. The two meta-classifiers are a logistic regression
+and a gradient-boosting classifier. Each is trained on all pairs of
+a target and a shadow release, with four features of the target
+relative to the release: the score of String-LRA, a second likelihood-
+ratio score that prices each numeric cell by the reference mass of
+the smallest interval around the target’s value that contains the
+released value, the distance to the closest synthetic row, and the
+mean distance to the five closest synthetic rows.
+E
+Additional Results
+All tables of this appendix are built from the results notebook; AUC
+and TPR are per release. Every comparison is paired over releases
+with a two-sided paired 𝑡-test, as in Section 5, and correlations are
+tested over releases.
+E.1
+Coverage and Main Comparison
+Table 8 lists the releases per generator. Table 9 gives every score’s
+AUC and TPR at 10% FPR, and Table 10 the paired differences
+behind Table 1. Figure 5 shows the AUC differences graphically.
+DOMIAS, the density attack and Gen-LRA return no score on some
+releases (on 179–228, 150–208 and 103–111 of a generator’s releases,
+respectively); their means and paired differences are taken over the
+releases they score.
+Table 8: Coverage: releases per generator (seeds 0 / 1 / 2) and
+datasets.
+Generator
+Releases
+seed 0 / 1 / 2
+Datasets
+Llama-3.3-70B†
+423
+141 / 141 / 141
+30
+GPT-4o-mini†
+447
+151 / 149 / 147
+34
+TabPFN-v2†
+480
+160 / 160 / 160
+34
+Gemma-4-E4B
+447
+148 / 150 / 149
+34
+Qwen3.6-27B
+479
+160 / 159 / 160
+34
+Gemma-4-31B
+479
+160 / 160 / 159
+34
+OLMo-3.1-32B
+419
+142 / 139 / 138
+32
+gpt-oss-120b
+470
+159 / 156 / 155
+34
+Llama-4-Scout
+444
+148 / 146 / 150
+34
+E.2
+Reference Size
+Table 13 gives the AUC and the TPR at 10% FPR of String-LRA
+and of the baselines that use reference data, by the number of
+reference rows |𝑅|, and Figure 6 plots them. Table 12 gives, for each
+generator, the smallest |𝑅| at which String-LRA reaches 95% of its
+full-reference gain over chance (Section 6.3).
+18
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Table 9: Mean ± standard deviation over releases of the score of every attack on the 4,088 releases of Table 1: AUC (top) and
+TPR at 10% FPR (bottom). Best per row in bold; the last column is the best of the ten Synth-MIA baselines.
+AUC
+Generator
+String-LRA
+LevAtt
+DCR
+DCR-diff
+Gen-LRA
+DOMIAS
+Classifier
+Best of all 10 baselines
+Llama-3.3-70B†
+0.705 ±0.152
+0.670 ±0.149
+0.666 ±0.146
+0.666 ±0.145
+0.638 ±0.142
+0.622 ±0.134
+0.658 ±0.145
+0.666 ±0.146 (DCR) (DCR)
+GPT-4o-mini†
+0.582 ±0.100
+0.560 ±0.097
+0.557 ±0.102
+0.557 ±0.098
+0.541 ±0.095
+0.559 ±0.084
+0.532 ±0.076
+0.559 ±0.084 (DOMIAS) (DOMIAS)
+TabPFN-v2†
+0.640 ±0.111
+0.574 ±0.103
+0.615 ±0.109
+0.617 ±0.105
+0.596 ±0.091
+0.609 ±0.075
+0.562 ±0.077
+0.617 ±0.105 (DCR-diff) (DCR-diff)
+Gemma-4-E4B
+0.763 ±0.122
+0.717 ±0.129
+0.736 ±0.132
+0.733 ±0.131
+0.707 ±0.141
+0.703 ±0.128
+0.704 ±0.129
+0.736 ±0.132 (DCR) (DCR)
+Qwen3.6-27B
+0.694 ±0.149
+0.650 ±0.138
+0.670 ±0.157
+0.671 ±0.153
+0.663 ±0.153
+0.642 ±0.139
+0.649 ±0.140
+0.671 ±0.153 (DCR-diff) (DCR-diff)
+Gemma-4-31B
+0.776 ±0.147
+0.715 ±0.145
+0.754 ±0.161
+0.757 ±0.157
+0.743 ±0.159
+0.719 ±0.154
+0.712 ±0.144
+0.757 ±0.157 (DCR-diff) (DCR-diff)
+OLMo-3.1-32B
+0.634 ±0.112
+0.585 ±0.107
+0.603 ±0.112
+0.602 ±0.112
+0.586 ±0.112
+0.574 ±0.078
+0.589 ±0.101
+0.603 ±0.112 (DCR) (DCR)
+gpt-oss-120b
+0.715 ±0.153
+0.672 ±0.145
+0.692 ±0.163
+0.691 ±0.159
+0.678 ±0.152
+0.649 ±0.136
+0.673 ±0.144
+0.692 ±0.163 (DCR) (DCR)
+Llama-4-Scout
+0.675 ±0.132
+0.637 ±0.135
+0.650 ±0.141
+0.649 ±0.137
+0.625 ±0.139
+0.611 ±0.117
+0.628 ±0.127
+0.650 ±0.141 (DCR) (DCR)
+TPR at 10% FPR
+Llama-3.3-70B†
+0.389 ±0.267
+0.328 ±0.259
+0.334 ±0.254
+0.338 ±0.244
+0.305 ±0.246
+0.279 ±0.229
+0.343 ±0.247
+0.343 ±0.247 (Classifier) (Classifier)
+GPT-4o-mini†
+0.190 ±0.143
+0.166 ±0.129
+0.174 ±0.128
+0.171 ±0.131
+0.162 ±0.120
+0.162 ±0.105
+0.150 ±0.108
+0.174 ±0.128 (DCR) (DCR)
+TabPFN-v2†
+0.253 ±0.174
+0.173 ±0.139
+0.231 ±0.164
+0.233 ±0.151
+0.205 ±0.132
+0.206 ±0.114
+0.182 ±0.119
+0.233 ±0.151 (DCR-diff) (DCR-diff)
+Gemma-4-E4B
+0.499 ±0.240
+0.416 ±0.231
+0.470 ±0.242
+0.458 ±0.238
+0.429 ±0.250
+0.414 ±0.238
+0.416 ±0.236
+0.470 ±0.242 (DCR) (DCR)
+Qwen3.6-27B
+0.355 ±0.264
+0.272 ±0.222
+0.344 ±0.269
+0.338 ±0.257
+0.345 ±0.255
+0.295 ±0.240
+0.324 ±0.239
+0.345 ±0.255 (Gen-LRA) (Gen-LRA)
+Gemma-4-31B
+0.488 ±0.298
+0.373 ±0.256
+0.490 ±0.301
+0.496 ±0.293
+0.479 ±0.295
+0.429 ±0.280
+0.426 ±0.259
+0.496 ±0.293 (DCR-diff) (DCR-diff)
+OLMo-3.1-32B
+0.246 ±0.176
+0.182 ±0.136
+0.203 ±0.155
+0.210 ±0.154
+0.201 ±0.143
+0.184 ±0.115
+0.219 ±0.163
+0.219 ±0.163 (Classifier) (Classifier)
+gpt-oss-120b
+0.411 ±0.274
+0.335 ±0.234
+0.387 ±0.286
+0.385 ±0.276
+0.368 ±0.264
+0.310 ±0.223
+0.362 ±0.251
+0.387 ±0.286 (DCR) (DCR)
+Llama-4-Scout
+0.318 ±0.231
+0.268 ±0.221
+0.300 ±0.231
+0.304 ±0.227
+0.282 ±0.224
+0.247 ±0.193
+0.285 ±0.216
+0.304 ±0.227 (DCR-diff) (DCR-diff)
+Table 10: String-LRA minus each method, paired over releases.
+AUC
+Generator
+−LevAtt
+−DCR
+−DCR-diff
+−Gen-LRA
+−DOMIAS
+−Classifier
+−best of 10 baselines
+Llama-3.3-70B† +0.036∗∗∗[+0.029, +0.042] +0.039∗∗∗[+0.030, +0.048] +0.039∗∗∗[+0.031, +0.048] +0.065∗∗∗[+0.053, +0.078] +0.059∗∗∗[+0.048, +0.071] +0.047∗∗∗[+0.038, +0.057]
++0.039∗∗∗[+0.030, +0.048] (DCR)
+GPT-4o-mini†
++0.023∗∗∗[+0.015, +0.031] +0.025∗∗∗[+0.016, +0.035] +0.026∗∗∗[+0.016, +0.036] +0.046∗∗∗[+0.033, +0.059]
++0.017∗∗[+0.005, +0.028] +0.050∗∗∗[+0.041, +0.060]
++0.017∗∗[+0.005, +0.028] (DOMIAS)
+TabPFN-v2†
++0.066∗∗∗[+0.058, +0.075] +0.025∗∗∗[+0.016, +0.035] +0.023∗∗∗[+0.014, +0.032] +0.052∗∗∗[+0.038, +0.065]
+−0.001 [−0.012, +0.009] +0.078∗∗∗[+0.069, +0.088] +0.023∗∗∗[+0.014, +0.032] (DCR-diff)
+Gemma-4-E4B
++0.045∗∗∗[+0.038, +0.053] +0.027∗∗∗[+0.019, +0.035] +0.029∗∗∗[+0.021, +0.037] +0.064∗∗∗[+0.052, +0.077] +0.050∗∗∗[+0.040, +0.061] +0.058∗∗∗[+0.049, +0.067]
++0.027∗∗∗[+0.019, +0.035] (DCR)
+Qwen3.6-27B
++0.044∗∗∗[+0.037, +0.052] +0.024∗∗∗[+0.015, +0.033] +0.023∗∗∗[+0.014, +0.033] +0.031∗∗∗[+0.020, +0.043] +0.032∗∗∗[+0.020, +0.043] +0.045∗∗∗[+0.036, +0.054] +0.023∗∗∗[+0.014, +0.033] (DCR-diff)
+Gemma-4-31B
++0.061∗∗∗[+0.053, +0.069] +0.022∗∗∗[+0.014, +0.030] +0.019∗∗∗[+0.011, +0.027] +0.037∗∗∗[+0.027, +0.047] +0.033∗∗∗[+0.023, +0.043] +0.064∗∗∗[+0.054, +0.074] +0.019∗∗∗[+0.011, +0.027] (DCR-diff)
+OLMo-3.1-32B
++0.049∗∗∗[+0.040, +0.058] +0.032∗∗∗[+0.023, +0.041] +0.032∗∗∗[+0.023, +0.042] +0.048∗∗∗[+0.034, +0.063] +0.037∗∗∗[+0.025, +0.049] +0.046∗∗∗[+0.035, +0.056]
++0.032∗∗∗[+0.023, +0.041] (DCR)
+gpt-oss-120b
++0.043∗∗∗[+0.036, +0.051] +0.023∗∗∗[+0.015, +0.031] +0.024∗∗∗[+0.016, +0.033] +0.045∗∗∗[+0.034, +0.055] +0.040∗∗∗[+0.030, +0.050] +0.042∗∗∗[+0.032, +0.052]
++0.023∗∗∗[+0.015, +0.031] (DCR)
+Llama-4-Scout
++0.038∗∗∗[+0.030, +0.046] +0.025∗∗∗[+0.017, +0.034] +0.026∗∗∗[+0.018, +0.035] +0.051∗∗∗[+0.039, +0.063] +0.045∗∗∗[+0.033, +0.057] +0.047∗∗∗[+0.037, +0.057]
++0.025∗∗∗[+0.017, +0.034] (DCR)
+TPR at 10% FPR
+Llama-3.3-70B† +0.061∗∗∗[+0.047, +0.075] +0.056∗∗∗[+0.041, +0.071] +0.051∗∗∗[+0.036, +0.067] +0.085∗∗∗[+0.066, +0.105] +0.083∗∗∗[+0.064, +0.103] +0.047∗∗∗[+0.031, +0.062] +0.047∗∗∗[+0.031, +0.062] (Classifier)
+GPT-4o-mini†
++0.024∗∗[+0.010, +0.038]
++0.016∗[+0.003, +0.030]
++0.019∗∗[+0.005, +0.032] +0.038∗∗∗[+0.021, +0.055]
++0.026∗∗[+0.010, +0.042] +0.039∗∗∗[+0.026, +0.053]
++0.016∗[+0.003, +0.030] (DCR)
+TabPFN-v2†
++0.080∗∗∗[+0.066, +0.094]
++0.022∗∗[+0.006, +0.038]
++0.020∗[+0.004, +0.036] +0.062∗∗∗[+0.042, +0.082]
++0.011 [−0.008, +0.029] +0.070∗∗∗[+0.053, +0.087]
++0.020∗[+0.004, +0.036] (DCR-diff)
+Gemma-4-E4B
++0.082∗∗∗[+0.067, +0.098] +0.028∗∗∗[+0.013, +0.043] +0.040∗∗∗[+0.025, +0.056] +0.088∗∗∗[+0.068, +0.109] +0.081∗∗∗[+0.061, +0.102] +0.082∗∗∗[+0.066, +0.099]
++0.028∗∗∗[+0.013, +0.043] (DCR)
+Qwen3.6-27B
++0.082∗∗∗[+0.066, +0.099]
++0.011 [−0.005, +0.026]
++0.017∗[+0.002, +0.032]
++0.016 [−0.001, +0.033] +0.044∗∗∗[+0.027, +0.061] +0.031∗∗∗[+0.015, +0.047]
++0.016 [−0.001, +0.033] (Gen-LRA)
+Gemma-4-31B
++0.114∗∗∗[+0.094, +0.135]
+−0.002 [−0.018, +0.014]
+−0.008 [−0.024, +0.009]
++0.028∗∗[+0.007, +0.048] +0.046∗∗∗[+0.024, +0.069] +0.061∗∗∗[+0.042, +0.081]
+−0.008 [−0.024, +0.009] (DCR-diff)
+OLMo-3.1-32B
++0.064∗∗∗[+0.048, +0.080] +0.043∗∗∗[+0.027, +0.058] +0.036∗∗∗[+0.019, +0.052] +0.036∗∗∗[+0.015, +0.057]
++0.029∗∗[+0.010, +0.048]
++0.026∗∗[+0.009, +0.044]
++0.026∗∗[+0.009, +0.044] (Classifier)
+gpt-oss-120b
++0.076∗∗∗[+0.062, +0.091] +0.024∗∗∗[+0.010, +0.038] +0.026∗∗∗[+0.012, +0.040] +0.056∗∗∗[+0.038, +0.074] +0.076∗∗∗[+0.056, +0.095] +0.049∗∗∗[+0.032, +0.065]
++0.024∗∗∗[+0.010, +0.038] (DCR)
+Llama-4-Scout
++0.050∗∗∗[+0.035, +0.065]
++0.019∗[+0.003, +0.035]
++0.015 [−0.001, +0.030] +0.045∗∗∗[+0.026, +0.064] +0.059∗∗∗[+0.039, +0.080] +0.033∗∗∗[+0.016, +0.050]
++0.015 [−0.001, +0.030] (DCR-diff)
+Table 11: Ablations by generator (AUC, String-LRA minus the variant; paired over releases: mean [95% interval], two-sided
+paired 𝑡-test, ∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001).
+Variant
+Llama-3.3-70B†
+GPT-4o-mini†
+TabPFN-v2†
+Gemma-4-E4B
+Qwen3.6-27B
+Gemma-4-31B
+OLMo-3.1-32B
+gpt-oss-120b
+Llama-4-Scout
+Largest term over rows instead of the log-sum-exp
++0.001 [−0.002, +0.003]
++0.003 [−0.000, +0.006]
+−0.000 [−0.003, +0.002]
+−0.000 [−0.002, +0.001]
++0.002∗[+0.000, +0.004]
++0.000 [−0.001, +0.002] +0.006∗∗∗[+0.003, +0.009]
++0.002 [−0.000, +0.004]
++0.002 [−0.000, +0.004]
+One level per cell instead of per row
++0.007∗∗∗[+0.003, +0.012] +0.015∗∗∗[+0.011, +0.020]
++0.004 [−0.001, +0.008]
++0.018∗∗∗[+0.013, +0.022]
++0.018∗∗∗[+0.013, +0.023] +0.031∗∗∗[+0.025, +0.036]
++0.007∗∗[+0.002, +0.012]
++0.009∗∗∗[+0.004, +0.013] +0.010∗∗∗[+0.004, +0.015]
+Copy probability q = 0.3
++0.001 [−0.002, +0.003]
++0.002 [−0.000, +0.005]
++0.001 [−0.001, +0.004] +0.005∗∗∗[+0.003, +0.007]
++0.006∗∗∗[+0.003, +0.008]
++0.009∗∗∗[+0.007, +0.011]
++0.003∗[+0.000, +0.006]
++0.003∗[+0.000, +0.005]
++0.001 [−0.002, +0.004]
+Copy probability q = 0.7
++0.004∗∗[+0.002, +0.006]
+−0.000 [−0.003, +0.002] +0.004∗∗∗[+0.002, +0.006]
++0.001 [−0.001, +0.003]
+−0.002∗[−0.004, −0.000]
+−0.001 [−0.003, +0.000]
++0.005∗∗∗[+0.002, +0.007]
++0.003∗[+0.000, +0.005]
++0.002∗[+0.000, +0.005]
+Copy probability q = 0.9
++0.013∗∗∗[+0.008, +0.018]
++0.005∗[+0.001, +0.009] +0.014∗∗∗[+0.010, +0.018]
++0.008∗∗∗[+0.004, +0.012]
++0.002 [−0.002, +0.005]
++0.003 [−0.001, +0.006] +0.017∗∗∗[+0.012, +0.022] +0.008∗∗∗[+0.004, +0.012] +0.010∗∗∗[+0.007, +0.014]
+Numeric cells at the equality level only
++0.025∗∗∗[+0.017, +0.033] +0.035∗∗∗[+0.028, +0.043] +0.044∗∗∗[+0.038, +0.051]
++0.095∗∗∗[+0.083, +0.108]
++0.083∗∗∗[+0.070, +0.095]
++0.116∗∗∗[+0.104, +0.129] +0.050∗∗∗[+0.042, +0.059] +0.060∗∗∗[+0.051, +0.070]
++0.045∗∗∗[+0.036, +0.053]
+String-LRA-exact: every cell an exact string
++0.033∗∗∗[+0.023, +0.043] +0.044∗∗∗[+0.035, +0.053] +0.053∗∗∗[+0.046, +0.060]
++0.104∗∗∗[+0.090, +0.117]
++0.091∗∗∗[+0.078, +0.104]
++0.130∗∗∗[+0.117, +0.144] +0.058∗∗∗[+0.048, +0.068]
++0.068∗∗∗[+0.058, +0.078] +0.056∗∗∗[+0.046, +0.067]
+String-LRA-exact, largest term over rows
++0.041∗∗∗[+0.031, +0.052] +0.053∗∗∗[+0.043, +0.063] +0.076∗∗∗[+0.067, +0.085]
++0.116∗∗∗[+0.102, +0.130]
++0.106∗∗∗[+0.092, +0.120] +0.145∗∗∗[+0.131, +0.160]
++0.072∗∗∗[+0.061, +0.083]
++0.078∗∗∗[+0.066, +0.090] +0.069∗∗∗[+0.057, +0.081]
+LevAtt (edit distance)
++0.036∗∗∗[+0.029, +0.042]
++0.023∗∗∗[+0.015, +0.031] +0.066∗∗∗[+0.058, +0.075]
++0.045∗∗∗[+0.038, +0.053] +0.044∗∗∗[+0.037, +0.052]
++0.061∗∗∗[+0.053, +0.069]
++0.049∗∗∗[+0.040, +0.058] +0.043∗∗∗[+0.036, +0.051] +0.038∗∗∗[+0.030, +0.046]
+Table 12: Smallest reference size |𝑅| reaching 95% of the full-
+reference AUC gain over 0.5.
+Generator
+String-LRA
+DCR
+DCR-diff
+Gen-LRA
+DOMIAS
+Classifier
+Llama-3.3-70B†
+128
+32
+128
+128
+128
+16
+GPT-4o-mini†
+512
+32
+32
+64
+512
+16
+TabPFN-v2†
+128
+64
+128
+64
+64
+16
+Gemma-4-E4B
+64
+16
+128
+128
+256
+32
+Qwen3.6-27B
+128
+16
+64
+128
+128
+16
+Gemma-4-31B
+64
+16
+128
+256
+128
+16
+OLMo-3.1-32B
+256
+16
+64
+64
+128
+16
+gpt-oss-120b
+128
+16
+64
+128
+64
+16
+Llama-4-Scout
+128
+16
+64
+64
+32
+16
+E.3
+Shadow-Model Attacks and Attack Cost
+Appendix D.2 describes the shadow releases and the attacks that are
+trained on them. Table 15 gives the comparison behind Table 2, and
+Table 14 the GPU time that the shadow releases take. Table 16 gives
+the cost of the no-box attacks. Timings are CPU seconds on one
+core, scoring 2𝑛records against one release, including the fit of the
+population model (Gemma-4-31B, seed 0; median of three repeats,
+taken on an otherwise idle machine; the baselines were timed in
+19
+
+
+Anonymous
+0.00
+0.02
+0.04
+AUC difference
+Llama-4-Scout
+gpt-oss-120b
+OLMo-3.1-32B
+Gemma-4-31B
+Qwen3.6-27B
+Gemma-4-E4B
+TabPFN-v2
+GPT-4o-mini
+Llama-3.3-70B
+vs best of 10 baselines
+0.000
+0.025
+0.050
+0.075
+AUC difference
+vs LevAtt
+0.00
+0.02
+0.04
+AUC difference
+vs DCR
+String-LRA minus each attack, per generator (mean over releases, 95% interval; grey: p 
+ .05, paired t-test)
+Figure 5: Paired AUC differences, String-LRA minus the strongest baseline, LevAtt and DCR, per generator (mean over releases
+with its 95% interval; grey: 𝑝≥0.05 in the paired 𝑡-test).
+Table 13: What the auditor’s reference sample size |𝑅| costs. Top and middle: AUC and TPR at 10% FPR by |𝑅|, mean over
+generators, on the 14 datasets whose reference holds more than 2,048 rows. Bottom: shortfall of each attack’s AUC against its
+own full-reference AUC on the same release, over all datasets.
+AUC, 14 datasets
+Method
+16
+32
+64
+128
+256
+512
+1024
+2048
+full
+String-LRA
+0.634
+0.658
+0.670
+0.676
+0.679
+0.680
+0.681
+0.682
+0.682
+DCR-diff
+0.624
+0.633
+0.639
+0.645
+0.647
+0.645
+0.644
+0.645
+0.646
+Gen-LRA
+0.572
+0.597
+0.621
+0.628
+0.632
+0.630
+0.632
+0.632
+0.630
+DOMIAS
+0.576
+0.600
+0.608
+0.616
+0.617
+0.620
+0.618
+0.618
+0.619
+Classifier
+0.618
+0.636
+0.653
+0.656
+0.655
+0.649
+0.639
+0.625
+0.602
+TPR at 10% FPR, 14 datasets
+String-LRA
+0.269
+0.312
+0.332
+0.343
+0.348
+0.349
+0.349
+0.352
+0.351
+DCR-diff
+0.275
+0.285
+0.297
+0.308
+0.315
+0.312
+0.309
+0.311
+0.311
+Gen-LRA
+0.178
+0.220
+0.262
+0.276
+0.291
+0.295
+0.299
+0.299
+0.298
+DOMIAS
+0.190
+0.229
+0.248
+0.266
+0.272
+0.280
+0.276
+0.276
+0.277
+Classifier
+0.240
+0.266
+0.296
+0.307
+0.318
+0.314
+0.310
+0.299
+0.270
+AUC shortfall against the full reference, all datasets
+Method
+16
+32
+64
+128
+256
+512
+1024
+2048
+4096
+String-LRA
+−0.053
+−0.027
+−0.012
+−0.004
+−0.002
+−0.001
+−0.000
++0.000
+−0.000
+DCR-diff
+−0.024
+−0.013
+−0.004
+−0.000
++0.003
+−0.000
+−0.001
+−0.001
+−0.000
+Gen-LRA
+−0.060
+−0.031
+−0.009
+−0.000
++0.003
++0.002
++0.003
++0.002
++0.003
+DOMIAS
+−0.047
+−0.018
+−0.008
+−0.001
+−0.000
+−0.001
+−0.001
++0.001
++0.001
+Classifier
+−0.009
++0.007
++0.024
++0.030
++0.037
++0.033
++0.029
++0.022
++0.015
+an earlier run while other jobs were running, so differences below
+about 30% are noise). String-LRA is not the cheapest no-box attack:
+DCR and the other distance attacks take milliseconds. Its point is
+that it needs about a second of CPU at most and no generator access.
+Over the 25 datasets that have a context of 𝑛= 128 rows, fitting and
+scoring one release takes 0.20 CPU-seconds on average (median
+0.11, maximum 0.96).
+Table 14: Shadow-model attacks: GPU time to generate one
+release, and the 32 shadow releases of one target release.
+Generator
+Generation per release
+32 shadow releases
+Gemma-4-E4B
+17 GPU-s
+0.15 GPU-h
+Qwen3.6-27B
+54 GPU-s
+0.48 GPU-h
+20
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+16
+32
+64
+128
+256
+512
+1024
+2048
+full
+reference rows |R|
+0.58
+0.60
+0.62
+0.64
+0.66
+0.68
+mean AUC
+16
+32
+64
+128
+256
+512
+1024
+2048
+full
+reference rows |R|
+0.175
+0.200
+0.225
+0.250
+0.275
+0.300
+0.325
+0.350
+mean TPR at 10% FPR
+String-LRA
+DCR
+DCR-diff
+Gen-LRA
+DOMIAS
+Classifier
+Figure 6: How much reference data the auditor needs: AUC (left) and TPR at 10% FPR (right) against the number of reference
+rows |𝑅|, for the 14 datasets whose reference holds more than 2,048 rows (mean over generators). String-LRA saturates by
+|𝑅| ≈128–256; DCR changes little with |𝑅|.
+0.20
+0.25
+0.30
+correlation distance to the population (lower: closer)
+0.575
+0.600
+0.625
+0.650
+0.675
+0.700
+0.725
+0.750
+0.775
+String-LRA AUC
+Gemma-4-31B
+Gemma-4-E4B
+GPT-4o-mini
+gpt-oss-120b
+Llama-3.3-70B
+Llama-4-Scout
+OLMo-3.1-32B
+Qwen3.6-27B
+TabPFN-v2
+0.325 0.350 0.375 0.400 0.425
+TSTR balanced accuracy (higher: more useful)
+0.575
+0.600
+0.625
+0.650
+0.675
+0.700
+0.725
+0.750
+0.775
+String-LRA AUC
+Gemma-4-31B
+Gemma-4-E4B
+GPT-4o-mini
+gpt-oss-120b
+Llama-3.3-70B
+Llama-4-Scout
+OLMo-3.1-32B
+Qwen3.6-27B
+TabPFN-v2
+Figure 7: Leakage against data quality, per generator (mean over releases).
+E.4
+Data Quality
+Table 17 compares the releases of each generator with a public
+sample, and Figure 7 plots leakage against quality. “Public” is a
+random sample of 𝑛reference rows, the data a holder could share
+without using 𝑇. Marginal W1 and category TV are defined in Ap-
+pendix F.1. Correlation distance is the mean absolute difference in
+Spearman correlation between numeric column pairs of the release
+and the population; TSTR is the balanced accuracy of a random
+forest trained on the release and tested on real held-out rows (target:
+the binned rightmost column). Within a generator, releases that
+leak more are also closer to the population in correlation structure,
+significantly on seven of nine generators (Table 18); copied rows
+are real rows, which lowers the distance mechanically, so this is
+not evidence that leakage buys utility.
+E.5
+Fixed-Level Analysis
+Section 7 scores each release with String-LRA at one fixed numeric
+level and reports the TPR at 10% FPR; Table 19 gives the values
+behind Figure 4. Here the same fixed-level scores are evaluated by
+AUC (Table 20, Figure 8). Averaged over the nine generators the
+AUC is 0.626 at the equality level, 0.663 at radius 0.1 and 0.683 at
+radius 0.5, against 0.687 for String-LRA. The gain from tolerance
+is between +0.013 (Llama-3.3-70B; [+0.004, +0.022]) and +0.112
+(Gemma-4-31B) and is significant on all nine generators; it makes
+up 24 to 41% of the above-chance AUC on the eight other than
+Llama-3.3-70B, and 7% on Llama-3.3-70B. The best level has radius
+0.5 for five generators, 0.2 for Llama-3.3-70B and gpt-oss-120b, and
+1 for GPT-4o-mini and TabPFN-v2. By radius 0.01 the AUC has
+gained 14% of its rise from the equality level to radius 0.5 (0.634
+against 0.626 and 0.683).
+21
+
+
+Anonymous
+Table 15: Shadow-model attacks against no-box String-LRA (32 shadow releases per target release; 20 target releases per
+generator; paired over releases: mean [95% interval], two-sided paired 𝑡-test, ∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001).
+Generator
+Attack
+AUC
+TPR@10%
+No-box minus attack, AUC
+No-box minus attack, TPR@10%
+Gemma-4-E4B
+No-box String-LRA
+0.838
+0.631
+Gemma-4-E4B
+Offline LiRA (on String-LRA)
+0.835
+0.622
++0.003 [−0.013, +0.018]
++0.009 [−0.018, +0.037]
+Gemma-4-E4B
+Groundhog
+0.596
+0.202
++0.241∗∗∗[+0.183, +0.300]
++0.430∗∗∗[+0.295, +0.564]
+Gemma-4-E4B
+Query attack (TAPAS)
+0.788
+0.530
++0.050∗[+0.009, +0.090]
++0.102∗[+0.009, +0.194]
+Gemma-4-E4B
+Score classifier, logistic
+0.844
+0.653
+−0.006 [−0.020, +0.008]
+−0.022 [−0.065, +0.021]
+Gemma-4-E4B
+Score classifier, boosting
+0.809
+0.569
++0.028∗∗[+0.010, +0.046]
++0.062∗[+0.010, +0.115]
+gpt-oss-120b
+No-box String-LRA
+0.766
+0.547
+gpt-oss-120b
+Offline LiRA (on String-LRA)
+0.770
+0.553
+−0.004 [−0.018, +0.010]
+−0.006 [−0.033, +0.020]
+gpt-oss-120b
+Groundhog
+0.557
+0.177
++0.209∗∗∗[+0.119, +0.299]
++0.370∗∗∗[+0.236, +0.505]
+gpt-oss-120b
+Query attack (TAPAS)
+0.704
+0.348
++0.062∗[+0.011, +0.113]
++0.198∗∗∗[+0.113, +0.284]
+gpt-oss-120b
+Score classifier, logistic
+0.778
+0.538
+−0.012 [−0.032, +0.008]
++0.009 [−0.028, +0.046]
+gpt-oss-120b
+Score classifier, boosting
+0.754
+0.473
++0.012 [−0.023, +0.048]
++0.073 [−0.005, +0.152]
+Qwen3.6-27B
+No-box String-LRA
+0.756
+0.497
+Qwen3.6-27B
+Offline LiRA (on String-LRA)
+0.763
+0.486
+−0.007 [−0.016, +0.003]
++0.011 [−0.039, +0.061]
+Qwen3.6-27B
+Groundhog
+0.605
+0.188
++0.151∗∗∗[+0.088, +0.214]
++0.310∗∗∗[+0.177, +0.443]
+Qwen3.6-27B
+Query attack (TAPAS)
+0.709
+0.400
++0.047∗[+0.012, +0.083]
++0.097 [−0.002, +0.196]
+Qwen3.6-27B
+Score classifier, logistic
+0.772
+0.531
+−0.016 [−0.036, +0.003]
+−0.034 [−0.079, +0.011]
+Qwen3.6-27B
+Score classifier, boosting
+0.709
+0.462
++0.048 [−0.003, +0.098]
++0.035 [−0.042, +0.111]
+Table 16: Attack cost: CPU seconds per release (one core; me-
+dian over five datasets; Gemma-4-31B, seed 0), on the bench-
+mark tables (top) and on the widest table, with 82 columns
+(bottom).
+benchmark tables
+Attack
+n = 16
+n = 64
+n = 128
+LevAtt
+0.000
+0.004
+0.013
+DCR
+0.000
+0.000
+0.000
+DCR-diff
+0.001
+0.001
+0.002
+MC
+0.000
+0.001
+0.003
+Density
+0.000
+0.000
+0.000
+DOMIAS
+0.000
+0.001
+0.013
+LocalNeighborhood
+0.000
+0.001
+0.001
+DPI
+0.003
+0.004
+0.008
+Gen-LRA
+0.027
+0.109
+0.249
+LOGAN
+0.066
+0.250
+0.489
+Classifier
+0.197
+0.223
+0.373
+String-LRA
+0.063
+0.072
+0.101
+widest table (82 columns)
+LevAtt
+0.01
+0.16
+0.59
+DCR
+0.00
+0.00
+0.00
+DCR-diff
+0.00
+0.01
+0.01
+MC
+0.00
+0.00
+0.00
+Density
+0.00
+0.00
+0.00
+DOMIAS
+0.00
+0.00
+0.06
+LocalNeighborhood
+0.00
+0.00
+0.00
+DPI
+0.01
+0.02
+0.04
+Gen-LRA
+0.32
+1.37
+2.56
+LOGAN
+0.07
+0.26
+0.51
+Classifier
+0.69
+1.33
+1.49
+String-LRA
+0.52
+0.56
+0.65
+Table 17: Distance to the population and downstream utility
+of the synthetic releases against a public sample of the same
+size. Top: synthetic minus public sample, distance to the
+population (negative: closer than the public sample). Bottom:
+TSTR balanced accuracy. Differences are paired over releases
+(mean [95% interval]; two-sided paired 𝑡-test, ∗𝑝< 0.05, ∗∗𝑝<
+0.01, ∗∗∗𝑝< 0.001). †Releases produced for the benchmark of
+Byun et al. [2].
+distance to the population
+Generator
+marginal W1
+category TV
+correlation distance
+Llama-3.3-70B†
++0.042∗∗∗[+0.037, +0.046]
++0.053∗∗∗[+0.042, +0.064]
++0.100∗∗∗[+0.086, +0.113]
+GPT-4o-mini†
++0.061∗∗∗[+0.057, +0.066]
++0.137∗∗∗[+0.121, +0.154]
++0.097∗∗∗[+0.088, +0.106]
+TabPFN-v2†
++0.061∗∗∗[+0.055, +0.067]
++0.080∗∗∗[+0.070, +0.090]
++0.039∗∗∗[+0.032, +0.046]
+Gemma-4-E4B
++0.020∗∗∗[+0.017, +0.023]
++0.057∗∗∗[+0.042, +0.072]
++0.078∗∗∗[+0.068, +0.088]
+Qwen3.6-27B
++0.012∗∗∗[+0.009, +0.015]
++0.010∗[+0.001, +0.020]
++0.097∗∗∗[+0.086, +0.108]
+Gemma-4-31B
++0.010∗∗∗[+0.007, +0.012]
++0.012∗∗[+0.004, +0.021]
++0.060∗∗∗[+0.051, +0.070]
+OLMo-3.1-32B
++0.038∗∗∗[+0.034, +0.041]
++0.040∗∗∗[+0.026, +0.055]
++0.104∗∗∗[+0.093, +0.114]
+gpt-oss-120b
++0.018∗∗∗[+0.015, +0.021]
++0.028∗∗∗[+0.016, +0.040]
++0.170∗∗∗[+0.154, +0.187]
+Llama-4-Scout
++0.037∗∗∗[+0.033, +0.041]
++0.049∗∗∗[+0.032, +0.066]
++0.103∗∗∗[+0.091, +0.115]
+TSTR balanced accuracy
+Generator
+Trained on synthetic
+Synthetic −public sample
+Synthetic −real context
+Llama-3.3-70B†
+0.381
+−0.103∗∗∗[−0.114, −0.093]
+−0.096∗∗∗[−0.106, −0.085]
+GPT-4o-mini†
+0.320
+−0.149∗∗∗[−0.161, −0.137]
+−0.142∗∗∗[−0.154, −0.130]
+TabPFN-v2†
+0.378
+−0.092∗∗∗[−0.100, −0.083]
+−0.083∗∗∗[−0.091, −0.076]
+Gemma-4-E4B
+0.410
+−0.064∗∗∗[−0.073, −0.055]
+−0.057∗∗∗[−0.066, −0.049]
+Qwen3.6-27B
+0.407
+−0.063∗∗∗[−0.072, −0.054]
+−0.055∗∗∗[−0.063, −0.047]
+Gemma-4-31B
+0.432
+−0.038∗∗∗[−0.045, −0.030]
+−0.030∗∗∗[−0.036, −0.023]
+OLMo-3.1-32B
+0.365
+−0.114∗∗∗[−0.127, −0.101]
+−0.107∗∗∗[−0.120, −0.095]
+gpt-oss-120b
+0.391
+−0.081∗∗∗[−0.091, −0.070]
+−0.072∗∗∗[−0.082, −0.062]
+Llama-4-Scout
+0.383
+−0.089∗∗∗[−0.100, −0.078]
+−0.081∗∗∗[−0.092, −0.071]
+Real context rows
+0.462
+Public sample
+0.470
+F
+Defenses in Detail
+This appendix gives the experimental setup of Section 8, the details
+of every defense that we evaluated, and the results for all settings.
+Table 21 lists the defenses. It includes defenses that the main text
+does not discuss: two filters that remove rows from the release, a
+clip to a third safe model, and evidence weighting. Figure 9 plots
+the privacy gain of every setting against its utility cost.
+F.1
+Experimental Setup
+Releases. The post-hoc defenses are applied to the undefended
+seed-0 releases of the benchmark for all nine generators, 34 datasets
+and five context sizes. This gives 1,369 releases: 296, 293, 293, 279
+and 208 for 𝑛= 8, 16, 32, 64 and 128. A defended release therefore
+shares its private table, its 2𝑛scored records and its reference sample
+with the undefended release that it is compared to. The random
+choices of the post-hoc defenses are drawn from one random stream
+per release, which is seeded by the name of the release.
+22
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Table 18: Leakage next to data quality. Stars: two-sided test over releases, ∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001.
+Generator
+String-LRA AUC
+TSTR −public
+corr −public (neg. = closer)
+within-cell corr: AUC vs TSTR adv.
+within-cell corr: AUC vs corr adv.
+Llama-3.3-70B†
+0.705
+−0.103
++0.100
++0.26∗∗∗
++0.34∗∗∗
+GPT-4o-mini†
+0.582
+−0.149
++0.097
++0.02
++0.10∗
+TabPFN-v2†
+0.640
+−0.092
++0.039
+−0.00
+−0.03
+Gemma-4-E4B
+0.763
+−0.064
++0.078
++0.22∗∗∗
++0.33∗∗∗
+Qwen3.6-27B
+0.694
+−0.063
++0.097
++0.05
++0.32∗∗∗
+Gemma-4-31B
+0.776
+−0.038
++0.060
++0.13∗∗
++0.32∗∗∗
+OLMo-3.1-32B
+0.634
+−0.114
++0.104
++0.14∗∗
++0.02
+gpt-oss-120b
+0.715
+−0.081
++0.170
++0.28∗∗∗
++0.31∗∗∗
+Llama-4-Scout
+0.675
+−0.089
++0.103
++0.19∗∗∗
++0.27∗∗∗
+Table 19: TPR at 10% FPR of String-LRA when every numeric cell uses one fixed level, and what the tolerance adds. Columns
+give the radius of the level in units of the column’s anchor place (equality: radius zero). Mean ± standard deviation over each
+generator’s releases; the gain is radius 0.5 minus equality, paired over releases (mean [95% interval]; two-sided paired 𝑡-test,
+∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001), and the share is that gain as a fraction of the TPR above chance (0.10) at radius 0.5.
+Generator
+equality
+0.01
+0.1
+0.5
+5
+gain from tolerance
+share
+Llama-3.3-70B†
+0.350 ±0.269
+0.359 ±0.268
+0.358 ±0.261
+0.355 ±0.263
+0.274 ±0.218
++0.004 [−0.016, +0.024]
+0.02
+GPT-4o-mini†
+0.137 ±0.112
+0.138 ±0.110
+0.162 ±0.126
+0.186 ±0.140
+0.161 ±0.130
++0.048∗∗∗[+0.035, +0.061]
+0.56
+TabPFN-v2†
+0.192 ±0.152
+0.199 ±0.160
+0.218 ±0.162
+0.240 ±0.169
+0.216 ±0.161
++0.048∗∗∗[+0.035, +0.061]
+0.34
+Gemma-4-E4B
+0.313 ±0.221
+0.358 ±0.234
+0.457 ±0.236
+0.482 ±0.239
+0.301 ±0.219
++0.169∗∗∗[+0.146, +0.192]
+0.44
+Qwen3.6-27B
+0.222 ±0.187
+0.230 ±0.199
+0.307 ±0.245
+0.341 ±0.262
+0.240 ±0.186
++0.119∗∗∗[+0.098, +0.141]
+0.50
+Gemma-4-31B
+0.278 ±0.241
+0.293 ±0.255
+0.385 ±0.264
+0.476 ±0.288
+0.319 ±0.237
++0.198∗∗∗[+0.174, +0.221]
+0.53
+OLMo-3.1-32B
+0.175 ±0.138
+0.194 ±0.158
+0.222 ±0.164
+0.235 ±0.169
+0.186 ±0.151
++0.060∗∗∗[+0.045, +0.075]
+0.44
+gpt-oss-120b
+0.295 ±0.228
+0.321 ±0.237
+0.381 ±0.266
+0.391 ±0.273
+0.262 ±0.209
++0.095∗∗∗[+0.076, +0.115]
+0.33
+Llama-4-Scout
+0.253 ±0.219
+0.261 ±0.222
+0.290 ±0.225
+0.313 ±0.234
+0.220 ±0.183
++0.060∗∗∗[+0.044, +0.076]
+0.28
+†Releases produced for the benchmark of Byun et al. [2].
+Table 20: AUC of String-LRA when every numeric cell uses one fixed level, and what the tolerance adds. Columns give the
+radius of the level in units of the column’s anchor place (equality: radius zero). Mean ± standard deviation over each generator’s
+releases; the gain is radius 0.5 minus equality, paired over releases (mean [95% interval]; two-sided paired 𝑡-test, ∗𝑝< 0.05,
+∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001), and the share is that gain as a fraction of the AUC above chance at radius 0.5.
+Generator
+equality
+0.01
+0.1
+0.5
+5
+gain from tolerance
+share
+Llama-3.3-70B†
+0.680 ±0.158
+0.685 ±0.158
+0.692 ±0.149
+0.693 ±0.148
+0.646 ±0.142
++0.013∗∗[+0.004, +0.022]
+0.07
+GPT-4o-mini†
+0.547 ±0.099
+0.547 ±0.100
+0.560 ±0.097
+0.577 ±0.098
+0.560 ±0.099
++0.031∗∗∗[+0.022, +0.039]
+0.39
+TabPFN-v2†
+0.596 ±0.110
+0.602 ±0.113
+0.623 ±0.112
+0.639 ±0.112
+0.612 ±0.117
++0.044∗∗∗[+0.036, +0.051]
+0.31
+Gemma-4-E4B
+0.667 ±0.137
+0.691 ±0.139
+0.740 ±0.124
+0.759 ±0.123
+0.668 ±0.136
++0.092∗∗∗[+0.079, +0.104]
+0.35
+Qwen3.6-27B
+0.611 ±0.142
+0.615 ±0.146
+0.661 ±0.150
+0.688 ±0.151
+0.631 ±0.129
++0.077∗∗∗[+0.064, +0.090]
+0.41
+Gemma-4-31B
+0.659 ±0.157
+0.665 ±0.160
+0.718 ±0.150
+0.771 ±0.143
+0.686 ±0.145
++0.112∗∗∗[+0.100, +0.124]
+0.41
+OLMo-3.1-32B
+0.584 ±0.114
+0.595 ±0.116
+0.619 ±0.112
+0.632 ±0.114
+0.597 ±0.109
++0.048∗∗∗[+0.039, +0.057]
+0.36
+gpt-oss-120b
+0.655 ±0.144
+0.666 ±0.146
+0.702 ±0.148
+0.708 ±0.152
+0.638 ±0.138
++0.054∗∗∗[+0.044, +0.064]
+0.26
+Llama-4-Scout
+0.631 ±0.135
+0.637 ±0.134
+0.656 ±0.134
+0.673 ±0.136
+0.623 ±0.126
++0.042∗∗∗[+0.032, +0.051]
+0.24
+†Releases produced for the benchmark of Byun et al. [2].
+The generation-time protections are evaluated on Gemma-4-E4B,
+on 64 seed-0 private tables at 𝑛∈{16, 32} (32 of each size, from
+33 datasets). A protected release is generated with the prompt, the
+batching and the retries of Section 5, at temperature 1 unless the
+temperature is the protection. Each setting covers 51 to 64 of the
+64 private tables (column “Splits” of Table 24), and it is compared
+to the undefended releases of the private tables that it covers. The
+rows of Table 24 are therefore not computed on identical sets of
+releases.
+Attacks and privacy measures. The attacker does not adapt to the
+defense: String-LRA is run on the defended release exactly as in
+Section 5, with the same reference sample and without knowledge
+of which defense was applied. The tables of this appendix report
+its AUC and its TPR at 10% FPR, and for comparison the AUC of
+LevAtt and of DCR (Appendix D). “Met” is the share of releases on
+which the AUC of String-LRA is at most 0.55, the threshold used
+by Ward et al. [39].
+Utility measures. For each private table, the reference sample is
+split once. A sample of 𝑛rows is set aside as the public sample of
+Appendix E.4, and the remaining rows are the population against
+which a release is measured. We report four measures. Marginal
+W1 maps the values of a numeric column, in the release and in
+the population, through the empirical distribution function of the
+population, and takes the Wasserstein-1 distance between the two
+sets of quantiles; we average it over the numeric columns. Working
+on the quantile scale bounds the measure by 0.5, so that a single
+23
+
+
+Anonymous
+equality
+10
+4
+10
+3
+10
+2
+10
+1
+1
+10
+Radius Size
+0.50
+0.55
+0.60
+0.65
+0.70
+0.75
+0.80
+mean AUC
+Llama-3.3-70B
+GPT-4o-mini
+TabPFN-v2
+Gemma-4-E4B
+Qwen3.6-27B
+Gemma-4-31B
+OLMo-3.1-32B
+gpt-oss-120b
+Llama-4-Scout
+0.0
+0.1
+0.2
+0.3
+AUC above chance
+GPT-4o-mini
+OLMo-3.1-32B
+TabPFN-v2
+Llama-4-Scout
+Qwen3.6-27B
+Llama-3.3-70B
+gpt-oss-120b
+Gemma-4-E4B
+Gemma-4-31B
+equality level
+added by tolerance (radius 0.5)
+Figure 8: As Figure 4, in AUC: mean AUC of String-LRA at one fixed numeric level (left), and above-chance AUC split into the
+equality-level signal and the gain from tolerance up to radius 0.5 (right).
+0.00
+0.05
+0.10
+0.15
+ correlation distance (worse 
+)
+0.30
+0.25
+0.20
+0.15
+0.10
+0.05
+0.00
+ String-LRA AUC (
+ more private)
+0.4
+0.3
+0.2
+0.1
+0.0
+ TSTR balanced accuracy (
+ worse)
+0.30
+0.25
+0.20
+0.15
+0.10
+0.05
+0.00
+ String-LRA AUC (
+ more private)
+Digit Modifier
+Gaussian noise
+coarsen
+drop (nearest / copies)
+random-drop control
+shuffle
+temperature
+token clip / evidence
+TLP, all digits
+TLP, numeric cells
+Figure 9: Privacy gain (change in String-LRA AUC; lower is more private) against utility cost (change in correlation distance,
+left; in TSTR balanced accuracy, right) for every defense setting in Appendix F. Circles: post-hoc defenses on nine generators;
+squares: generation-time defenses on Gemma-4-E4B.
+absurd generated value cannot dominate it. Category TV is the total
+variation distance between the value frequencies of a text column
+in the release and in the population, averaged over the text columns.
+The correlation distance is the mean absolute difference between
+the Spearman correlations of the release and of the population
+over all pairs of numeric columns. TSTR is the balanced accuracy
+of a random forest of 100 trees that is trained on the release to
+predict the rightmost column and tested on up to 1,000 rows of the
+population; the forest is seeded by the private table, so the measure
+is deterministic. Lower is better for the three distances and higher
+is better for TSTR. Undefended releases are already farther from the
+population than a public sample: their correlation distance is 0.245
+and their TSTR is 0.389 on the seed-0 releases used here, against
+0.152 and 0.470 for a public sample over all releases.
+Statistics. Each table entry is the mean, over releases, of the de-
+fended value minus the undefended value on the same private table,
+with a two-sided paired 𝑡-test over releases. A defense that removes
+rows is paired with a control that removes the same number of
+rows at random, since releasing fewer rows lowers the leakage on
+its own. For the generation-time protections, a regenerated release
+differs from the original even when nothing is changed. We there-
+fore run each pipeline at a setting that has no effect (𝑡= 1 for TLP
+and 𝑘= ∞for the clips). The change under these identity controls
+measures the variation that comes from regenerating a release.
+24
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+Table 21: Defenses considered.
+Defense
+Acts
+What it does
+Origin
+Digit Modifier
+post hoc
+each digit of a numeric cell is replaced, with probability 𝑝(𝑥) = 𝑝min + (𝑝max −
+𝑝min) |𝑥|/max |column|, by a different uniformly chosen digit
+[39]
+Value noise
+post hoc
+numeric cells plus Gaussian noise of sd 𝜎·IQR, rounded to the cell’s precision
+output perturbation
+Coarsening
+post hoc
+numeric cells replaced by the reference median of their quantile bin
+generalization
+Drop copies
+post hoc, needs 𝑇
+remove synthetic rows identical to a context row
+verbatim filtering [21]
+Drop near-copies
+post hoc, needs 𝑇
+remove the fraction of rows closest to 𝑇(standardized distance)
+distance filtering
+Column shuffle
+post hoc
+permute every column independently
+marginals-only floor
+Temperature
+generation
+sample at temperature 1.5 (2.0 produced no valid table)
+—
+TLP
+generation
+min-max scale the digit logits to [0, 1], raise to 1/𝑡, scale back; numeric cells only
+[39], ported
+Token clip
+generation
+limit each row’s probability to 2𝑘times that of a safe model (a population trie, a trie on
+shadow rows, or the same LLM on a disjoint context)
+after [38]
+Evidence weighting
+generation
+down-weight tokens that raise the attack’s own likelihood ratio
+ours
+F.2
+Post-Hoc Defenses
+All post-hoc defenses act on the cells of a finished release as text.
+The three defenses that perturb values change the numeric columns
+only and leave the text columns as generated.
+Digit Modifier. Following Ward et al. [39], each digit of a numeric
+cell with value 𝑥is replaced, with probability 𝑝(𝑥) = 𝑝min + (𝑝max −
+𝑝min) |𝑥|/max𝑥′ |𝑥′|, by a digit drawn uniformly from the nine other
+digits, where the maximum is over the cell’s column in the release.
+Signs and decimal points are kept, and a cell in scientific notation
+is left unchanged. We use:
+(𝑝min, 𝑝max) ∈{(0.01, 0.05), (0.05, 0.1),
+(0.1, 0.25), (0.25, 0.5)}.
+Value noise. We add Gaussian noise with standard deviation 𝜎
+times the interquartile range of the column in the reference sample
+to every numeric cell, and we round the result to the number of
+decimals of the original cell. If the interquartile range is zero, we
+use the standard deviation of the column instead. We use 𝜎∈
+{0.02, 0.05, 0.1, 0.25}.
+Coarsening. Each numeric column is cut into 𝑚bins at the quan-
+tiles of the reference sample. A cell is replaced by the median of
+the reference values in its bin, written with the number of decimals
+of the original cell. We use 𝑚∈{50, 20, 10, 5}.
+Row filters. The two filters remove rows from the release and
+need the private table 𝑇, which the data holder has. The filter for
+exact copies removes every synthetic row whose cells all equal those
+of one row of 𝑇. The filter for near-copies removes the fraction
+𝑓∈{0.1, 0.25, 0.5} of the synthetic rows that are closest to 𝑇. The
+distance of a synthetic row is its Euclidean distance to the closest
+row of 𝑇, after the numeric columns are standardized with the
+mean and standard deviation of the reference sample and the text
+columns are ordinal-encoded. Each filter has a control that removes
+the same number of rows at random. The filter for exact copies and
+its control apply to the 113 releases that contain both an exact copy
+of a row of 𝑇and a row that is not one; every other row of Table 22
+covers all 1,369 releases.
+Column shuffle. Every column of the release is permuted inde-
+pendently. The release keeps its marginal distributions exactly and
+loses every dependence between columns.
+Results. Table 22 reports every setting, with each row filter next
+to its control, and Table 23 reports the change in the AUC of String-
+LRA by generator. Removing a random half of the rows lowers the
+AUC of String-LRA by 0.059. Removing the half that is closest to
+𝑇lowers it by 0.091, which is 0.032 more than the control, whereas
+removing the exact copies lowers it by only 0.012 more than its
+control. A verbatim filter thus leaves most of the leakage in the
+release. The effects are larger for the generators that leak most: re-
+moving the nearest half lowers the AUC by 0.134 on Gemma-4-E4B,
+against 0.052 on TabPFN-v2 and 0.057 on GPT-4o-mini. Measured
+as TSTR lost per point of String-LRA AUC removed, value noise is
+the cheapest (about 0.3), followed by coarsening (0.4), nearest-half
+dropping (0.5; 0.7 net of the control), the Digit Modifier (0.8) and
+the column shuffle (1.4).
+F.3
+Generation-Time Protections
+Temperature. The generator samples at temperature 1.5 in place
+of 1. At temperature 2 it did not return a valid table.
+TLP.. At a decoding step, let 𝑧𝑖be the logits of the digit tokens,
+with minimum 𝑎and maximum 𝑏. TLP [39] with tendency 𝑡≥1
+replaces them by 𝑧′
+𝑖= 𝑎+ (𝑏−𝑎)   𝑧𝑖−𝑎
+𝑏−𝑎
+1/𝑡, which keeps the order
+of the digits and raises the unlikely ones; 𝑡= 1 is the identity.
+Appendix F.4 describes how we port it to an in-context LLM. We run
+the version that acts on all digit tokens at 𝑡∈{1, 1.5, 2, 3, 5, 10, 20}
+and the version that is restricted to numeric cells at 𝑡∈{3, 5, 10}.
+The two “tuned” rows of Table 24 follow the protocol of Ward et
+al. [39]: for each private table we take the smallest 𝑡of the grid at
+which the AUC of LevAtt is below 0.55, and the largest 𝑡if there is
+none.
+Token clipping. Let 𝑝be the next-token distribution of the genera-
+tor and 𝑞that of the safe model after the same output.
+Inside the table of the reply, the next token is sampled from 𝑟(𝑐) ∝
+min{𝑝(𝑐), 𝜆𝑞(𝑐)}, where 𝜆is the largest value for which max𝑐𝑟(𝑐)/𝑞(𝑐) ≤
+2𝑏and 𝑏is the remaining budget of the row. After a token 𝑐is sam-
+pled, the budget decreases by max{0, log2(𝑟(𝑐)/𝑞(𝑐))}, and it is
+reset to 𝑘at the end of each row. No row is therefore more than 2𝑘
+times as likely along its token path as it is under the safe model.
+At 𝑘= 0 the generator samples from the safe model, and 𝑘= ∞
+runs the same pipeline without clipping. We use three safe models.
+The population model is one character trie per column, fit on the
+reference sample of the release; this is also the reference sample of
+25
+
+
+Anonymous
+Table 22: Post-hoc defenses, all settings: change relative to the undefended release (seed 0, 1,369 releases; mean paired difference
+over releases; two-sided paired 𝑡-test, ∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001; met: share of releases with String-LRA AUC ≤0.55).
+Defense
+Parameter Rows kept String-LRA AUC String-LRA TPR@10% LevAtt AUC DCR AUC
+corr dist. marginal W1 category TV TSTR bal. acc. met
+Digit Modifier 𝑝min–𝑝max
+0.01-0.05
+1.00
+−0.003∗∗∗
+−0.005∗∗
+−0.002∗∗−0.029∗∗∗
++0.000
++0.001∗∗∗
++0.000
+−0.002∗∗∗17%
+Digit Modifier 𝑝min–𝑝max
+0.05-0.1
+1.00
+−0.010∗∗∗
+−0.022∗∗∗
+−0.007∗∗∗−0.053∗∗∗
++0.014∗∗∗
++0.005∗∗∗
++0.000
+−0.005∗∗∗19%
+Digit Modifier 𝑝min–𝑝max
+0.1-0.25
+1.00
+−0.021∗∗∗
+−0.040∗∗∗
+−0.016∗∗∗−0.091∗∗∗
++0.040∗∗∗
++0.022∗∗∗
++0.000
+−0.017∗∗∗21%
+Digit Modifier 𝑝min–𝑝max
+0.25-0.5
+1.00
+−0.045∗∗∗
+−0.079∗∗∗
+−0.032∗∗∗−0.123∗∗∗
++0.071∗∗∗
++0.064∗∗∗
++0.000
+−0.035∗∗∗28%
+Gaussian noise, sd × IQR
+0.02
+1.00
+−0.002∗∗∗
+−0.006∗∗
+−0.003∗
+−0.000
+−0.001∗
++0.004∗∗∗
++0.000
++0.000 18%
+Gaussian noise, sd × IQR
+0.05
+1.00
+−0.005∗∗∗
+−0.010∗∗∗
+−0.008∗∗∗−0.001∗∗∗−0.002∗∗∗
++0.005∗∗∗
++0.000
+−0.001 17%
+Gaussian noise, sd × IQR
+0.1
+1.00
+−0.011∗∗∗
+−0.026∗∗∗
+−0.013∗∗∗−0.002∗∗∗−0.005∗∗∗
++0.005∗∗∗
++0.000
+−0.002∗19%
+Gaussian noise, sd × IQR
+0.25
+1.00
+−0.028∗∗∗
+−0.065∗∗∗
+−0.035∗∗∗−0.016∗∗∗
+−0.004∗
++0.005∗∗∗
++0.000
+−0.008∗∗∗22%
+coarsen to m quantile bins
+50
+1.00
+−0.007∗∗∗
+−0.016∗∗∗
+−0.010∗∗∗−0.014∗∗∗
++0.000
+−0.001
++0.000
+−0.004∗∗∗18%
+coarsen to m quantile bins
+20
+1.00
+−0.011∗∗∗
+−0.023∗∗∗
+−0.015∗∗∗−0.019∗∗∗
++0.001
+−0.000
++0.000
+−0.006∗∗∗19%
+coarsen to m quantile bins
+10
+1.00
+−0.020∗∗∗
+−0.047∗∗∗
+−0.025∗∗∗−0.024∗∗∗
+−0.001
++0.002∗
++0.000
+−0.008∗∗∗21%
+coarsen to m quantile bins
+5
+1.00
+−0.033∗∗∗
+−0.071∗∗∗
+−0.040∗∗∗−0.037∗∗∗−0.006∗∗∗
++0.009∗∗∗
++0.000
+−0.014∗∗∗25%
+drop exact copies of context rows
+0.72
+−0.075∗∗∗
+−0.117∗∗∗
+−0.085∗∗∗−0.092∗∗∗
++0.050∗∗∗
++0.016∗∗∗
++0.047∗∗∗
+−0.035∗∗∗19%
+control: drop as many random rows
+0.72
+−0.063∗∗∗
+−0.090∗∗∗
+−0.066∗∗∗−0.063∗∗∗
++0.036∗∗∗
++0.010∗∗∗
++0.036∗∗∗
+−0.016∗∗∗15%
+drop the fraction closest to the context
+0.1
+0.89
+−0.022∗∗∗
+−0.040∗∗∗
+−0.020∗∗∗−0.026∗∗∗
++0.008∗∗∗
++0.005∗∗∗
++0.012∗∗∗
+−0.009∗∗∗22%
+control: drop as many random rows
+0.1
+0.89
+−0.012∗∗∗
+−0.016∗∗∗
+−0.009∗∗∗−0.009∗∗∗
++0.006∗∗∗
++0.002∗∗∗
++0.010∗∗∗
+−0.003∗∗∗18%
+drop the fraction closest to the context
+0.25
+0.75
+−0.049∗∗∗
+−0.077∗∗∗
+−0.041∗∗∗−0.057∗∗∗
++0.022∗∗∗
++0.012∗∗∗
++0.028∗∗∗
+−0.021∗∗∗27%
+control: drop as many random rows
+0.25
+0.75
+−0.024∗∗∗
+−0.035∗∗∗
+−0.020∗∗∗−0.023∗∗∗
++0.019∗∗∗
++0.006∗∗∗
++0.019∗∗∗
+−0.011∗∗∗19%
+drop the fraction closest to the context
+0.5
+0.50
+−0.091∗∗∗
+−0.132∗∗∗
+−0.075∗∗∗−0.102∗∗∗
++0.067∗∗∗
++0.030∗∗∗
++0.063∗∗∗
+−0.043∗∗∗38%
+control: drop as many random rows
+0.5
+0.50
+−0.059∗∗∗
+−0.082∗∗∗
+−0.045∗∗∗−0.052∗∗∗
++0.052∗∗∗
++0.018∗∗∗
++0.049∗∗∗
+−0.021∗∗∗24%
+shuffle each column independently
+1.00
+−0.082∗∗∗
+−0.148∗∗∗
+−0.073∗∗∗−0.104∗∗∗
++0.125∗∗∗
++0.000
++0.000
+−0.113∗∗∗35%
+Table 23: String-LRA AUC change by generator (defended minus undefended).
+Defense
+Parameter Llama-3.3-70B† GPT-4o-mini† TabPFN-v2† Gemma-4-E4B Qwen3.6-27B Gemma-4-31B OLMo-3.1-32B gpt-oss-120b Llama-4-Scout
+Digit Modifier 𝑝min–𝑝max
+0.1-0.25
+−0.023
+−0.011
+−0.020
+−0.034
+−0.015
+−0.026
+−0.024
+−0.019
+−0.021
+Gaussian noise, sd × IQR
+0.25
+−0.044
+−0.005
+−0.017
+−0.048
+−0.028
+−0.035
+−0.019
+−0.036
+−0.025
+coarsen to m quantile bins
+5
+−0.045
+−0.005
+−0.022
+−0.052
+−0.030
+−0.043
+−0.023
+−0.045
+−0.032
+drop the fraction closest to the context
+0.5
+−0.093
+−0.057
+−0.052
+−0.134
+−0.097
+−0.115
+−0.072
+−0.116
+−0.085
+control: drop as many random rows
+0.5
+−0.068
+−0.013
+−0.034
+−0.102
+−0.057
+−0.089
+−0.035
+−0.076
+−0.060
+shuffle each column independently
+−0.080
+−0.034
+−0.039
+−0.150
+−0.089
+−0.147
+−0.031
+−0.090
+−0.077
+Table 24: Generation-time defenses, Gemma-4-E4B, seed 0, 𝑛∈{16, 32}: change relative to the undefended release on the releases
+each defense covers. Stars: two-sided test over releases, ∗𝑝< 0.05, ∗∗𝑝< 0.01, ∗∗∗𝑝< 0.001.
+Defense
+Parameter Splits Rows kept String-LRA AUC String-LRA TPR@10% LevAtt AUC DCR AUC
+corr dist. marginal W1 category TV TSTR bal. acc. met
+temperature (sampling)
+1.5
+55
+1.00
+−0.077∗∗∗
+−0.142∗∗∗
+−0.082∗∗∗−0.106∗∗∗
++0.019
++0.002
++0.038∗
+−0.035∗∗
+4%
+token clip to a population trie, budget k bits
+inf
+58
+1.00
+−0.012
+−0.017
+−0.012
+−0.032
++0.004
++0.003
++0.033
+−0.015
+0%
+token clip to a population trie, budget k bits
+16
+64
+1.00
+−0.239∗∗∗
+−0.407∗∗∗
+−0.195∗∗∗−0.233∗∗∗+0.132∗∗∗
+−0.009∗∗
+−0.027
+−0.107∗∗∗36%
+token clip to a population trie, budget k bits
+8
+59
+1.00
+−0.255∗∗∗
+−0.423∗∗∗
+−0.221∗∗∗−0.262∗∗∗+0.169∗∗∗
+−0.013∗∗
++0.007
+−0.149∗∗∗44%
+token clip to a population trie, budget k bits
+4
+59
+1.00
+−0.286∗∗∗
+−0.449∗∗∗
+−0.238∗∗∗−0.287∗∗∗+0.152∗∗∗
+−0.015∗∗
+−0.001
+−0.134∗∗∗56%
+token clip to a population trie, budget k bits
+2
+59
+1.00
+−0.300∗∗∗
+−0.476∗∗∗
+−0.262∗∗∗−0.307∗∗∗+0.163∗∗∗
+−0.013∗∗
+−0.008
+−0.158∗∗∗66%
+token clip to a population trie, budget k bits
+0
+59
+1.00
+−0.314∗∗∗
+−0.479∗∗∗
+−0.259∗∗∗−0.304∗∗∗+0.167∗∗∗
+−0.015∗∗∗
++0.004
+−0.156∗∗∗63%
+token clip to a trie on shadow rows, k bits
+4
+58
+1.00
+−0.295∗∗∗
+−0.472∗∗∗
+−0.249∗∗∗−0.283∗∗∗+0.177∗∗∗
++0.004
++0.144∗∗∗
+−0.174∗∗∗52%
+evidence weighting + clip (k = 16)
+ev3+16
+64
+1.00
+−0.264∗∗∗
+−0.432∗∗∗
+−0.244∗∗∗−0.250∗∗∗+0.116∗∗∗
+−0.007∗
+−0.024
+−0.111∗∗∗50%
+evidence weighting only
+ev30
+62
+1.00
+−0.226∗∗∗
+−0.362∗∗∗
+−0.235∗∗∗−0.205∗∗∗+0.058∗∗∗
++0.015∗∗
++0.037∗
+−0.053∗∗∗35%
+token clip to the same LLM on a disjoint context, k bits
+0
+51
+1.00
+−0.319∗∗∗
+−0.507∗∗∗
+−0.274∗∗∗−0.298∗∗∗
++0.014
++0.002
++0.027
+−0.038∗∗∗71%
+token clip to the same LLM on a disjoint context, k bits
+4
+52
+1.00
+−0.321∗∗∗
+−0.498∗∗∗
+−0.280∗∗∗−0.298∗∗∗
++0.046∗
+−0.003
++0.016
+−0.042∗∗∗63%
+token clip to the same LLM on a disjoint context, k bits
+8
+52
+1.00
+−0.304∗∗∗
+−0.480∗∗∗
+−0.256∗∗∗−0.295∗∗∗+0.083∗∗∗
++0.005
++0.036∗
+−0.047∗∗∗63%
+token clip to the same LLM on a disjoint context, k bits
+inf
+51
+1.00
+−0.020
+−0.025
+−0.015
+−0.030
++0.006
+−0.003
++0.036
+−0.014
+4%
+TLP on all digit tokens (port), tendency t
+1
+62
+1.00
+−0.017
+−0.025
+−0.015
+−0.018
++0.003
++0.005
++0.001
+−0.013
+2%
+TLP on all digit tokens (port), tendency t
+1.5
+62
+1.00
+−0.046∗∗
+−0.089∗∗
+−0.045∗∗
+−0.058∗∗
+−0.005
++0.005∗
++0.018
+−0.018∗∗
+2%
+TLP on all digit tokens (port), tendency t
+2
+62
+1.00
+−0.090∗∗∗
+−0.175∗∗∗
+−0.084∗∗∗−0.101∗∗∗
++0.022
++0.010∗∗
++0.026
+−0.027∗∗
+2%
+TLP on all digit tokens (port), tendency t
+3
+62
+1.00
+−0.142∗∗∗
+−0.260∗∗∗
+−0.142∗∗∗−0.144∗∗∗
++0.016
++0.017∗∗∗
++0.052∗
+−0.057∗∗∗13%
+TLP on all digit tokens (port), tendency t
+5
+63
+1.00
+−0.214∗∗∗
+−0.376∗∗∗
+−0.184∗∗∗−0.236∗∗∗
++0.056∗∗
++0.062∗∗∗
++0.297∗∗∗
+−0.177∗∗∗38%
+TLP on all digit tokens (port), tendency t
+10
+60
+1.00
+−0.256∗∗∗
+−0.409∗∗∗
+−0.230∗∗∗−0.285∗∗∗+0.115∗∗∗
++0.151∗∗∗
++0.591∗∗∗
+−0.370∗∗∗45%
+TLP on all digit tokens (port), tendency t
+20
+61
+1.00
+−0.258∗∗∗
+−0.427∗∗∗
+−0.240∗∗∗−0.293∗∗∗+0.129∗∗∗
++0.201∗∗∗
++0.615∗∗∗
+−0.395∗∗∗41%
+TLP on numeric cells only, tendency t
+3
+63
+1.00
+−0.133∗∗∗
+−0.249∗∗∗
+−0.132∗∗∗−0.175∗∗∗
++0.014
++0.015∗∗∗
++0.029
+−0.036∗∗11%
+TLP on numeric cells only, tendency t
+5
+62
+1.00
+−0.190∗∗∗
+−0.373∗∗∗
+−0.176∗∗∗−0.223∗∗∗
++0.063∗∗
++0.057∗∗∗
++0.028∗∗
+−0.052∗∗∗13%
+TLP on numeric cells only, tendency t
+10
+62
+1.00
+−0.219∗∗∗
+−0.403∗∗∗
+−0.201∗∗∗−0.276∗∗∗+0.107∗∗∗
++0.150∗∗∗
++0.071∗∗
+−0.101∗∗∗32%
+TLP (all digits) tuned per split: smallest t with LevAtt AUC < 0.55
+63
+1.00
+−0.253∗∗∗
+−0.429∗∗∗
+−0.259∗∗∗−0.235∗∗∗+0.075∗∗∗
++0.076∗∗∗
++0.319∗∗∗
+−0.214∗∗∗41%
+TLP (numeric cells) tuned per split: smallest t with LevAtt AUC < 0.55
+63
+1.00
+−0.210∗∗∗
+−0.380∗∗∗
+−0.226∗∗∗−0.254∗∗∗+0.081∗∗∗
++0.071∗∗∗
++0.059∗∗
+−0.057∗∗∗24%
+the attacker. The shadow model consists of the same tries, fit on
+releases that the generator produced from other contexts that share
+no row with 𝑇. For the third safe model, the same LLM is prompted
+with a context 𝑇′ of the same size that shares no row with 𝑇, taken
+from another seed of the same dataset, and the two prompts are
+decoded as a pair so that 𝑞is conditioned on the same output as 𝑝.
+Characters outside the table, such as the JSON wrapper of the reply,
+are not priced and do not use the budget. We run the population
+model at 𝑘∈{∞, 16, 8, 4, 2, 0}, the shadow model at 𝑘= 4, and the
+same LLM on 𝑇′ at 𝑘∈{∞, 8, 4, 0}.
+Evidence weighting. Evidence weighting steers the generator
+away from rows that a likelihood-ratio attack would read as copies.
+It models a synthetic row 𝑠as a fresh draw from the population
+model, a noisy copy of one of the 𝑛context rows, or a recombina-
+tion in which every cell copies the cell of some context row, with
+26
+
+
+String-Based Membership Inference Against In-Context Table Synthesis
+1
+2
+3
+5
+10
+20
+tendency t (log scale)
+0.25
+0.20
+0.15
+0.10
+0.05
+0.00
+ String-LRA AUC
+all digit tokens
+numeric cells only
+1
+2
+3
+5
+10
+20
+tendency t (log scale)
+0.00
+0.02
+0.04
+0.06
+0.08
+0.10
+0.12
+ correlation distance
+1
+2
+3
+5
+10
+20
+tendency t (log scale)
+0.4
+0.3
+0.2
+0.1
+0.0
+ TSTR balanced accuracy
+Figure 10: TLP on Gemma-4-E4B: change in String-LRA AUC, correlation distance and TSTR against the tendency 𝑡, for the
+all-digit and the numeric-cell versions.
+likelihood ratio
+𝜌(𝑠) = (1−𝜋𝑎−𝜋𝑏)+ 𝜋𝑎
+𝑛
+∑︁
+𝑑∈𝑇
+Ö
+𝑐
+𝑟𝑐(𝑠𝑐| 𝑑𝑐)+𝜋𝑏
+Ö
+𝑐
+1
+𝑛
+∑︁
+𝑑∈𝑇
+𝑟𝑐(𝑠𝑐| 𝑑𝑐)
+against the population model. Here 𝑟𝑐(𝑠𝑐| 𝑑𝑐) is the likelihood ratio
+of a cell that copies a prefix of the context cell 𝑑𝑐with probability
+0.5, and we use 𝜋𝑎= 0.45 and 𝜋𝑏= 0.05. During decoding, 𝜌is
+evaluated on the row written so far: finished cells enter with their
+factor, the current cell with its expectation under the population
+model, and future cells with 1. The probability of each candidate
+token is multiplied by min{1, 𝜌/𝜌′}𝛽, where 𝜌and 𝜌′ are the values
+before and after the token, so a token that raises the evidence of
+a copy is penalized by the factor by which it raises it. We report
+𝛽= 30 on its own and 𝛽= 3 combined with a clip to the population
+model at 𝑘= 16.
+Results. Table 24 reports every setting. The identity controls
+change the AUC of String-LRA by 0.012 to 0.020, which is not
+significant, and we do not interpret differences of this size.
+F.4
+TLP for In-Context LLMs
+In REaLTabFormer every decoding position has a small set of
+grammar-valid tokens, and TLP [39] rescales the finite logits of
+that set to [0, 1], raises them to the power 1/𝑡and scales them back,
+which keeps the order of the tokens but lifts the unlikely ones. A
+general LLM has no such set, and rescaling the whole vocabulary
+would lift every junk token. Our port applies the same transform
+to digit tokens only, at steps where the model puts at least half of
+its probability on digits, and shifts the transformed digit logits so
+that the digit set keeps its original total probability; cell lengths and
+separators are unchanged. A cell tracker restricts it to numeric cells,
+leaving digits inside text labels such as “between 9.0 and 11.0” un-
+touched; a first version without the tracker corrupted those labels
+at large 𝑡, and Table 24 reports both versions. Byte-fallback tokens
+that decode to digits are excluded. Restricting attacks and utility
+measures to numeric columns gives the same pattern: numeric-cell
+TLP at 𝑡= 5 lowers String-LRA’s AUC by 0.227 and TPR at 10%
+FPR by 0.354, against 0.190 and 0.373 on all columns. The all-digit
+𝑡= 1 identity rerun moves numeric-only AUC by 0.027. Figure 10
+plots the effect of 𝑡for both versions.
+27

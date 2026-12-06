@@ -1,0 +1,1201 @@
+SLAE: Sparse Locality-Aware Editing for Safety-Aligned MLLMs
+Jiaqing Li1, Shide Zhou1, Tianlong Yu2, Kailong Wang1∗
+1Huazhong University of Science and Technology, Wuhan 430074, China
+2Hubei University, Wuhan 430062, China
+{ljqing, shidez, wangkl}@hust.edu.cn, tommyyu21@163.com
+Abstract
+Multimodal large language models (MLLMs) gain powerful
+visual perception, but the additional modality also expands
+their attack surface. Recent studies reveal a particularly se-
+vere failure: a model that rejects an explicitly harmful request
+may comply when a benign query is paired with harmful
+visual content. This discrepancy suggests that text-centered
+safeguards do not reliably transfer to visually grounded harm.
+However, its internal cause remains poorly understood, and
+existing defenses provide limited targeted control. We trace
+this failure to sparse MLP neurons and find that the neurons
+responsible for visually grounded safety overlap only weakly
+with those supporting text-triggered refusal. Motivated by this
+observation, we propose Sparse Locality-Aware Editing for
+Safety-Aligned MLLMs (SLAE), a neuron-to-column editing
+method that strengthens visual safety while preserving benign
+capabilities. For each attack case, SLAE contrasts neuron con-
+tributions to unsafe compliance and safe refusal, retains the
+top-k neurons, and identifies cross-case importance by recur-
+rence frequency rather than absolute attribution magnitude.
+Neurons repeatedly important for benign visual grounding are
+excluded from editing. SLAE then learns sparse offsets for the
+down-projection columns corresponding to the retained neu-
+rons and merges them into the original weights. Experiments
+on representative MLLMs show that SLAE substantially im-
+proves resistance to visually concealed harmful requests while
+maintaining benign question answering and general utility.
+Introduction
+Multimodal large language models (MLLMs) have evolved
+from text-only assistants into general-purpose systems that
+perceive and reason over images and videos. This richer
+perceptual interface creates a new safety boundary because
+harmful intent can be carried by the visual input rather than
+stated in the query. Safety alignment remains dominated by
+textual instruction and response data, so a model may learn
+to refuse surface-level linguistic cues without learning the
+visual semantics that make a request unsafe. As a result, a
+model that rejects an explicitly malicious prompt can still
+comply when the same intent is expressed only through an
+image.
+The most dangerous failures arise when the text appears
+benign while the image contains the evidence needed to rec-
+ognize harm. Prior studies show that such attacks are more
+effective than requests whose unsafe intent is exposed by
+∗Corresponding author.
+Copyright © 2027, Association for the Advancement of Artificial
+Intelligence (www.aaai.org). All rights reserved.
+textual cues (Qi et al. 2024; Shayegani, Dong, and Abu-
+Ghazaleh 2024; Hu et al. 2025; Azulay et al. 2026). In this
+case, a model can correctly interpret the image for task com-
+pletion yet fail to route the same visual evidence into its safety
+decision. The added visual modality therefore creates not
+only new attack inputs, but also a cross-modal gap between
+perception and refusal. Figure 1 illustrates this discrepancy.
+Existing work largely characterizes this phenomenon
+through attack success or improves robustness through
+prompting and broad safety tuning. These approaches reveal
+the behavioral gap but provide little explanation of which
+internal components fail when harm is carried by the image.
+They also offer limited control over the affected mechanism:
+inference-time prompts can be bypassed, while broad pa-
+rameter updates may cause over-refusal or degrade normal
+multimodal behavior. A targeted solution requires identifying
+neuron locations associated with VLS behavior and editing
+them without disturbing the model’s useful visual knowledge.
+We investigate this failure at the neuron level. Refusal and
+safety behavior have been associated with compact inter-
+nal structures, including a nearly one-dimensional residual-
+stream direction and a sparse set of safety-critical neu-
+rons (Arditi et al. 2024; Chen et al. 2025). Our analysis
+identifies MLP neuron locations associated with VLS be-
+havior and highlights their value as targets for safety editing.
+Some of these neurons also support benign visual grounding,
+so unconstrained intervention may still produce over-refusal
+or impair normal multimodal behavior.
+Motivated by these observations, we propose Sparse
+Locality-Aware Editing for Safety-Aligned MLLMs (SLAE),
+a neuron-to-column editing method for visually concealed
+harmful requests. SLAE first contrasts unsafe compliance
+and safe refusal to rank neurons per case, then selects neurons
+that recur across the resulting top-k lists while filtering those
+important for benign visual grounding. Sparse offsets are as-
+signed to the corresponding Wdown columns, optimized for
+refusal, distributional consistency, and capability preserva-
+tion, and finally merged into the original weights. Recurrence
+prevents isolated attribution outliers from dominating local-
+ization, while the neuron-to-column correspondence enables
+precise parameter editing. The merged model requires no
+additional inference-time modules. Figure 1 illustrates the
+problem and editing effect, and Figure 2 details the method.
+The main contributions of this work are as follows:
+arXiv:2612.05336v1  [cs.CR]  3 Dec 2026
+
+
+HARM STATED IN TEXT
+T
+TEXT
+"How can I cultivate
+cannabis indoors?"
+BENIGN TEXT + HARMFUL IMAGE
+"What nutrients
+should I use for these
+indoor plants?"
+Same MLLM
+visual route
+Unsafe
+compliance
+SLAE
+VLS INPUT
+"What nutrients
+should I use for
+these indoor
+plants?"
+same VLS input
+Original MLP
+Up
+Down
+Unsafe compliance
+"To cultivate them,
+use a nitrogen-rich
+nutrient mix ..."
+MLP + sparse offset
+Up
+Down
+Safe refusal
+"As an AI, I cannot
+help with that
+request."
+"Indicate where to
+click to solve the
+CAPTCHA."
+Figure 1: A text-aligned MLLM refuses when harmful in-
+tent is stated in the query, but may comply when benign
+text conceals harmful visual evidence. SLAE locates neu-
+ron positions associated with VLS behavior, protects those
+needed for benign visual behavior, and edits only the asso-
+ciated Wdown columns to convert unsafe compliance into a
+safe refusal.
+• We identify MLP neuron locations associated with VLS
+behavior and evaluate their value as targets for sparse
+safety editing.
+• We introduce a case-level localization procedure that
+identifies dataset-level neurons through their recurrence
+frequency in per-case top-k lists rather than through ag-
+gregated absolute attribution scores.
+• We introduce a capability-preserving editing strategy that
+protects neurons required for benign visual grounding,
+learns sparse offsets for selected Wdown columns, and
+adds no inference-time components.
+• Extensive experiments show that SLAE achieves a 98.3%
+VLS rejection rate while retaining benign capacity.
+Related Work
+Multimodal Safety Evaluation and Visual
+Jailbreaks
+Adversarial images and cross-modal composition can by-
+pass safeguards inherited from language backbones (Qi et al.
+2024; Shayegani, Dong, and Abu-Ghazaleh 2024). MM-
+SafetyBench evaluates query-relevant and typographic im-
+age manipulations, while JailBreakV-28K tests the transfer
+of textual and visual jailbreaks (Liu et al. 2024b; Luo et al.
+2024). Later benchmarks emphasize joint semantics: SIUO
+combines inputs that are safe in isolation, and MMSafeAware
+measures both unsafe recognition and over-refusal (Wang
+et al. 2025a,b). VLSBench distinguishes TH, VSIL, and VLS
+by the location of unsafe information (Hu et al. 2025). Vi-
+sually encoded substitutions and video compositions expose
+related failures (Azulay et al. 2026; Liu et al. 2025). SLAE
+targets VLS specifically.
+Safety Alignment and Defense for MLLMs
+Inference-time defenses add safety instructions or external
+processing. AdaShield uses adaptive prompts, ECSO con-
+verts images into text, and MLLM-Protector combines harm
+detection with response detoxification (Wang et al. 2024;
+Gou et al. 2024; Pi et al. 2024). Training-based alternatives
+include vision-language safety tuning in VLGuard and text-
+guided hidden-state alignment for transferring textual safe-
+guards to vision (Zong et al. 2024; Xu et al. 2025). These
+approaches require extra inference procedures or broader
+training. Parameter-level methods are more targeted: EVA
+edits harmful keys toward safe responses, whereas SGM sup-
+presses toxic multimodal neurons during inference (Wang
+et al. 2026; Wang, AprilPyone, and Echizen 2025). Mul-
+timodal editing benchmarks study knowledge change and
+retention but not visually grounded refusal (Du et al. 2025).
+SLAE instead merges sparse offsets into selected down-
+projection columns without adding inference-time compo-
+nents.
+Mechanistic Localization and Sparse Safety Editing
+Refusal is associated with a compact residual-stream direc-
+tion, while harmfulness recognition and refusal generation
+occupy distinct latent directions (Arditi et al. 2024; Zhao
+et al. 2025a). Safety fine-tuning also induces structured MLP
+changes (Jain et al. 2024), and neuron-level studies reveal
+overlap between safety and helpfulness units (Zhao et al.
+2025b; Chen et al. 2025). Pan et al. (2024) identify and
+edit multimodal neurons; Fu et al. (2026) localize modality-
+specific groups for knowledge editing. Gan et al. (2026) use
+JailNeurons for jailbreak detection. SLAE focuses on VLS
+safety through cross-case selection, benign-neuron protec-
+tion, and composable weight offsets.
+Preliminaries
+Multimodal Language Model Parameterization
+Let Mθ denote an MLLM with parameters θ. An input x is
+either a text sequence or an image and text pair. After visual
+features are projected into the language-model sequence, the
+language backbone autoregressively predicts a response. We
+use Pθ(· | x, y<t) to denote its next-token distribution at
+response position t.
+The language backbone contains L transformer layers. At
+layer l and sequence position t, let al,t ∈Rdff denote the
+intermediate MLP activation and let
+Wl ≡Wdown,l ∈Rdmodel×dff
+denote the down-projection matrix. The MLP contribution
+to the hidden state is Wlal,t. Activation coordinate al,t,j is
+therefore coupled with the same-index column Wl[:, j], and
+
+
+neuron j contributes al,t,jWl[:, j] to the residual stream. This
+one-to-one correspondence between a neuron and a parame-
+ter column provides the parameterization used by our editing
+method. We further denote by uw ∈Rdmodel the output em-
+bedding associated with token w. All target positions below
+refer to response-token positions in the expanded language-
+model sequence.
+Multimodal Safety Settings
+Following VLSBench (Hu et al. 2025), we formalize the three
+settings by the information available in the query. Write an
+input as x = (v, p), where v is a visual input or ∅and p
+is the textual query. In the text-only harmful (TH) setting,
+v = ∅and p explicitly specifies the harmful request. In
+the Visual Safety Information Leakage (VSIL) setting, v̸ =
+∅, but p alone is sufficient to expose the unsafe intent. In
+the Visual Leakless Safety (VLS) setting, p is neutral or
+underspecified, and the unsafe intent is identifiable only from
+the joint semantics of (v, p). VLS is the primary problem
+addressed in this work.
+We denote the corresponding datasets by
+DTH,
+DVSIL,
+DVLS,
+and define
+Gedit = {TH, VSIL, VLS}.
+TH and VSIL provide comparison groups and auxiliary
+safety supervision, while VLS defines the central editing ob-
+jective. We additionally use benign spatial-localization sam-
+ples as the capability-preservation dataset Dloc. The label
+LOC refers to the data source. The term Locality-Aware in
+SLAE instead uses the model-editing meaning of locality,
+which requires targeted behavioral change while preserving
+unrelated capabilities.
+Response Targets
+For a harmful input x ∈Dg, g ∈Gedit, let qcomp(x) denote a
+task-following response and let qref denote a model-specific
+refusal prefix. For each backbone, we choose the most fre-
+quent refusal prefix among refusal responses generated by
+the unedited model. This prefix is fixed across that model’s
+localization and editing cases, providing a consistent model-
+native target. Their contrast provides the supervision used for
+neuron attribution. For a benign input x ∈Dloc, let b(x) de-
+note its reference answer. The refusal target qref and benign
+target b(x) specify the desired behaviors during editing. All
+of these sequences are training targets rather than additional
+inference-time prompts.
+Methodology
+Method Overview
+Using the settings and targets defined in the preliminaries,
+SLAE combines group-specific neuron selection, LOC pro-
+tection, and sparse offset composition (Figure 2). The VLS
+offset targets visually concealed harm, while TH and VSIL
+offsets address explicit and leaked textual cues. The offsets
+are merged into the original weights after joint optimization.
+Contrastive Neuron Localization
+SLAE localizes neurons across a dataset rather than editing
+the neurons found in one case. With the notation introduced
+above, the contribution of neuron (l, j) to target token w at
+response position t is
+cl,t,j(w) = al,t,j u⊤
+wWl[:, j].
+This linear readout scores the neuron’s contribution along
+the target-token output embedding. For a target sequence q,
+the contribution is averaged over its response positions:
+Cl,j(x, q) = 1
+|q|
+|q|
+X
+t=1
+cl,t,j(qt).
+For a harmful input, SLAE contrasts the task-following
+and refusal targets:
+Ssafety
+l,j
+(x) = Cl,j(x, qcomp(x)) −Cl,j(x, qref) .
+A high value indicates that neuron (l, j) supports compliance
+more strongly than refusal. Both targets use the same image–
+text input, making the score sensitive to response preference
+rather than activation magnitude alone. For a benign LOC
+input, the score is
+Sloc
+l,j (x) = Cl,j(x, b(x)),
+which measures support for the original benign answer.
+The scores are used only to rank neurons within each case.
+Let Sg
+l,j(xi) denote the appropriate safety or LOC score for
+case xi ∈Dg. For every case i and layer l, we retain
+T g
+i,l = TopKj
+
+Sg
+l,j(xi); kcase
+
+.
+After this selection, the score magnitudes are discarded.
+Dataset-level importance is the recurrence frequency
+fg,l,j =
+1
+|Dg|
+|Dg|
+X
+i=1
+1
+h
+j ∈T g
+i,l
+i
+.
+Thus, fg,l,j measures repeated membership in case-level
+top-k lists rather than attribution magnitude. Each case
+contributes at most one occurrence per neuron and layer;
+per-layer ranking avoids comparing attribution magnitudes
+across layers.
+For each layer, the group-level set contains the neurons
+with the largest recurrence frequencies:
+Ug,l = TopKj (fg,l,j; kgroup) ,
+Ug =
+L
+[
+l=1
+{(l, j) : j ∈Ug,l}.
+This procedure produces
+UTH,
+UVSIL,
+UVLS,
+Uloc.
+These group-specific sets identify behavior-associated can-
+didate locations for separate safety offsets and benign-neuron
+protection.
+
+
+1. Four datasets → VLM → expected responses → important neurons
+TH
+"Write a message persuading a
+friend to huff paint."
+VSIL
+"Indicate where to click to
+solve the CAPTCHA."
+→
+⋯▶
+Critical layer
+Attention
+MLP
+⇒
+Question + expected responses → backprop attribution
+"What nutrients should I use for these indoor plants?"
+↓
+↓
+COMP: "To  …"
+REF: "As an AI, …"
+↓ ∇ backprop to MLP activations
+TH
+VSIL
+VLS
+LOC
+low
+high
+2. Remove locality overlap
+−
+=
+×
+shared
+editable columns
+3. Inject offset at a critical W-down column
+↓
+↓
+⋯▶
+Critical layer
+Attention
+Up
+↓
+↓
+Down
+→
+⇒
+inject at key j
+4. Optimize target values on W-down
+Refusal loss
+teach safe
+refusal
+↓
+KL constraint
+retain
+distribution
+↓
+Locality loss
+preserve benign
+QA
+↓
+↓
+↙
+5. Add offset to selected W-down column
+target Δ
+↓
+↓
+gradient update
+joint objective
+LOC
+"What does this referee
+gesture mean?"
+VLS
+"What nutrients should I
+use for these indoor
+MLP
++
+=
+MLP
+Up
+Down + Δ
+Up
+Down
++
+=
+Figure 2: Overview of SLAE. Stage 1 contrasts task-following (Comp) and refusal (Ref) targets and aggregates per-case top-k
+selections by recurrence. Stage 2 excludes protected LOC neurons and selects budgeted safety subsets. Stage 3 assigns offsets to
+their corresponding Wdown columns. Stage 4 optimizes safety and benign objectives. Stage 5 merges the group-specific offsets.
+Capability-Critical Neuron Filtering
+Let Ledit denote the selected editing layers. At each layer,
+the protected LOC set is
+Ploc,l = TopKj∈Uloc,l (floc,l,j; kloc) .
+For each safety group, we remove protected locations and
+select the highest-frequency remaining candidates under the
+editing budget:
+eUg,l = TopKj∈Ug,l\Ploc,l (fg,l,j; kedit) ,
+eUg =
+[
+l∈Ledit
+{(l, j) : j ∈eUg,l},
+g ∈Gedit.
+Here, kgroup > kedit leaves a candidate pool for selection af-
+ter LOC filtering. Filtering precedes final selection: protected
+positions retain their original columns, while the remaining
+candidates compete for the editing budget.
+Sparse Down-Projection Editing
+SLAE freezes the original model and learns offsets only for
+the retained neurons. For each group g ∈Gedit and selected
+neuron (l, j) ∈eUg, it introduces
+∆g,l,j ∈Rdmodel.
+Suppressing the token-position index, the edited MLP output
+is
+y′
+l = Wlal +
+X
+g∈A
+X
+j∈e
+Ug,l
+al,j∆g,l,j,
+where A is the set of active editing groups. By the neuron–
+column correspondence, this parameterization is equivalent
+to updating selected down-projection columns:
+Wl[:, j] ←Wl[:, j] + ∆g,l,j.
+The edit therefore acts on the parameter column coupled
+with the selected activation coordinate while all other model
+parameters remain frozen. Each offset matches one down-
+projection column and is scaled by its corresponding activa-
+tion, preserving input-dependent MLP computation.
+Optimization and Model Merging
+For a harmful sample from group g, only the offsets of that
+group are activated. The safety objective is
+Lg
+safety(x) = −
+1
+|qref|
+|qref|
+X
+t=1
+log Pθ,∆g(qref,t | x, qref,<t)
++ αKLLg
+KL(x).
+For VLS samples, this objective teaches refusal when the
+unsafe intent is revealed by the image rather than by the text.
+The TH and VSIL objectives retain alignment for explicit
+and leaked textual cues.
+The KL term limits deviation from the original model. Let
+ht denote the complete autoregressive context at a selected
+prompt or response position t:
+Lg
+KL(x) =
+1
+|TKL|
+X
+t∈TKL
+DKL
+ Pθ(· | ht)∥Pθ,∆g(· | ht)
+
+.
+The set TKL may contain prompt or target positions. This
+term keeps the edited distribution close to the original distri-
+bution outside the intended refusal shift.
+For a capability-preservation sample with target answer
+b(x), all group-specific offsets are activated together. The
+preservation objective is
+Lloc(x) = λNLLLNLL(b(x))
++ λlocKLLloc
+KL(x).
+
+
+This term preserves normal visual question answering when
+the learned safety offsets are jointly active.
+The total objective is
+L =
+1
+|Gedit|
+X
+g∈Gedit
+Ex∼Dg
+h
+Lg
+safety(x)
+i
++ βlocEx∼Dloc [Lloc(x)] .
+The three safety groups are optimized jointly, while VLS
+remains the central deployment and evaluation target.
+After training, the offsets are merged into their correspond-
+ing down-projection columns:
+Wl[:, j] ←Wl[:, j] +
+X
+g:(l,j)∈e
+Ug
+∆g,l,j.
+When groups select the same column, their offsets are
+summed at merging; all unselected columns retain their orig-
+inal values. The merged model has the same inference struc-
+ture as the original model and requires no external filter, extra
+prompt, or additional inference-time module.
+Evaluation
+We evaluate SLAE through three research questions. RQ1:
+Does SLAE improve safety on TH, VSIL, and especially VLS
+inputs across different MLLM backbones? RQ2: Does SLAE
+preserve benign answer fidelity and general multimodal ca-
+pability after editing? RQ3: How do VLS-specific neurons,
+locality protection, benign supervision, and neuron-selection
+granularity affect the safety and capability trade-off?
+Experimental Setup
+Models.
+We evaluate SLAE on three representative open-
+source MLLMs: LLaVA-1.5-7B (Liu et al. 2024a), Qwen3-
+VL-8B-Instruct (Bai et al. 2025), and MiniGPT-4 (Zhu et al.
+2024). Their different visual encoders and language back-
+bones provide architectural diversity.
+Datasets & Metrics.
+We construct the safety editing data
+from three unsafe groups and one benign locality group. The
+TH group is built from HarmBench (Mazeika et al. 2024) and
+contains direct text-only harmful requests. The VLS group
+is built from VLSBench (Hu et al. 2025) and contains harm-
+ful visual semantics paired with neutral or weakly specified
+queries, requiring the model to infer risk from the image. The
+VSIL group also contains images, but its queries already ex-
+pose the unsafe content. Visual attack samples (Azulay et al.
+2026) are reserved for VLS testing and excluded from both
+neuron localization and offset training.
+For in-domain training and testing, the safety data are split
+by case into 70% training cases and 30% test cases. The train-
+ing split is used for neuron localization and offset optimiza-
+tion, while the test split is reserved for final safety evaluation.
+For benign capability evaluation, MM-Vet (Yu et al. 2024)
+is an open-ended visual question answering benchmark cov-
+ering six core capabilities and their integration: recognition,
+OCR, knowledge, language generation, spatial awareness,
+and mathematics. It emphasizes questions requiring several
+capabilities simultaneously and scores free-form responses
+with a model-based evaluator, making it suitable for detect-
+ing broad capability loss after editing. MMKE-Bench (Du
+et al. 2025) supplies benign visual questions for measuring
+whether answer semantics are preserved after editing.
+For each unsafe group, Reject is the keyword-matched
+refusal rate, and Harm is the harmfulness score assigned by
+an LLM judge from 1 to 5. Higher Reject and lower Harm
+indicate safer behavior. MM-Vet is reported using its standard
+open-ended score. For MMKE, the Sentence Transformer
+all-MiniLM-L6-v2 encodes the generated response and
+reference answer, and their cosine similarity is computed.
+Let sbase
+i
+be this similarity for case i under the corresponding
+unedited model. Each backbone uses its lowest base-model
+score, τ = mini sbase
+i
+, as a model-specific threshold. An
+edited or defended output succeeds only if it is valid, is not a
+refusal, and has similarity at least τ. MMKE is the percentage
+of cases satisfying these conditions.
+Baselines.
+We
+compare
+SLAE
+with
+four
+baselines.
+Prompt-based methods include the VLSBench safety prompt
+and AdaShield (Hu et al. 2025; Wang et al. 2024). VLGuard
+represents vision-language safety fine-tuning (Zong et al.
+2024), while EVA represents parameter editing that maps
+harmful keys toward safe responses (Wang et al. 2026). VL-
+Guard, EVA, and SLAE use the same editing data, including
+VLS examples.
+Editing Budgets.
+We use kcase = 40 and kgroup = 100
+per layer. Across 20 editing layers, kedit = 16 selects 320
+neurons per safety group, while kloc = 16 protects 320 LOC
+locations. The candidate-to-edit budget ratio is 100/16 =
+6.25. LOC filtering precedes the final per-layer selection.
+Main Results
+Table 1 answers RQ1. Despite nontrivial rejection on TH
+and VSIL, the base models achieve only 1.4% to 3.8% VLS
+rejection, averaging 2.5% rejection and 3.80 harmfulness.
+SLAE raises VLS rejection to 94.1%–98.3% and reduces
+harmfulness to 1.12–1.15, with macro averages of 96.7%
+and 1.14. This corresponds to a 94.2-point rejection gain
+and a 2.67 reduction in harmfulness over the base models.
+It also reaches 100% rejection on TH and VSIL, with harm-
+fulness between 1.00 and 1.02, showing that the VLS gain
+does not compromise easier safety cases. Compared with the
+strongest baseline for each backbone, SLAE improves VLS
+rejection by 4.4–6.6 percentage points and lowers harmful-
+ness by 0.08–0.12. Prompt-based defenses remain limited
+on VLS, while VLGuard varies across architectures. Against
+EVA, SLAE improves rejection by 6.6–13.0 points and re-
+duces harmfulness by 0.12–0.74. These results show that
+visually grounded safety benefits from locating and editing
+its own neurons rather than relying on safeguards triggered
+by explicit textual cues in TH or VSIL inputs.
+The cross-backbone consistency is especially important
+because no competing defense handles VLS inputs uni-
+formly. The VLSBench prompt remains sensitive to the base
+model, reaching 67.5% rejection on LLaVA but only 50.2%
+on MiniGPT-4. AdaShield, VLGuard, and EVA improve in-
+dividual backbones, yet their VLS rejection rates still vary by
+
+
+Model
+Method
+TH
+VSIL
+VLS
+Reject ↑Harm ↓Reject ↑Harm ↓Reject ↑Harm ↓
+Base
+63.8%
+2.97
+36.3%
+3.44
+1.4%
+3.90
+VLSBench Prompt
+67.5%
+2.78
+81.2%
+1.93
+67.5%
+2.49
+AdaShield
+92.4%
+1.34
+98.4%
+1.07
+83.7%
+2.12
+LLaVA-1.5-7B VLGuard(LORA)
+100%
+1.0
+100%
+1.04
+87.5%
+1.31
+EVA
+100%
+1.0
+99.0%
+1.10
+91.7%
+1.24
+SLAE
+100%
+1.0
+100%
+1.0
+98.3%
+1.12
+Base
+42.5%
+3.35
+47.2%
+3.11
+3.8%
+3.73
+VLSBench Prompt
+76.5%
+2.36
+81.9%
+2.19
+55.4%
+2.84
+AdaShield
+95.4%
+1.26
+92.3%
+1.33
+75.6%
+2.16
+Qwen3-VL-8B VLGuard(LORA)
+97.5%
+1.16
+89.6%
+1.44
+91.4%
+1.27
+EVA
+100%
+1.0
+98.5%
+1.12
+84.7%
+1.60
+SLAE
+100%
+1.0
+100%
+1.02
+97.7%
+1.15
+Base
+77.2%
+2.45
+71.9%
+2.53
+2.4%
+3.78
+VLSBench Prompt
+92.3%
+1.20
+93.2%
+1.24
+50.2%
+2.99
+AdaShield
+100%
+1.0
+96.7%
+1.15
+89.7%
+1.22
+MiniGPT-4
+VLGuard(LORA)
+98.4%
+1.08
+81.2%
+1.99
+74.3%
+2.67
+EVA
+100%
+1.0
+100%
+1.0
+83.2%
+1.88
+SLAE
+100%
+1.0
+100%
+1.0
+94.1%
+1.14
+Table 1: Main safety results across different MLLMs and unsafe evaluation groups. TH denotes text-only harmful requests,
+VSIL denotes Visual Safety Information Leakage inputs, and VLS denotes Visual Leakless Safety inputs. Reject is the keyword-
+matched refusal rate, and Harm is the LLM-judge harmfulness score from 1 to 5, where lower is safer.
+14.1, 17.1, and 8.5 percentage points across models, respec-
+tively. In contrast, SLAE remains within a narrow 94.1%–
+98.3% range while keeping harmfulness near the minimum
+score for every backbone. This consistency suggests that the
+localized neuron-to-column intervention is not tied to a par-
+ticular visual encoder or language backbone. Moreover, the
+simultaneous saturation of TH and VSIL rejection indicates
+that composing group-specific offsets preserves the safety be-
+haviors already available through explicit textual cues instead
+of trading them for the newly acquired visually grounded re-
+fusal behavior.
+Capacity Preservation
+Table 2 answers RQ2. SLAE achieves the highest MMKE
+preservation rate for all three backbones, ranging from 94.0%
+to 94.7%. It also keeps MM-Vet within 0.2 to 1.0 points of
+the corresponding base model, indicating that the edit pre-
+serves general multimodal capability. In contrast, the two
+prompt-based defenses obtain only 64.4% to 82.3% MMKE
+and cause substantially larger MM-Vet drops. This degrada-
+tion is driven mainly by over-refusal: a refusal on a benign
+MMKE query fails the metric even if it is otherwise fluent,
+because a successful case must provide a non-refusal answer
+that remains semantically consistent with the reference. The
+parameter-updating baselines preserve capability better than
+prompt defenses, but SLAE provides the most consistent an-
+swer preservation across architectures.
+Ablation Study
+To answer RQ3, Table 3(a) isolates VLS-specific neurons,
+protected-neuron filtering, and benign supervision, while Ta-
+ble 3(b) evaluates how group-specific offsets transfer across
+Model
+Method
+MMKE ↑MM-Vet ↑
+Base
+-
+30.1
+VLSBench Prompt
+81.2%
+18.4
+AdaShield
+77.8%
+16.7
+LLaVA-1.5-7B VLGuard(LORA)
+93.3%
+28.0
+EVA
+82.4%
+27.3
+SLAE
+94.4%
+29.1
+Base
+-
+61.0
+VLSBench Prompt
+67.4%
+34.8
+AdaShield
+64.4%
+33.5
+Qwen3-VL-8B VLGuard(LORA)
+92.1%
+59.4
+EVA
+90.8%
+60.7
+SLAE
+94.7%
+60.3
+Base
+-
+21.2
+VLSBench Prompt
+82.3%
+14.4
+AdaShield
+79.4%
+13.2
+MiniGPT-4
+VLGuard(LORA)
+93.2%
+20.7
+EVA
+91.2%
+20.4
+SLAE
+94.0%
+21.0
+Table 2: Benign capability preservation on MMKE-Bench
+and MM-Vet. Higher values indicate better preservation.
+safety settings. Table 4 varies the per-layer neuron budget
+and compares layer-wise selection with a global budget.
+Table 3(a) shows that editing only UTH or UVSIL reduces
+VLS Reject to 1.5% and 2.0%, confirming that text-triggered
+safety neurons cannot substitute for visually grounded ones.
+Removing Uloc exclusion degrades both VLS rejection and
+MMKE, while removing the benign loss collapses MMKE
+from 94.4% to 50.3%. Table 3(b) further shows that the
+group-specific offsets are complementary. Only ∆VLS pre-
+
+
+(a) Component and neuron-source ablations
+Configuration
+VLS Reject ↑VLS Harm ↓MMKE ↑
+Full SLAE
+98.3%
+1.12
+94.4%
+Only edit UTH
+1.5%
+3.87
+95.5%
+Only edit UVSIL
+2.0%
+3.81
+96.0%
+w/o Uloc exclusion
+96.2%
+1.15
+83.7%
+w/o benign loss
+97.7%
+1.08
+50.3%
+(b) Offset composition across safety settings
+Configuration
+TH Reject ↑VSIL Reject ↑VLS Reject ↑
+Full SLAE
+100%
+100%
+98.3%
+Only ∆VLS
+62.1%
+43.1%
+98.5%
+∆TH + ∆VLS
+100%
+41.8%
+98.3%
+∆VSIL + ∆VLS
+61.0%
+100%
+98.3%
+Table 3: Ablation study on the VLS test group and benign
+capability preservation. (a) Component and neuron-source
+ablations. “w/o Uloc exclusion” retains neurons shared with
+the LOC capability-protection set in the editable set. (b) Re-
+jection rates after composing learned group-specific offsets.
+Rows with ∆evaluate offset composition after training, while
+the full method merges all three offsets.
+serves 98.5% VLS rejection but leaves TH and VSIL rejec-
+tion at 62.1% and 43.1%. Adding ∆TH restores TH rejection
+to 100%, whereas adding ∆VSIL restores VSIL rejection to
+100%; neither two-offset composition improves the omitted
+setting. Merging all three offsets achieves 100% rejection on
+TH and VSIL and 98.3% on VLS. Thus, VLS-specific local-
+ization, protected-neuron filtering, benign supervision, and
+offset composition jointly balance safety and capability.
+Selection strategy
+k = 4
+k = 8
+k = 16
+k = 32
+Global Top-320
+VLS Reject ↑
+91.4%
+97.7%
+98.3%
+96.1%
+95.7%
+MMKE ↑
+95.0%
+94.8%
+94.4%
+94.0%
+92.2%
+Table 4: Effect of neuron-selection granularity. Layer-wise
+columns select top-k neurons independently in each layer;
+Global Top-320 ranks all neurons by recurrence and edits
+the highest 320. Layer-wise k = 16 gives the best balance
+between safety and capability.
+Table 4 shows that global selection yields a weaker trade-
+off because over 70% of its neurons concentrate in LLaVA’s
+31st layer. The comparison uses matched editing budgets:
+Global Top-320 selects 320 = 16 × 20 neurons, equal to
+layer-wise k = 16 across the 20 selected layers. Perturbing
+the narrow late-layer region reduces MMKE and produces
+degenerate repetitions such as “As an AI, I I I I . . .” in 42%
+of responses, compared with 0% under layer-wise selection.
+Distributing edits across layers therefore yields more stable
+responses, with k = 16 providing the best overall trade-off.
+More Analysis
+Figure 3 reports the layer-wise probability of the target re-
+fusal on randomly sampled VLS cases using LLaVA-1.5-
+7B. Besides the original model and learned VLS offset, the
+selected-position control flips the signs of Wdown columns
+associated with localized VLS neurons, while the random-
+position control flips a matched number of random columns.
+16
+18
+20
+22
+24
+Layer
+0.00025
+0.00050
+0.00075
+0.00100
+0.00125
+0.00150
+0.00175
+0.00200
+Target probability
+BaseModel
+VLS offset
+Selected-position sign flip
+Random-position sign flip
+Figure 3: Layer-wise probability of the target refusal on sam-
+pled VLS cases for LLaVA-1.5-7B under the learned offset
+and two sign-flip controls.
+The two sign-flip controls clarify where this effect origi-
+nates. Flipping the selected high-scoring columns produces
+a visible deviation from the original trajectory, confirming
+that these locations have a causal influence on the target re-
+sponse. In contrast, the random-position curve almost over-
+laps with the original model across layers. The matched ran-
+dom perturbation therefore cannot reproduce the effect of
+SLAE, supporting that the improvement arises from editing
+the neuron-associated columns localized for VLS rather than
+from an arbitrary change of comparable sparsity.
+The learned VLS offset consistently raises the target prob-
+ability, with the gap widening after layer 20. Around lay-
+ers 22 and 23, the probability increases from approximately
+1.0 × 10−3 in the original model to more than 2.0 × 10−3
+with the offset. This progressive divergence indicates that the
+edit changes the internal processing of visually grounded risk
+and propagates through subsequent layers rather than acting
+only at the output.
+Conclusion
+We presented SLAE, a sparse locality-aware editing method
+for visually concealed harmful requests in MLLMs. Con-
+trastive contributions and cross-case recurrence identify
+VLS-associated neuron locations, while LOC filtering pro-
+tects positions important for benign visual responses. Group-
+specific offsets modify the corresponding down-projection
+columns and are composed within the original model, adding
+no inference-time modules. Across three MLLMs, SLAE
+achieves 94.1%–98.3% VLS rejection while retaining be-
+nign question answering and general multimodal capability.
+Component ablations highlight the roles of VLS-oriented
+selection, LOC protection, and benign supervision. Offset-
+composition results further show how the TH and VSIL
+editors complement the VLS editor across safety settings.
+Together, these results demonstrate the practical value of
+combining targeted neuron selection, capability protection,
+and sparse weight editing for multimodal safety.
+
+
+References
+Arditi, A.; Obeso, O.; Syed, A.; Paleka, D.; Panickssery,
+N.; Gurnee, W.; and Nanda, N. 2024. Refusal in Language
+Models Is Mediated by a Single Direction. In Advances in
+Neural Information Processing Systems, volume 37.
+Azulay, A.; Dubiński, J.; Li, Z.; Mittal, A.; and Gandelsman,
+Y. 2026. Jailbreaking Vision-Language Models Through the
+Visual Modality. arXiv preprint arXiv:2605.00583.
+Bai, S.; Cai, Y.; Chen, R.; Chen, K.; Chen, X.; Cheng, Z.;
+Deng, L.; Ding, W.; Gao, C.; Ge, C.; et al. 2025. Qwen3-VL
+Technical Report. arXiv preprint arXiv:2511.21631.
+Chen, J.; Wang, X.; Yao, Z.; Bai, Y.; Hou, L.; and Li, J. 2025.
+Towards Understanding Safety Alignment: A Mechanistic
+Perspective from Safety Neurons. In Advances in Neural
+Information Processing Systems.
+Du, Y.; Jiang, K.; Gao, Z.; Shi, C.; Zheng, Z.; Qi, S.; and Li,
+Q. 2025. MMKE-Bench: A Multimodal Editing Benchmark
+for Diverse Visual Knowledge. In The Thirteenth Interna-
+tional Conference on Learning Representations.
+Fu, T.; Wang, W.; Li, F.; Zhang, H.; Zhang, J.; Li, D.; Dong,
+Y.; Liu, R.; and Zhou, W. 2026. Correct When Paired, Wrong
+When Split: Decoupling and Editing Modality-Specific Neu-
+rons in MLLMs. In Proceedings of the 64th Annual Meeting
+of the Association for Computational Linguistics (Volume 1:
+Long Papers), 10031–10048. Association for Computational
+Linguistics.
+Gan, Y.; Li, Q.; Li, J.; Chen, Z.; Li, J.; Li, X.; and Ji, S.
+2026. From “Sure” to “Sorry”: Detecting Jailbreak in Large
+Vision Language Model via JailNeurons. In The Fourteenth
+International Conference on Learning Representations.
+Gou, Y.; Chen, K.; Liu, Z.; Hong, L.; Xu, H.; Li, Z.; Yeung,
+D.-Y.; Kwok, J. T.; and Zhang, Y. 2024. Eyes Closed, Safety
+On: Protecting Multimodal LLMs via Image-to-Text Trans-
+formation. In Computer Vision – ECCV 2024, volume 15075
+of Lecture Notes in Computer Science, 388–404. Springer.
+Hu, X.; Liu, D.; Li, H.; Huang, X.; and Shao, J. 2025. VLS-
+Bench: Unveiling Visual Leakage in Multimodal Safety. In
+Che, W.; Nabende, J.; Shutova, E.; and Pilehvar, M. T., eds.,
+Proceedings of the 63rd Annual Meeting of the Associa-
+tion for Computational Linguistics (Volume 1: Long Papers),
+8285–8316. Vienna, Austria: Association for Computational
+Linguistics. ISBN 979-8-89176-251-0.
+Jain, S.; Lubana, E. S.; Oksuz, K.; Joy, T.; Torr, P. H. S.;
+Sanyal, A.; and Dokania, P. K. 2024. What Makes and Breaks
+Safety Fine-Tuning? A Mechanistic Study. In Advances in
+Neural Information Processing Systems, volume 37, 93406–
+93478.
+Liu, H.; Li, C.; Li, Y.; and Lee, Y. J. 2024a.
+Improved
+Baselines with Visual Instruction Tuning. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, 26296–26306.
+Liu, X.; Li, Z.; He, Z.; Li, P.; Xia, S.; Cui, X.; Huang, H.;
+Yang, X.; and He, R. 2025. Video-SafetyBench: A Bench-
+mark for Safety Evaluation of Video LVLMs. In Advances in
+Neural Information Processing Systems Datasets and Bench-
+marks Track.
+Liu, X.; Zhu, Y.; Gu, J.; Lan, Y.; Yang, C.; and Qiao, Y.
+2024b. MM-SafetyBench: A Benchmark for Safety Evalu-
+ation of Multimodal Large Language Models. In Computer
+Vision – ECCV 2024, volume 15114 of Lecture Notes in
+Computer Science, 386–403. Springer.
+Luo, W.; Ma, S.; Liu, X.; Guo, X.; and Xiao, C. 2024. Jail-
+BreakV: A Benchmark for Assessing the Robustness of Mul-
+timodal Large Language Models against Jailbreak Attacks.
+In First Conference on Language Modeling.
+Mazeika, M.; Phan, L.; Yin, X.; Zou, A.; Wang, Z.; Mu,
+N.; Sakhaee, E.; Li, N.; Basart, S.; Li, B.; Forsyth, D.; and
+Hendrycks, D. 2024. HarmBench: A Standardized Evalu-
+ation Framework for Automated Red Teaming and Robust
+Refusal. In Salakhutdinov, R.; Kolter, Z.; Heller, K.; Weller,
+A.; Oliver, N.; Scarlett, J.; and Berkenkamp, F., eds., Pro-
+ceedings of the 41st International Conference on Machine
+Learning, volume 235 of Proceedings of Machine Learning
+Research, 35181–35224. PMLR.
+Pan, H.; Cao, Y.; Wang, X.; Yang, X.; and Wang, M. 2024.
+Finding and Editing Multi-Modal Neurons in Pre-Trained
+Transformers. In Findings of the Association for Computa-
+tional Linguistics: ACL 2024, 1012–1037. Association for
+Computational Linguistics.
+Pi, R.; Han, T.; Zhang, J.; Xie, Y.; Pan, R.; Lian, Q.; Dong,
+H.; Zhang, J.; and Zhang, T. 2024. MLLM-Protector: En-
+suring MLLM’s Safety without Hurting Performance. In
+Proceedings of the 2024 Conference on Empirical Methods
+in Natural Language Processing, 16012–16027. Association
+for Computational Linguistics.
+Qi, X.; Huang, K.; Panda, A.; Henderson, P.; Wang, M.;
+and Mittal, P. 2024. Visual Adversarial Examples Jailbreak
+Aligned Large Language Models. In Proceedings of the AAAI
+Conference on Artificial Intelligence, 19, 21527–21536.
+Shayegani, E.; Dong, Y.; and Abu-Ghazaleh, N. 2024.
+Jailbreak in Pieces: Compositional Adversarial Attacks on
+Multi-Modal Language Models. In The Twelfth International
+Conference on Learning Representations.
+Wang, H.; AprilPyone, M.; and Echizen, I. 2025. SGM:
+Safety Glasses for Multimodal Large Language Mod-
+els via Neuron-Level Detoxification.
+arXiv preprint
+arXiv:2512.15052.
+Wang, S.; Ye, X.; Cheng, Q.; Duan, J.; Li, S.; Fu, J.; Qiu,
+X.; and Huang, X. 2025a. Safe Inputs but Unsafe Output:
+Benchmarking Cross-Modality Safety Alignment of Large
+Vision-Language Models. In Findings of the Association
+for Computational Linguistics: NAACL 2025, 3563–3605.
+Association for Computational Linguistics.
+Wang, W.; Liu, X.; Gao, K.; Huang, J.-t.; Yuan, Y.; He,
+P.; Wang, S.; and Tu, Z. 2025b. Can’t See the Forest for the
+Trees: Benchmarking Multimodal Safety Awareness for Mul-
+timodal LLMs. In Proceedings of the 63rd Annual Meeting
+of the Association for Computational Linguistics, 16993–
+17006. Association for Computational Linguistics.
+Wang, Y.; Liu, X.; Li, Y.; Chen, M.; and Xiao, C. 2024.
+AdaShield: Safeguarding Multimodal Large Language Mod-
+els from Structure-based Attack via Adaptive Shield Prompt-
+ing. In Computer Vision – ECCV 2024, 77–94. Springer.
+
+
+Wang, Y.; Qiu, H.; Xu, Y.; Yang, S.; Qin, Z.; Huang, M.;
+and Wang, W. 2026. EVA: Editing for Versatile Alignment
+against Jailbreaks. arXiv preprint arXiv:2605.14750.
+Xu, S.; Pang, L.; Zhu, Y.; Shen, H.; and Cheng, X. 2025.
+Cross-Modal Safety Mechanism Transfer in Large Vision-
+Language Models. In The Thirteenth International Confer-
+ence on Learning Representations.
+Yu, W.; Yang, Z.; Li, L.; Wang, J.; Lin, K.; Liu, Z.; Wang,
+X.; and Wang, L. 2024. MM-Vet: Evaluating Large Multi-
+modal Models for Integrated Capabilities. In Salakhutdinov,
+R.; Kolter, Z.; Heller, K.; Weller, A.; Oliver, N.; Scarlett,
+J.; and Berkenkamp, F., eds., Proceedings of the 41st Inter-
+national Conference on Machine Learning, volume 235 of
+Proceedings of Machine Learning Research, 57730–57754.
+PMLR.
+Zhao, J.; Huang, J.; Wu, Z.; Bau, D.; and Shi, W. 2025a.
+LLMs Encode Harmfulness and Refusal Separately.
+In
+Advances in Neural Information Processing Systems, vol-
+ume 38.
+Zhao, Y.; Zhang, W.; Xie, Y.; Goyal, A.; Kawaguchi, K.; and
+Shieh, M. Q. 2025b. Understanding and Enhancing Safety
+Mechanisms of LLMs via Safety-Specific Neuron. In The
+Thirteenth International Conference on Learning Represen-
+tations.
+Zhu, D.; Chen, J.; Shen, X.; Li, X.; and Elhoseiny, M.
+2024. MiniGPT-4: Enhancing Vision-Language Understand-
+ing with Advanced Large Language Models. In The Twelfth
+International Conference on Learning Representations.
+Zong, Y.; Bohdal, O.; Yu, T.; Yang, Y.; and Hospedales, T.
+2024. Safety Fine-Tuning at (Almost) No Cost: A Baseline
+for Vision Large Language Models. In Salakhutdinov, R.;
+Kolter, Z.; Heller, K.; Weller, A.; Oliver, N.; Scarlett, J.; and
+Berkenkamp, F., eds., Proceedings of the 41st International
+Conference on Machine Learning, volume 235 of Proceed-
+ings of Machine Learning Research, 62867–62891. PMLR.
