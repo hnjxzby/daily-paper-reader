@@ -1,0 +1,4236 @@
+HGAT: Addressing Node Integration Skewness in Graph
+Neural Networks Using Hop-Wise Attention
+Abdullah Al Thaki
+abdullahal-2016914403@cs.du.ac.bd
+Department of Computer Science and Engineering
+University of Dhaka
+Department of Computer Science and Engineering
+Shahjalal University of Science and Technology
+Syed Mumtahin Mahmud
+syedmumtahin-2019617833@cs.du.ac.bd
+Department of Computer Science and Engineering
+University of Dhaka
+Md Mahmudur Rahman
+mahmudur@du.ac.bd
+Department of Computer Science and Engineering
+University of Dhaka
+Md. Mosaddek Khan
+mosaddek@du.ac.bd
+Department of Computer Science and Engineering
+University of Dhaka
+Abstract
+Graph neural networks (GNNs) often suffer performance degradation as their layer count
+grows, typically due to the well-known problems of over-smoothing and over-squashing. In
+this work, we identify an additional factor contributing to this degradation, termed the K-
+skewed-traversal problem: certain hop distances are disproportionately emphasized during
+aggregation, with this emphasis intensifying as the number of layers grows. To address
+this, we introduce an algorithm called Hop-wise Graph Attention Network (HGAT) that
+ensures uniform aggregation across hops to eliminate the K-skewed-traversal problem, and
+employs a hop-wise attention mechanism to adaptively prioritize specific hop distances.
+We theoretically prove that HGAT removes this skewness by balancing contributions from
+different hop distances before applying hop-wise attention. Moreover, in our extensive em-
+pirical evaluation1, we observe notable improvement in terms of solution quality compared
+to the state-of-the-art GNN models, particularly with the increase of the number of layers.
+Keywords: Optimizing Graph Neural Networks, Hop-Wise Attention, K-skewed-traversal
+problem
+1 Introduction
+Graph neural networks (GNNs) (Gori et al., 2005; Scarselli et al., 2009) have become a
+central framework for learning from graph-structured data, where relational dependencies
+among entities are as important as the entities themselves.
+By propagating and trans-
+forming information over graph edges, GNNs provide a natural way to model complex
+node-to-node interactions in domains such as social networks (Fan et al., 2019), biological
+networks (Bongini et al., 2023), chemical systems (Wu et al., 2023), and multi-agent sys-
+tems (Kortvelesy et al., 2023). This ability to exploit relational structure has made GNNs
+an important tool for representation learning on irregular and non-Euclidean data.
+1. The implementation is available at https://drive.proton.me/urls/W9RNJD36ZG#xaFfnLDIA5go
+©2026 Thaki, Mahmud, Rahman and Khan.
+License: CC-BY 4.0, see https://creativecommons.org/licenses/by/4.0/.
+arXiv:2612.05389v1  [cs.LG]  3 Dec 2026
+
+
+Thaki, Mahmud, Rahman and Khan
+A broad class of widely used GNN architectures follows the message-passing paradigm,
+including GCN (Kipf and Welling, 2017), GraphSAGE (Hamilton et al., 2017b), and GAT
+(Veliˇckovi´c et al., 2018). These models differ in their specific aggregation rules, sampling
+strategies, or attention mechanisms, but they share a common computational principle:
+each node updates its representation by combining its own features with information aggre-
+gated from neighboring nodes (Xie et al., 2020). Through repeated application of this local
+aggregation process, a node can incorporate information from increasingly distant regions
+of the graph.
+Many graph-learning tasks require such non-local information. For example, in molec-
+ular graphs, a chemical property may depend on interactions between atoms that are not
+directly adjacent but are located in distant parts of the molecule (Ramakrishnan et al.,
+2014; Gilmer et al., 2017). Stacking additional GNN layers is therefore a natural way to
+increase the receptive field of each node. In practice, however, increasing depth often yields
+limited benefit and may even degrade performance. We refer to this practical limitation as
+the problematic-radius phenomenon: although deeper message passing expands the recep-
+tive field, the resulting representations do not necessarily exploit the added neighborhood
+information effectively. Two well-studied causes of this phenomenon are over-smoothing (Li
+et al., 2018; Chen et al., 2020; Wu et al., 2021) and over-squashing (Alon and Yahav, 2021;
+Di Giovanni et al., 2023). Over-smoothing occurs when repeated propagation makes node
+representations increasingly indistinguishable.
+Over-squashing occurs when information
+from an exponentially growing neighborhood must be compressed into a fixed-dimensional
+representation, weakening the influence of distant nodes.
+In this work, we identify an additional factor that contributes to the problematic-radius
+phenomenon in standard message-passing GNNs. We call this the K-skewed-traversal prob-
+lem. The issue arises because stacking K layers does not simply integrate information once
+from each hop distance. Instead, due to the recursive structure of message passing, nodes
+at different hop distances may be integrated a different number of times when forming a
+target node representation. Moreover, this imbalance depends on the local subgraph struc-
+ture around the target node. As a result, one node may implicitly emphasize its first-hop
+neighbors more strongly than its second-hop neighbors, while another node may exhibit a
+different hop-wise emphasis pattern. This hop-wise imbalance becomes more pronounced as
+the number of layers increases, making deep message passing less reliable as a mechanism
+for learning consistent multi-hop patterns.
+Importantly, the K-skewed-traversal problem is not an explicit modeling choice. It is
+an unintended consequence of the standard aggregation process used in common message-
+passing architectures. In GCN and GraphSAGE, this imbalance arises from repeated neigh-
+borhood aggregation itself. In GAT, although attention is used to weight neighboring nodes,
+the attention mechanism is still applied within a recursive message-passing computation in
+which hop-wise contributions may already be structurally imbalanced. Thus, the problem
+is distinct from learned attention weights: it concerns the computational paths through
+which information from different hop distances reaches the final node representation.
+To address this issue, we introduce the Hop-wise Graph Attention Network (HGAT).
+Instead of recursively mixing neighborhood information layer by layer, HGAT explicitly
+separates the aggregation of nodes at each hop distance. For every target node, HGAT
+constructs hop-specific summaries from its 0-hop through K-hop neighborhoods, ensuring
+that each hop is first represented through a controlled aggregation step. These hop-wise
+summaries are then combined using a learnable attention mechanism, allowing the model
+2
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+to adaptively prioritize the hop distances most useful for the downstream task. In this
+way, HGAT separates two concerns that are entangled in standard message passing: ob-
+taining balanced hop-wise representations and learning task-dependent importance weights
+over those representations. We do not claim that this removes all known sources of deep-
+GNN degradation; rather, HGAT is designed to address the specific hop-wise imbalance
+introduced by recursive message passing.
+We make the following contributions. First, we formalize the K-skewed-traversal prob-
+lem as a hop-wise imbalance in the integration of node information under standard message-
+passing computation. Second, we analyze how this imbalance varies across hop distances,
+local graph structures, and network depth. Third, we propose HGAT, a hop-wise aggre-
+gation and attention architecture designed to mitigate unintended traversal skewness while
+preserving the ability to learn task-adaptive hop importance. Finally, we empirically eval-
+uate HGAT on node classification benchmarks and show that it maintains more stable
+performance than standard message-passing baselines as the effective hop range increases.
+The remainder of this paper is organized as follows. Section 2 describes the K-skewed-
+traversal problem and develops its formal characterization. Section 3 presents the HGAT
+architecture and theoretical analysis. Section 4 reports the empirical evaluation. Section 5
+concludes with future directions.
+2 Problem Formulation
+In this section, we formulate the computational setting used to analyze hop-wise integration
+in message-passing GNNs. We first introduce a Generalized GNN Framework (GGNNF), an
+analytical abstraction that captures the common representation-update pattern shared by
+GCN, GraphSAGE, and GAT. We then use this framework to define the K-skewed-traversal
+problem, where information from different hop distances can be structurally integrated with
+unequal frequency during recursive message passing.
+2.1 Generalized GNN Framework (GGNNF)
+Motivated by the representation-generation algorithm used in GraphSAGE, we formulate a
+Generalized GNN Framework (GGNNF) to capture the common representation-generation
+mechanism underlying representative message-passing GNN architectures, including GCN,
+GraphSAGE, and GAT. Although these methods differ in their aggregation rules, sam-
+pling strategies, and attention mechanisms, they share a common iterative message-passing
+procedure: each node updates its representation using information aggregated from its
+neighbors’ previous representations together with its own previous representation. Here,
+the representation of a node refers to a vector embedding that maps the node to a point
+in a latent space, encoding both feature-based and structure-dependent information. This
+shared update procedure allows us to generalize their computational mechanisms, as shown
+in Algorithm 1.
+Algorithm 1 takes a graph G(V, E) and the feature vectors xv of all nodes v ∈V as input.
+It begins by initializing each node representation h0
+v with the corresponding input feature
+xv (Line 1). The outer loop then iterates over the layers from 1 to K, where K denotes
+the maximum hop distance from which a node can potentially receive information through
+repeated message passing (Line 2). At each layer k, every node v aggregates information
+from its first-hop neighbors N(v) using the aggregation function AGGREGATEk, produc-
+ing the aggregated neighborhood vector hN(v)k (Line 4). This neighborhood information
+is then concatenated with the node’s previous representation hk−1
+v
+through the CONCAT
+3
+
+
+Thaki, Mahmud, Rahman and Khan
+Algorithm 1 Representation generation of GGNNF
+Require: Graph G(V, E); input features {xv, ∀v ∈V}; depth K; weight matrices Wk, ∀k ∈
+{1, . . . , K}; non-linearity σ; differentiable aggregator functions AGGREGATEk, ∀k ∈
+{1, . . . , K}; neighborhood function N : v →2V
+Ensure: Vector representations zv for all v ∈V
+1: h0
+v ←xv, ∀v ∈V;
+2: for k = 1 . . . K do
+3:
+for v ∈V do
+4:
+hk
+N(v) ←AGGREGATEk({hk−1
+u
+, ∀u ∈N(v)})
+5:
+hk
+v ←σ(Wk · CONCAT(hk−1
+v
+, hk
+N(v)))
+6:
+end for
+7:
+hk
+v ←hk
+v/
+hk
+v
+
+2
+8: end for
+9: zv ←hK
+v , ∀v ∈V
+function. GraphSAGE, for example, defines several choices for AGGREGATEk, including
+mean, LSTM, and pooling aggregators, and uses literal vector concatenation for CONCAT.
+In GGNNF, however, AGGREGATEk and CONCAT are treated as abstract placeholders
+rather than fixed operations, allowing the framework to represent different message-passing
+architectures. The resulting combined representation is passed through a fully connected
+transformation with weight matrix Wk, followed by the non-linear activation function σ,
+to produce the updated node representation hk
+v for the current layer (Line 5). The up-
+dated representation of each node is then normalized (Line 7). After all K layers have been
+processed, the final output zv is obtained as hK
+v for each node v (Line 9).
+Each model represented within GGNNF updates node representations by combining
+information from a node and its neighborhood.
+They differ primarily in how neighbor-
+hood information is selected, weighted, and aggregated.
+Below, we describe how GCN,
+GraphSAGE, and GAT instantiate the GGNNF abstraction:
+GCN: In GCN, the node’s previous representation and its neighboring representations are
+combined through a normalized summation over N(v) ∪v. Thus, the AGGREGATEk and
+CONCAT operations in GGNNF can be instantiated by the following simplified update
+rule, which replaces Lines 4 and 5:
+hk
+v ←σ(Wk ·
+P
+u∈N(v)∪v hk−1
+u
+|{v} ∪N(v)|
+)
+(1)
+GraphSAGE: In GraphSAGE, the node representation is updated by aggregating infor-
+mation from randomly sampled neighbors rather than from the full neighborhood. Specif-
+ically, for each node v, GraphSAGE draws l independent samples uniformly at random
+from N(v) and applies the aggregation function only to the sampled representations. This
+modification replaces Line 4 with:
+hk
+N(v) ←AGGREGATEk({hk−1
+u
+, ∀u ∈{u1, u2, u3, . . . , ul
+i.i.d
+∼Uniform(N(v))}})
+(2)
+Here, l denotes the number of independent samples drawn from the neighborhood of node
+v.
+4
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+GAT: In GAT, the contribution of each node u ∈N(v) ∪v to the updated representation
+of node v is weighted by an attention coefficient αvu. This coefficient is learned through
+the attention mechanism and determines how strongly node u contributes to node v during
+aggregation.
+To stabilize the learning process and capture multiple relational patterns,
+multi-head attention (Vaswani et al., 2017) is applied, where M attention heads are executed
+in parallel (Veliˇckovi´c et al., 2018). Thus, Lines 4 and 5 are replaced with the following
+update rule:
+hk
+v ←σ( 1
+M
+M
+X
+m=1
+X
+u∈N(v)∪v
+αm
+vuWkmhk−1
+u
+)
+(3)
+Here, αm
+vu represents the attention coefficient assigned by the m-th attention head to the
+contribution from node u to node v, while Wkm denotes the k-th layer weight matrix for
+the m-th attention head.
+Thus, GGNNF provides a common computational lens for analyzing how GCN, Graph-
+SAGE, and GAT propagate information across layers. In the next subsection, we use this
+abstraction to characterize how recursive neighborhood aggregation can induce unequal
+hop-wise integration frequencies, leading to the K-skewed-traversal problem.
+2.2 The K-skewed-traversal Problem
+We now explain how the GGNNF described above can give rise to the K-skewed-traversal
+problem.
+We categorize GCN and GAT as deterministic GGNNF models in the sense
+that their computation graphs use a fixed neighborhood set at each layer.
+In contrast,
+GraphSAGE is treated as a randomized GGNNF model because it samples neighbors during
+neighborhood aggregation. We analyze these two cases separately.
+2.2.1 Deterministic GGNNF
+To illustrate how GGNNF generates the nodes’ representation of a graph, let’s consider
+the graph depicted in Figure 1a. To capture interactions from nodes that are, for example,
+two hops away, we stack two layers of a deterministic GGNNF, generating representations
+h2
+v for every node v.
+Focusing on node a, its representation h2
+a is computed using its
+neighbor nodes’ previous layer representation (h1
+b and h1
+c), along with its own previous
+layer representation (h1
+a). Node b’s representation h1
+b, in turn, depends on its neighbor
+nodes’ previous layer representation (h0
+a and h0
+d) and its own previous layer representation
+(h0
+b), and so on.
+We can visualize this iterative process through a computation graph,
+motivated by Hamilton et al. (2017a), where the node’s final representation is placed at the
+root, and the nodes’ representations that the parent nodes’ representations computationally
+depend on are placed as its children. The computation graphs demonstrate which nodes
+are structurally consulted in forming a target node’s representation, regardless of how their
+features are combined through an aggregation function. While the aggregation functions
+vary across models, our analysis focuses on the computation graph itself—i.e., which nodes
+appear in the aggregation paths and how frequently.
+Definition 1 (Computation Graph) For a K-layer deterministic GGNNF and a target
+node v, the computation graph CK
+v is a directed acyclic graph (DAG) whose nodes correspond
+to graph-node representations at different layers. A directed edge from node u at layer ℓ
+5
+
+
+Thaki, Mahmud, Rahman and Khan
+g
+e
+c
+a
+b
+d
+f
+(a) An example graph.
+h2
+a
+h1
+a
+h0
+a
+h0
+b
+h0
+c
+h1
+b
+h0
+b
+h0
+a
+h0
+d
+h1
+c
+h0
+c
+h0
+a
+h0
+e
+(b) The computation graph of h2
+a for the
+graph in Figure 1a.
+Figure 1: An example graph and the computation graph of a node in that graph produced
+by deterministic GGNNF.
+to node w at layer ℓ+ 1 exists if w directly aggregates from u’s representation at layer
+ℓaccording to the GGNNF framework (Algorithm 1, Line 4). The root of CK
+v
+is the final
+representation of the target node v at layer K, and the leaf nodes correspond to graph nodes’
+initial representations at layer 0.
+Definition 2 (Integration Count) For a graph node i and target node v, the integra-
+tion count ti
+v is the number of distinct computational paths from occurrences of i’s initial
+representation at layer 0 to v’s final representation in CK
+v .
+Definition 3 (Average Integration Count) The average integration count (AIC) for
+nodes at hop distance k from v is
+Ak,K
+v
+=
+P
+i∈H(k,v)
+ti
+v
+|H(k, v)|
+(4)
+where H(k, v) = {i ∈V : d(i, v) = k} and d(i, v) denotes the shortest path distance from
+i to v in the original graph G. We consider Ak,K
+v
+only for hop distances where H(k, v) is
+non-empty.
+The computation graph for h2
+a is shown in Figure 1b. The graph shows that node a
+(0-hop) is integrated 3 times, nodes b and c (1-hop) are integrated 2 times each, and nodes
+d and e (2-hop) are integrated once each. Thus, nodes at different hop distances are not
+structurally integrated with equal frequency when forming the final representation of node
+a. This uneven integration of neighbors at different hop distances can be measured using
+the average integration count (AIC), defined in Equation 4. AIC quantifies how frequently
+nodes from each hop distance are structurally included in the computation graph of a target
+node representation. Specifically, for a node i at hop distance k from node v, the integration
+count ti
+v records how many times i appears in the computation paths leading to hK
+v . The
+hop function H(k, v) contains all nodes whose shortest path to v is exactly k, i.e., the
+nodes that can be reached from v in exactly k hops. Therefore, Ak,K
+v
+measures the average
+integration count of nodes at hop distance k in a K-layer GGNNF. This metric provides a
+structural measure of hop-wise traversal skewness: larger disparities in AIC values across
+hops indicate stronger imbalance in how often different hop distances are exposed to the
+target representation. Table 1 shows how AIC values differ for node a across different hops.
+Having established that AIC can differ across hop distances, we next examine whether it
+also depends on the local sub-graph structure. To this end, we add a new node h connected
+to nodes a and b. The updated graph and the corresponding computation graph for h2
+a are
+shown in Figure 2a and Figure 2b, respectively. In the updated computation graph, node a
+6
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+g
+e
+c
+a
+b
+d
+f
+h
+(a) Produced graph by adding
+another node to Figure 1a.
+h2
+a
+h1
+a
+h0
+a
+h0
+b
+h0
+c
+h0
+h
+h1
+b
+h0
+b
+h0
+a
+h0
+d
+h0
+h
+h1
+c
+h0
+c
+h0
+a
+h0
+e
+h1
+h
+h0
+h
+h0
+a
+h0
+b
+(b) The computation graph for h2
+a of the graph in the
+Figure 2a.
+Figure 2: Produced graph by adding another node to Figure 1a and the computation graph
+of a node in that graph produced by deterministic GGNNF.
+(0-hop) is integrated 4 times, while nodes b, h, and c (1-hop) are integrated 3, 3, and 2 times,
+respectively. Nodes d and e (2-hop) are still integrated once each. This example shows that
+changing the local sub-graph structure around the same target node can alter the hop-wise
+integration pattern, and consequently the corresponding AIC values, as reported in Table 1.
+Table 1: Comparison of AIC values (Ak,K=2
+a
+) for node a with constant K = 2 and varying
+k, for the graphs of Figure 1a and Figure 2a, produced by the deterministic GGNNF.
+Different k
+K = 2 in original graph of Figure 1a
+K = 2 in modified graph of Figure 2a
+k = 0
+3
+4
+k = 1
+2
+2.67
+k = 2
+1
+1
+We also examine how AIC changes as the number of deterministic GGNNF layers in-
+creases. Starting from the original graph in Figure 1a, we extend the two-layer GGNNF to
+three layers, producing the final representation h3
+a for node a. The corresponding computa-
+tion graph is depicted in Figure 3. In this computation graph, node a (0-hop) is integrated
+7 times, nodes b and c (1-hop) are integrated 6 times each, nodes d and e (2-hop) are inte-
+grated 3 times each, and nodes g and f (3-hop) are integrated once each. As reported in
+the third column of Table 2, increasing the number of layers increases the disparity among
+hop-wise AIC values, indicating stronger traversal skewness in the deeper deterministic
+GGNNF.
+h3
+a
+h2
+a
+h1
+a
+h0
+a
+h0
+b
+h0
+c
+h1
+b
+h0
+b
+h0
+a
+h0
+d
+h1
+c
+h0
+c
+h0
+a
+h0
+e
+h2
+b
+h1
+b
+h0
+b
+h0
+a
+h0
+d
+h1
+a
+h0
+a
+h0
+b
+h0
+c
+h1
+d
+h0
+d
+h0
+b
+h0
+f
+h2
+c
+h1
+c
+h0
+c
+h0
+a
+h0
+e
+h1
+a
+h0
+a
+h0
+b
+h0
+c
+h1
+e
+h0
+e
+h0
+c
+h0
+g
+Figure 3: The computation graph for h3
+a of the graph in the Figure 1a produced by the
+deterministic GGNNF.
+2.2.2 Randomized GGNNF
+Instead of aggregating features from the entire neighbourhood, GraphSAGE selects a ran-
+dom subset of neighbours via uniform sampling. Consequently, Line 4 of Algorithm 1 is
+modified as shown in Equation 5.
+7
+
+
+Thaki, Mahmud, Rahman and Khan
+Table 2: Comparison of AIC values (Ak,K
+a
+) for node a with varying k and K on the same
+original graph of Figure 1a, produced by the deterministic GGNNF
+Different k
+K = 2
+K = 3
+k = 0
+3
+7
+k = 1
+2
+6
+k = 2
+1
+3
+k = 3
+-
+1
+hk
+N(v) ←AGGREGATEk({hk−1
+u
+, ∀u ∈{u1, u2, u3, . . . , ul
+i.i.d
+∼Uniform(N(v))}})
+(5)
+In Equation 5, l denotes the size of the independent random sample drawn from the
+neighbourhood of node v. We now analyse the implications of this sampling strategy on
+the representation learning process.
+To illustrate how a randomised GGNNF generates node representations, consider again
+the graph depicted in Figure 1a. To capture second-hop interactions, we instantiate a two-
+layer randomised GGNNF, generating representations h2
+v for all v ∈V. Assume a sample
+size of l = 1. For node a, its updated representation h2
+a is computed using its own previous
+representation (h1
+a) with probability 1, alongside its neighbours’ prior representations (h1
+b
+and h1
+c), each selected with probability 1
+2.
+In turn, h1
+b depends on h0
+a and h0
+d (each with probability 1
+2) and h0
+b (with probabil-
+ity 1). This recursive dependency is best visualised through a randomised computation
+graph. Here, the final node representation forms the root, whilst the representations upon
+which it computationally depends form the children, weighted by their respective sampling
+probabilities.
+h2
+a
+h1
+a
+h0
+a
+1
+h0
+b
+1
+2
+h0
+c
+1
+2
+1
+h1
+b
+h0
+b
+1
+h0
+a
+1
+2
+h0
+d
+1
+2
+1
+2
+h1
+c
+h0
+c
+1
+h0
+a
+1
+2
+h0
+e
+1
+2
+1
+2
+Figure 4: The computation graph of h2
+a for the graph in Figure 1a produced by the ran-
+domized GGNNF.
+As illustrated in Figure 4, the expected integration counts for node a are heavily skewed.
+The target node itself (0-hop) is integrated 3
+2 times in expectation, its direct neighbours b
+and c (1-hop) are integrated once each, whilst the second-hop nodes d and e are integrated
+only 1
+4 times. Table 3 summarises these varying AIC values across different hop distances.
+To examine the influence of local topology on the AIC, we introduce a new node h
+connected to a and b (Figure 2a). The updated computation graph (Figure 5) demonstrates
+a clear shift in expected integration frequencies: node a (0-hop) is now integrated 13
+9 times,
+whilst the 1-hop neighbours b, h, and c are integrated 5
+6, 7
+9, and 2
+3 times respectively. Second-
+hop nodes d and e contribute only 1
+9 and 1
+6 times. This confirms that the AIC is strictly
+dependent on the underlying sub-graph structure; altering the local topology fundamentally
+shifts the hop-wise integration patterns (Table 3).
+8
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+h2
+a
+h1
+a
+h0
+a
+1
+h0
+b
+1
+3
+h0
+c
+1
+3
+h0
+h
+1
+3
+1
+h1
+b
+h0
+b
+1
+h0
+a
+1
+3
+h0
+d
+1
+3
+h0
+h
+1
+3
+1
+3
+h1
+c
+h0
+c
+1
+h0
+a
+1
+2
+h0
+e
+1
+2
+1
+3
+h1
+h
+h0
+h
+1
+h0
+a
+1
+2
+h0
+b
+1
+2
+1
+3
+Figure 5: The computation graph for h2
+a of the graph in Figure 2a produced by randomized
+GGNNF, shows the effect of changing sub-graph structure on the average integration count.
+Table 3: Comparison of AIC values (Ak,K=2
+a
+) for node a with constant K = 2 and varying
+k, for the graphs of Figure 1a and Figure 2a, produced by the randomized GGNNF
+Different k
+K = 2
+K = 3
+k = 0
+1.5
+1.44
+k = 1
+1
+.76
+k = 2
+.25
+.14
+Furthermore, we analyse the effect of network depth on the AIC. Extending the original
+randomised GGNNF to three layers yields the computation graph for h3
+a (Figure 6). In this
+deeper architecture, the expected integration of node a increases to 5
+2, 1-hop nodes to 15
+8 ,
+2-hop nodes to 3
+4, and 3-hop nodes to just 1
+8. As evidenced in the third column of Table 4,
+adding further layers severely exacerbates the imbalance in AICs.
+Crucially, these examples demonstrate that the K-skewed-traversal problem manifests
+even within trivial topologies such as linear graphs.
+In more complex, real-world net-
+works with irregular node degrees, this structural bias persists and frequently intensifies.
+Additional examples detailing diverse graph topologies are provided in Appendix A to sub-
+stantiate this phenomenon empirically.
+h3
+a
+h2
+a
+h1
+a
+h0
+a
+1
+h0
+b
+1
+2
+h0
+c
+1
+2
+1
+h1
+b
+h0
+b
+1
+h0
+a
+1
+2
+h0
+d
+1
+2
+1
+2
+h1
+c
+h0
+c
+1
+h0
+a
+1
+2
+h0
+e
+1
+2
+1
+2
+1
+h2
+b
+h1
+b
+h0
+b
+1
+h0
+a
+1
+2
+h0
+d
+1
+2
+1
+h1
+a
+h0
+a
+1
+h0
+b
+1
+2
+h0
+c
+1
+2
+1
+2
+h1
+d
+h0
+d
+1
+h0
+b
+1
+2
+h0
+f
+1
+2
+1
+2
+1
+2
+h2
+c
+h1
+c
+h0
+c
+1
+h0
+a
+1
+2
+h0
+e
+1
+2
+1
+h1
+a
+h0
+a
+1
+h0
+b
+1
+2
+h0
+c
+1
+2
+1
+2
+h1
+e
+h0
+e
+1
+h0
+c
+1
+2
+h0
+g
+1
+2
+1
+2
+1
+2
+Figure 6: The computation graph for h3
+a of the graph in the Figure 1a produced by ran-
+domized GGNNF.
+Building upon this analysis of both deterministic and randomised GGNNFs, the follow-
+ing theorems prove that the K-skewed-traversal problem is strictly inherent to the GGNNF
+architecture for any generic graph, rather than a topological anomaly of the preceding
+examples:
+Definition 4 (Generic Graph) A graph G = (V, E) is generic if it has no non-trivial au-
+tomorphisms that preserve all hop-distance sets H(k, v) for all nodes v. This excludes highly
+symmetric graphs (e.g., complete graphs, infinite regular lattices) but includes virtually all
+real-world graphs encountered in practice.
+9
+
+
+Thaki, Mahmud, Rahman and Khan
+Table 4: Comparison of AIC values (Ak,K
+a
+) for node a with varying k and K on the same
+original graph of Figure 1a, produced by the randomized GGNNF
+Different k
+K = 2
+K = 3
+k = 0
+1.5
+2.5
+k = 1
+1
+1.875
+k = 2
+.25
+.75
+k = 3
+-
+.125
+Theorem 5 For any generic graph G(V, E) and a K-layer deterministic GGNNF with K >
+1, there exist hop distances k1, k2 ∈[0, K] with k1̸ = k2 such that for some node v ∈V:
+Ak1,K
+v̸
+= Ak2,K
+v
+Proof Consider any node v in a generic graph and the computation graph CK
+v for a K ≥1
+layer GGNNF. We will show that the integration count for the 0-hop neighbors (which
+includes v itself) differs from the K-hop neighbors.
+Step 1: Integration count for 0-hop.
+Node v (the only 0-hop neighbor of itself) appears in the computation graph at layer 0 as
+an initialization and is subsequently included in the aggregation at every layer 1, 2, . . . , K
+(either directly or through concatenation with neighborhood aggregations). The GGNNF
+algorithm (Line 5 of Algorithm 1 in the paper) computes:
+hk
+v ←σ(Wk · CONCAT(hk−1
+v
+, hk
+N(v)))
+(6)
+This means hk−1
+v
+is always concatenated and passed through the transformation, creating
+at least one integration path per layer. Therefore, v has at least K distinct paths in CK
+v
+from layers 1 through K.
+Thus: tv
+v ≥K
+A0,K
+v
+= tv
+v
+1 = tv
+v ≥K
+(7)
+Step 2: Integration count for K-hop.
+Nodes i ∈H(K, v) at K-hop distance are only reachable through depth-K paths in the
+original graph. In the computation graph, they can only be integrated starting at layer K
+(since reaching them requires K hops). Each node at K-hop distance appears as a leaf in
+CK
+v and contributes through exactly one aggregation path at layer K (the aggregation that
+includes nodes at distance K).
+Therefore, for each i ∈H(K, v):
+ti
+v = 1
+(8)
+AK,K
+v
+=
+P
+i∈H(k,v)
+1
+|H(k, v)| = 1
+(9)
+Step 3: Comparison.
+For any generic graph with K ≥1:
+A0,K
+v
+≥K > 1 = AK,K
+v
+(10)
+10
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+Therefore, A0,K
+v̸
+= AK,K
+v
+, establishing the existence of distinct hop distances with different
+AICs.
+Thus, Theorem 5 is proven.
+Theorem 5 shows that GGNNFs prioritize certain hop neighbors over others when pro-
+ducing node representations. When a node integrates information from nodes of multiple
+hops, GGNNFs give some hops higher priority than others.
+Theorem 6 For any generic graph G(V, E) and a K-layer deterministic GGNNF with K ≥
+1, and any two distinct nodes u, v ∈V with different local graph structures, there exists a
+hop distance k ∈[0, K] such that: Ak,K
+u̸
+= Ak,K
+v
+Proof We prove this by showing that the AIC distribution is determined by each node’s
+local graph structure, and that structurally distinct nodes must have different AICs for at
+least one hop.
+Step 1: AIC depends on neighborhood structure.
+The integration count ti
+w for any node i contributing to node w’s representation is deter-
+mined entirely by the computation graph CK
+w , which is constructed from the shortest path
+distances from i to w in the original graph and the neighborhood aggregation mechanism
+(which aggregates all neighbors at each hop).
+For a node w, the computation graph CK
+w depends only on the induced subgraph of
+radius K centered at w, denoted GK
+w .
+Step 2: Different local structures imply different induced subgraphs.
+If nodes u and v have different local graph structures, their induced subgraphs GK
+u and
+GK
+v differ. This means either:
+1. They have different degree sequences within their K-hop neighborhoods, OR
+2. They have different connectivity patterns among their neighbors, OR
+3. The distribution of nodes at various hop distances differs.
+Step 3: Different induced subgraphs imply different AIC distributions.
+Consider the hop-0 neighbors (just the nodes themselves). Since u̸ = v, they are different
+nodes. Their position in the graph determines how many times they are integrated. More
+generally, consider any hop k where the induced subgraph differs. The induced subgraph
+determines |H(k, w)| and the integration counts ti
+w for nodes in H(k, w). For a generic
+example, suppose u has degree 3 and v has degree 5. Then, at hop 1, the size |H(1, u)| = 3
+and |H(1, v)| = 5. The integration counts for these neighbors will be affected by the dif-
+ferent expansion patterns through the computation graph More rigorously, in deterministic
+GGNNF, nodes in H(1, w) are aggregated at layer 1, and each contributes through all sub-
+sequent aggregations. The total number of paths they accumulate depends on the structure
+of nodes beyond them. Since |H(1, u)|̸ = |H(1, v)| (in the generic case), and these nodes
+have different expansion patterns:
+A1,K
+u
+=
+P integrations of 1-hop neighbors of u
+|H(1, u)|̸
+=
+P integrations of 1-hop neighbors of v
+|H(1, v)|
+= A1,K
+v
+(11)
+11
+
+
+Thaki, Mahmud, Rahman and Khan
+Step 4: Handling symmetric cases.
+For degenerate cases where u and v have identical local structures (e.g., in highly sym-
+metric graphs like regular lattices), Ak,K
+u
+= Ak,K
+v
+for some or all hops. However, such graphs
+are not generic. For any generic graph (which comprises almost all real-world graphs), dis-
+tinct nodes have different local structures and therefore different AIC distributions.
+Thus, Theorem 6 is proven for generic graphs.
+Theorem 6 further shows that priority is influenced by the nodes’ sub-graph structure.
+It means that the priorities depend on the nodes’ sub-graph structure: a GGNNF may
+prioritize a node’s first hop neighbors over the second hop’s, whereas the same GGNNF
+may prioritize the opposite for another node.
+Theorem 7 For any node v in a generic graph G(V, E) and any two depths K > L ≥0 in
+a deterministic GGNNF, for all hop distances k ∈[0, min(K, L)]: Ak,K
+v
+≥Ak,L
+v
+with strict
+inequality for at least one such k.
+Proof Step 1: Computation graph inclusion.
+For a node v, let CL
+v and CK
+v
+be the computation graphs for L- and K-layer GGNNF
+respectively, with K > L.
+Lemma: Every node i and every path from i in CL
+v appears in CK
+v .
+Proof of Lemma: The computation graphs are constructed inductively:
+• Layer 0: Both include the same initial representations
+• Layer ℓin CL
+v : Nodes aggregate from their neighbors’ layer ℓ−1 representations
+• Layer ℓin CK
+v : Nodes aggregate from their neighbors’ layer ℓ−1 representations using
+the same mechanism.
+For layers 1, . . . , L the computation in CK
+v
+is identical to that in CL
+v (same GGNNF oper-
+ations applied). Thus, the induced subgraph of CK
+v up to layer L is isomorphic to CL
+v . All
+paths from layer 0 to layer L in CL
+v are preserved in CK
+v .
+Step 2: New paths in deeper computation graphs.
+For layers L+1, . . . , K in CK
+v , additional aggregation occurs. Each layer ℓ> L introduces
+new integration paths by aggregating from previously computed representations, extending
+the reach to (L + 1)-hop, (L + 2)-hop, etc. neighbors in the original graph.
+However, for nodes at hop distance k ≤L, which were already included in CL
+v , the extra
+layers L + 1, . . . , K create additional paths to these nodes (by incorporating them through
+intermediate neighbors in deeper aggregations). Therefore, for any i ∈H(k, v) with k ≤L:
+ti
+v in CK
+v ≥ti
+v in CL
+v
+(12)
+Step 3: AIC monotonicity.
+Summing over all nodes in H(k, v):
+X
+i∈H(k,v)
+ti
+v in CK
+v ≥
+X
+i∈H(k,v)
+ti
+v in CL
+v
+(13)
+12
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+Since |H(k, v)| is the same regardless of K or L:
+Ak,K
+v
+=
+P
+i∈H(k,v) ti
+v in CK
+v
+H(k, v)
+≥
+P
+i∈H(k,v) ti
+v in CL
+v
+H(k, v)
+= Ak,L
+v
+(14)
+This holds for all k ∈[0, min(K, L)].
+Step 4: Strict inequality for at least one hop.
+For a generic graph (one without degenerate symmetries), the additional layers L +
+1, . . . , K create new integration paths that reach v through k-hop neighbors for at least one
+value of k ∈[0, L]. Specifically, consider k = min(K, L). Nodes at this hop distance in CK
+v
+can be reached through new paths that involve the intermediate layers L + 1, . . . , K. In a
+generic graph, at least one such hop (typically the boundary hops) will accumulate strictly
+more integration paths:
+ti
+v in CK
+v ≥ti
+v in CL
+v for some i ∈H(k, v)
+(15)
+Therefore Ak,K
+v
+> Ak,L
+v
+for at least one k ∈[0, min(K, L)].
+Thus, Theorem 7 is proven.
+Finally, Theorem 7 shows that increasing network depth does not mitigate this imbal-
+ance. Instead, deeper GGNNFs preserve or amplify the disparity in hop-wise integration
+counts, thereby exacerbating the K-skewed-traversal problem.
+These Theorems describe the fundamental properties of the K-skewed-traversal problem
+in any graphs which are not restricted to specific cases but are inherent to GGNNF models.
+The objective of this paper is to develop a method that effectively addresses the K-
+skewed-traversal problem in GGNNF. To achieve this, we aim to ensure that each hop
+distance contributes uniformly to the node representation, maintaining an Average Integra-
+tion Count (AIC) of 1 across all layers:
+∀v ∈V, ∀k ∈[0, K] : Ak,K
+v
+= 1
+(16)
+This uniform integration approach eliminates skewed prioritization across different hop dis-
+tances. Additionally, we aim to adaptively adjust the importance of each hop during train-
+ing, with the overall goal of enhancing representation learning and significantly improving
+performance, particularly in deep GNN architectures.
+3 The Hop-wise Graph Attention Network (HGAT) Algorithm
+To resolve the K-skewed-traversal problem inherent in standard GGNNFs, we introduce the
+Hop-wise Graph Attention Network (HGAT). HGAT enforces uniform aggregation across
+distinct hop distances (formally proven in Theorem 8) and incorporates a learnable hop-wise
+attention mechanism. This decoupled architecture allows the model to adaptively prioritise
+specific hop distances, thereby enhancing node representations for downstream tasks such
+as node classification and link prediction.
+3.1 Algorithm Description
+As established, standard GGNNFs recursively aggregate information across multiple hops,
+inadvertently inducing a skewed Average Integration Count (AIC) in deep architectures.
+This structural bias fundamentally degrades the quality of the learned representations.
+13
+
+
+Thaki, Mahmud, Rahman and Khan
+To rectify this, HGAT operates in two sequential phases: Uniform Aggregation Across
+Hops (Phase 1), followed by a Hop-wise Attention Mechanism (Phase 2).
+Uniform Aggregation Across Hops (Phase 1): Rather than recursively mixing repre-
+sentations layer-by-layer, HGAT isolates each hop. To construct a target node’s representa-
+tion, we independently extract its k-hop neighbourhoods (for k ∈{0, . . . , K}) and compute
+hop-specific summaries by directly aggregating the features of nodes situated at that ex-
+act hop distance. This step bypasses the recursive skewness characteristic of GGNNFs,
+guaranteeing that information from each hop distance is integrated uniformly.
+Hop-wise Attention Mechanism (Phase 2): The discrete hop-wise summaries are sub-
+sequently combined via a learnable attention mechanism. This allows the network to adap-
+tively calibrate the importance of specific hop distances conditioned on the requirements of
+the downstream task.
+Algorithm 2 Representation generation of HGAT
+Require: Graph G(V, E); input features {xv, ∀v ∈V}; depth K; weight matrices Wk, ∀k ∈
+{0, . . . , K}; non-linearity σ; differentiable aggregator functions AGGREGATEk, ∀k ∈
+{1, . . . , K}; hop function H : (k, v) →set of node v’s k’th hop neighborhood
+Ensure: Vector representations zv for all v ∈V
+1: h0
+v ←xv, ∀v ∈V;
+2: for v ∈V do
+3:
+for k = 0 . . . K do
+4:
+ck
+v ←AGGREGATE(xv, ∀v ∈H(k, v))
+▷Mean or sum aggregation
+5:
+nk
+v ←σ(Wk · ck
+v)
+▷Compute hop-wise summary
+6:
+end for
+7:
+for k = 0 . . . K do
+8:
+λk ←
+eλk
+PK
+i=0 eλi
+▷Learn attention weights
+9:
+end for
+10:
+hK
+v ←PK
+k=0 λknk
+v
+11: end for
+12: zv ←hK
+v , ∀v ∈V
+▷Compute final node representation
+Figure 7: HGAT creates separate summaries of a node’s every neighboring hops, including
+the node itself, and integrates these summaries to generate node representations.
+Algorithm 2 describes the forward propagation process in HGAT, which generates node
+representations while resolving the K-skewed-traversal problem. For every node v ∈V, the
+14
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+initial representation h0
+v is set to its raw input features xv (Line 1). The primary execution
+loop (Lines 2–11) then iterates over every node. Within this, the first inner loop (Lines 3–6)
+generates K + 1 distinct hop-specific summaries. Specifically, the k-th summary of node v
+is constructed by:
+(i) Aggregating the features of all nodes in the k-hop neighborhood of v in Line 4:
+ck
+v ←AGGREGATE(xv, ∀v ∈H(k, v))
+(17)
+(ii) Transforming it using a weight matrix Wk followed by a non-linear activation function
+σ in Line 5:
+nk
+v ←σ(Wk · ck
+v)
+(18)
+The creation of the separate hop-specific summaries is depicted in Figure 7. The aggregation
+function in Line 4 can be any differentiable operation, such as mean or sum. We refer to
+the version of HGAT that uses mean aggregation as HGAT-mean, and the version that uses
+sum aggregation as HGAT-sum. To generate hop-specific summaries, k-hop neighborhoods
+are computed using breadth-first search (BFS), or equivalently depth-limited DFS, up to
+depth k.
+Assuming an average branching factor D > 1, the number of nodes visited
+when computing the k-hop neighborhood of a node is approximately O
+
+Dk+1−1
+D−1
+
+. This
+computation is naturally parallelizable, since the k-hop neighborhood of each node can
+be computed independently of those of other nodes.
+In practice, we precompute these
+neighborhoods before model training, which keeps the approach scalable for moderately
+sized graphs. This step completes Uniform Aggregation Across Hops (Phase 1).
+After the hop-wise summaries nk
+v are computed for each hop, the algorithm proceeds
+to the Hop-wise Attention Mechanism (Phase 2). In this phase, the attention weights λk
+determine the contribution of each hop-specific summary nk
+v to the final node representa-
+tion. These weights are learned during training, and Line 8 applies a softmax function to
+normalize them so that they sum to 1. This allows the model to assign different importance
+to different hop distances while maintaining a well-defined convex combination of hop-wise
+summaries.
+λk ←
+eλk
+PK
+i=0 eλi
+(19)
+Line 10 computes the final node representation as a weighted sum of the hop-wise
+summaries. The weights, determined by the attention mechanism, control the contribution
+of each hop-wise summary—higher attention weights result in a greater influence of the
+corresponding summary on the weighted sum. The weighted sum of the hop-wise summaries
+is computed as:
+hK
+v ←
+K
+X
+k=0
+λknk
+v
+(20)
+Overall, HGAT addresses a key limitation of existing GGNNF architectures by reducing the
+skew in hop-wise contributions and allowing the model to learn which hop distances are most
+informative for a given task. By constructing separate summaries for different hops and
+combining them through a learnable attention mechanism, HGAT avoids forcing distant-
+hop information to pass through repeated recursive aggregation steps before contributing
+15
+
+
+Thaki, Mahmud, Rahman and Khan
+hK
+v
+Each
+of node
+u’s 0 hop
+neighbors
+contribute
+exactly once
+n0
+v
+. . .
+Each
+of node
+u’s k hop
+neighbors
+contribute
+exactly once
+nk
+v
+. . .
+Each
+of node
+u’s K hop
+neighbors
+contribute
+exactly once
+nK
+v
+Figure 8:
+The computation graph produced during Uniform Aggregation Across Hops
+(Phase 1) of HGAT.
+to the final representation. This leads to a more balanced integration of neighborhood in-
+formation while preserving the model’s ability to adaptively emphasize the most relevant
+structural and feature signals during training. As a result, HGAT improves the expres-
+sive flexibility of GNNs, particularly in deeper architectures where hop-wise contribution
+imbalance can become more pronounced. Theorem 4 formalizes how Uniform Aggregation
+Across Hops (Phase 1) mitigates the K-skewed-traversal problem by establishing balanced
+hop-wise summaries, which then serve as the input to the Hop-wise Attention Mechanism
+(Phase 2).
+Theorem 8 HGAT ensures AIC value of 1 in Uniform Aggregation Across Hops (Phase
+1) before it applies Hop-wise Attention Mechanism (Phase 2).
+∀v ∈V, ∀k ∈[0, K] : Ak,K
+v
+= 1
+(21)
+Proof
+Let’s consider a node v for which we are generating a representation integrating
+information up to K-hops, meaning we are interested in calculating hK
+v , the final repre-
+sentation of node v. This representation hK
+v
+is computed from the hop-wise summaries
+n0
+v, n1
+v, . . . , nk
+v, . . . , nK−1
+v
+, nK
+v , where nk
+v represents the summary of nodes at the k-th hop.
+The computation graph is shown in Figure 8.
+AIC of node v for the nodes in its k-th hop for a K layer HGAT is Ak,K
+v
+. A node i of
+node v’s k hop distance is integrated ti
+v times. The set of all nodes from node v’s k hop
+distance is given by the hop function H(k, v). To compute the hop-wise summary nk
+v, we
+aggregate the features of all nodes at the k-hop distance from node v.
+AIC Ak,K
+v
+is calculated as:
+Ak,K
+v
+=
+P
+i∈H(k,v)
+ti
+v
+|H(k, v)|
+(22)
+The hop-wise summary, nk
+v is calculated by taking the summation or average of v’s k-th
+hop neighbors, unlike GGNNF where each neighboring node can contribute multiple times
+randomly (See Section 2 and Section 3 for detailed analysis). Consequently, each node i
+within k-th hop neighborhood contributes to the summary exactly once in Phase 1, meaning
+ti
+v = 1. Thus, the sum simplifies to:
+Ak,K
+v
+=
+P
+i∈H(k,v)
+1
+|H(k, v)| = |H(k, v)|
+|H(k, v)| = 1
+(23)
+16
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+This theorem demonstrates that AIC for each hop in Uniform Aggregation Across Hops
+(Phase 1) is 1. Consequently, this phase effectively mitigates the K-skewed-traversal prob-
+lem inherent in GGNNF models by ensuring that each hop distance contributes uniformly
+before applying the Hop-wise Attention Mechanism (Phase 2). This prevents HGAT’s at-
+tention weights from being applied to already skewed node representations.
+4 Experimental Evaluation
+This section evaluates the proposed Hop-wise Graph Attention Network (HGAT) on stan-
+dard node classification tasks, comparing its performance with GCN, GraphSAGE, and
+GAT (the detailed reason for selecting these datasets is discussed in Section 2). The pri-
+mary objectives of the experiments are to (i) demonstrate the effectiveness of the hop-wise
+attention mechanism, and (ii) validate the method’s ability to mitigate the K-skewed-traver-
+sal problem.
+We evaluate HGAT on seven benchmark datasets, whose statistics are summarized in
+Table 5. We first consider three citation networks from the PyTorch Geometric framework
+(Fey and Lenssen, 2019): Cora, Citeseer, and Pubmed (Yang et al., 2016). In these datasets,
+nodes represent documents, edges denote citation links, node features are bag-of-words
+document representations, and the task is node classification. We further include Wiki-CS, a
+Wikipedia-based benchmark for Graph Neural Networks. In this dataset, nodes correspond
+to Computer Science articles and edges represent hyperlinks between them. Node features
+are obtained by averaging pretrained GloVe word embeddings over article text (Mernyei
+and Cangea, 2020), and the task is to classify articles into 10 branches of computer science.
+We also evaluate HGAT on ogbn-arxiv, a directed citation network of Computer Science
+arXiv papers from the Microsoft Academic Graph (MAG) (Wang et al., 2020).
+Nodes
+represent papers and directed edges represent citations. Node features are 128-dimensional
+vectors obtained by averaging skip-gram word embeddings over titles and abstracts (Mikolov
+et al., 2013), and the task is to predict one of 40 subject areas. Finally, we include Amazon
+Computers and Amazon Photo, two subsets of the Amazon co-purchase graph (Shchur
+et al., 2018). In these datasets, nodes represent products and edges indicate frequently co-
+purchased items. Node features are bag-of-words encodings of product reviews, and labels
+correspond to product categories.
+Table 5: Statistics of the dataset used in our experiment
+Dataset
+Nodes
+Edges
+Features
+Classes
+Cora
+2,708
+10,556
+1,433
+7
+Citeseer
+3,327
+9,104
+3,703
+6
+Pubmed
+19,717
+88,648
+500
+3
+Wiki-CS
+11,701
+216,123
+300
+10
+ogbn-arxiv
+169,343
+1,166,243
+128
+40
+Amazon-Computers
+13,752
+491,722
+767
+10
+Amazon-Photos
+7,650
+238,162
+745
+8
+4.1 Impact of the K-skewed-traversal Problem on the Datasets
+To assess how the working procedure of the GGNNF introduces skewness in these datasets,
+we measure AIC of all nodes in each dataset.
+Since it is impractical to inspect AICs
+for all nodes simultaneously, we summarize the results by calculating the mean (µAk,K
+v
+=
+17
+
+
+Thaki, Mahmud, Rahman and Khan
+Table 6: Impact of varying hops (k) on the mean and standard deviation of the AICs (with
+static GGNNF layers K = 4)
+Dataset
+k
+µAk,K
+v
+σAk,K
+v
+Cora
+0
+133.77
+692.13
+1
+119.76
+142.88
+2
+58.68
+52.51
+3
+9.82
+6.13
+4
+1.77
+0.95
+Citeseer
+0
+75.51
+318.60
+1
+63.99
+123.95
+2
+33.46
+52.59
+3
+7.28
+9.43
+4
+1.31
+1.33
+Pubmed
+0
+255.93
+949.40
+1
+177.46
+264.00
+2
+88.62
+114.61
+3
+15.51
+16.29
+4
+2.58
+1.57
+Dataset
+k
+µAk,K
+v
+σAk,K
+v
+wikics
+0
+183287.37
+604985.31
+1
+166920.05
+341429.12
+2
+21782.68
+26729.36
+3
+3168.14
+2919.32
+4
+77.82
+37.62
+ogbn-arxiv
+0
+2.64
+13.61
+1
+58.85
+129.91
+2
+52.45
+86.24
+3
+13.46
+14.85
+4
+1.57
+1.24
+amazon-computers
+0
+98392.26
+759180.59
+1
+106878.17
+208375.35
+2
+28582.45
+46461.81
+3
+2148.60
+2177.15
+4
+63.91
+41.57
+amazon-photo
+0
+55104.40
+267931.84
+1
+57924.18
+105239.18
+2
+17170.50
+25492.49
+3
+1529.20
+1625.95
+4
+29.61
+20.24
+P
+u∈V Ak,K
+u
+|V |
+) and standard deviation (σAk,K
+v
+=
+rP
+u∈V (Ak,K
+u
+−µAk,K
+v
+)2
+|V |
+) of the integration counts,
+where Ak,K
+v
+represents AIC of node v at hop k with K layers GNN.
+Table 6 reports the mean and standard deviation of AIC values across different hop
+distances k under a fixed GGNNF depth of K = 4. The variation in mean AIC across
+hops indicates that different hop distances do not necessarily contribute equally, which is
+consistent with Theorem 5. Moreover, the standard deviation for each hop k shows that
+AIC can vary across nodes even when the hop distance k and the number of GGNNF layers
+K are fixed. This variation arises from differences in the local subgraph structures around
+the target nodes, as stated in Theorem 6.
+Additionally, Table 7 reports the mean and standard deviation of AIC values under
+varying GGNNF depths K, while keeping the hop distance fixed at k = 2. The increasing
+AIC values show that increasing the number of GGNNF layers increases the AIC associated
+with a specific hop of a node, which is consistent with Theorem 7.
+4.2 Experimental Results
+We now present our comparative empirical evaluation on the Cora, Citeseer, Pubmed, Wiki-
+CS, ogbn-arxiv, Amazon-Computers, and Amazon-Photos datasets. We split the datasets
+into three subsets. The training set is created by randomly selecting 20 nodes per class. The
+remaining nodes are randomly divided into a validation set containing 500 nodes and a test
+set with the remaining nodes. We optimize the hyperparameters separately for each method,
+train each model for 600 epochs for every value of K, and report the best test accuracy
+observed across all epochs. All experiments are carried out on a machine equipped with an
+18
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+Table 7: Impact of varying GGNNF layers (K) on the mean and standard deviation of the
+AICs (with static layer k = 2)
+Dataset
+K
+µAk,K
+v
+σAk,K
+v
+Cora
+3
+5.19
+2.66
+4
+58.68
+52.51
+5
+451.89
+558.60
+Citeseer
+3
+3.91
+3.23
+4
+33.46
+52.59
+5
+255.12
+630.67
+Pubmed
+3
+5.07
+3.86
+4
+88.62
+114.61
+5
+996.37
+2112.09
+Dataset
+k
+µAk,K
+v
+σAk,K
+v
+wikics
+3
+147.24
+162.49
+4
+21782.68
+26729.36
+5
+3003467.47
+4189278.08
+ogbn-arxiv
+3
+6.84
+6.79
+4
+52.45
+86.24
+5
+467.11
+1002.29
+amazon-computers
+3
+173.70
+240.43
+4
+28582.45
+46461.81
+5
+4229209.96
+7818472.98
+amazon-photo
+3
+170.31
+205.03
+4
+17170.50
+25492.49
+5
+1733666.93
+3096705.52
+NVIDIA GeForce RTX 3090 GPU with 24 GB of VRAM, an AMD Ryzen 9 5950X 16-Core
+processor running at 4.9 GHz, and 98 GB RAM.
+The results of our comparative empirical evaluation on the Cora, Citeseer, Pubmed,
+Wiki-CS, ogbn-arxiv, Amazon-Computers, and Amazon-Photos datasets are summarized
+in Figures 9a, 9b, 9c, 9d, 9e, 9f, and 9g, respectively. These figures illustrate how the node
+classification accuracy of each method changes as the number of GNN layers increases. To
+complement these plots with precise numerical values, detailed accuracy results for each
+dataset and method across all depth settings are provided in Tables 8, 9, 10, 11, 12, 13, and
+14 in Appendix B.
+Across all datasets, we observe a general trend. While all methods perform similarly
+with a small number of GNN layers, the baseline methods, namely GCN, GraphSAGE-
+mean, GraphSAGE-sum, and GAT, experience substantial drops in accuracy as the number
+of layers increases. In contrast, the proposed HGAT-mean and HGAT-sum variants show
+a much more gradual decrease in accuracy. This suggests that HGAT is more robust to
+increasing depth because it maintains more balanced hop-wise contributions and mitigates
+the K-skewed-traversal problem that affects conventional GGNNF architectures.
+On the Cora dataset, shown in Figure 9a, GCN’s accuracy drops by approximately
+50% on average after 15 layers, whereas HGAT-mean maintains a smaller average drop
+of about 35%, and HGAT-sum maintains consistently stable accuracy. Figure 9b shows
+that, on the Citeseer dataset, the baseline methods experience steep declines in accuracy
+after around 12 layers. In contrast, HGAT-mean maintains a steadier and more gradual
+decrease while preserving higher classification accuracy than the baseline methods. HGAT-
+sum also maintains higher accuracy than the baseline methods, although its performance
+remains lower than HGAT-mean in this dataset.
+As shown in Figure 9c, the Pubmed
+dataset follows the same pattern: the baseline methods deteriorate sharply after around 10
+layers, whereas HGAT-mean maintains higher accuracy than the baselines, and HGAT-sum
+preserves relatively steady accuracy even after around 10 layers.
+Similarly, Figure 9d demonstrates that, on the Wiki-CS dataset, the baseline meth-
+ods suffer substantial degradation in node classification accuracy as the number of layers
+increases. In particular, GCN, GraphSAGE-mean, and GraphSAGE-sum rapidly decline
+19
+
+
+Thaki, Mahmud, Rahman and Khan
+under deeper stacking, while HGAT-mean and HGAT-sum maintain comparatively stable
+performance across increasing depths. HGAT-sum, in particular, preserves highly consistent
+accuracy throughout the full range of layers. A similar trend is observed on the ogbn-arxiv
+dataset, as shown in Figure 9e.2 The baseline methods experience severe accuracy deteri-
+oration with increasing depth, especially beyond approximately 8–10 layers. In contrast,
+both HGAT variants maintain significantly more stable performance, with HGAT-sum ex-
+hibiting the most consistent behavior across deeper architectures. This demonstrates that
+HGAT remains effective even on large-scale citation networks, where deeper message passing
+typically amplifies skewed aggregation and representation degradation.
+For the Amazon-Computers dataset, shown in Figure 9f, the baseline methods again
+show unstable behavior and sharp accuracy drops as the number of layers increases. Al-
+though performance fluctuations appear across all methods, HGAT-mean and HGAT-sum
+consistently preserve higher and more stable accuracy compared with the traditional GNN
+architectures. In particular, HGAT-sum maintains remarkably steady performance even in
+deeper settings. Finally, Figure 9g shows that the Amazon-Photos dataset follows the same
+overall pattern. While GCN and the GraphSAGE variants experience significant degrada-
+tion after deeper stacking, HGAT-mean and especially HGAT-sum maintain substantially
+more stable classification accuracy across increasing numbers of layers.
+Notably, HGAT performs substantially better than the baseline methods.
+Its slight
+decrease in accuracy as the number of layers increases can be attributed to the well-known
+challenges of deep GGNNF architectures, particularly over-smoothing and over-squashing,
+which are also present in the baseline methods. However, the decline observed in HGAT is
+much less pronounced than that of the existing architectures.
+In contrast, the sharper performance degradation of the baseline methods is further
+intensified by the proposed K-skewed-traversal problem, which arises in deep GGNNF ar-
+chitectures. This problem causes uneven prioritization of nodes from different hop distances,
+leading to inefficient learning from multi-hop neighborhoods. As the number of layers in-
+creases, this imbalance becomes more severe and contributes to the observed degradation in
+classification performance. HGAT mitigates the K-skewed-traversal problem by first con-
+structing hop-wise summaries through Uniform Aggregation Across Hops and then applying
+the Hop-wise Attention Mechanism to adaptively balance the contributions of different hop
+distances. Although over-smoothing and over-squashing may still affect very deep architec-
+tures, HGAT reduces the additional degradation caused by skewed traversal.
+These results demonstrate the robustness of HGAT in deep GGNNF settings. By main-
+taining a more balanced integration of information across hop distances, HGAT achieves
+superior node classification performance across multiple datasets.
+4.3 Ablation Study
+We now conduct an ablation study to evaluate the contribution of the two main components
+of HGAT. Both HGAT variants, HGAT-sum and HGAT-mean, consist of two sequential
+components: Uniform Aggregation Across Hops (Phase 1) and the Hop-wise Attention
+Mechanism (Phase 2), as described in Section 3. It is important to note that the Hop-
+wise Attention Mechanism operates on the hop-specific summaries generated by Uniform
+2. We attempted to evaluate GAT on the ogbn-arxiv dataset under the same experimental settings used
+for the other models. However, the PyTorch Geometric implementation of GAT exceeded the available
+GPU memory (24 GB), resulting in CUDA out-of-memory errors. Consequently, GAT is omitted from
+the ogbn-arxiv comparisons.
+20
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+Node Classificaion Accuracy
+(a) Node classification accuracy
+for different methods in Cora.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+Node Classificaion Accuracy
+(b) Node classification accuracy
+for different methods in Citeseer.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.4
+0.5
+0.6
+0.7
+0.8
+Node Classificaion Accuracy
+(c) Node classification accuracy
+for different methods in Pubmed.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+Node Classificaion Accuracy
+(d) Node classification accuracy
+for different methods in WikiCS.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.00
+0.05
+0.10
+0.15
+0.20
+0.25
+0.30
+0.35
+0.40
+Node Classificaion Accuracy
+(e) Node classification accuracy
+for
+different
+methods
+in
+ogbn-
+arxiv.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+Node Classificaion Accuracy
+(f) Node classification accuracy
+for different methods in amazon-
+computers.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.2
+0.4
+0.6
+0.8
+Node Classificaion Accuracy
+(g) Node classification accuracy
+for different methods in amazon-
+photo.
+Figure 9: Node classification accuracy for different methods in Cora, Citeseer, Pubmed,
+WikiCS, ogbn-arxiv, amazon-computers, and amazon-photo datasets.
+Aggregation Across Hops. Consequently, Phase 2 cannot function independently without
+the outputs produced in Phase 1. HGAT is therefore naturally structured as a two-stage
+architecture: Phase 1 first removes the unintended K-skewed-traversal bias by ensuring bal-
+anced hop-wise integration, and Phase 2 then learns task-adaptive importance weights over
+the balanced hop representations. For the ablation analysis, we consider two configurations
+corresponding to these components: (i) HGAT-Phase 1, which applies only Uniform Aggre-
+gation Across Hops (Phase 1), and (ii) HGAT-Phase 1+Phase 2, which applies both Uniform
+Aggregation Across Hops (Phase 1) and the Hop-wise Attention Mechanism (Phase 2).
+Figures 10 and 11 present the ablation results for HGAT-sum and HGAT-mean across
+the seven benchmark datasets. The results show that HGAT-Phase 1 already achieves com-
+21
+
+
+Thaki, Mahmud, Rahman and Khan
+HGAT-Phase 1
+HGAT-Phase 1 + Phase 2
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+Node Classification Accuracy
+(a) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Cora.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.40
+0.45
+0.50
+0.55
+0.60
+0.65
+0.70
+Node Classification Accuracy
+(b) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Citeseer.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.40
+0.45
+0.50
+0.55
+0.60
+0.65
+0.70
+0.75
+Node Classification Accuracy
+(c) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Pubmed.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+Node Classification Accuracy
+(d) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+WikiCS.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.000
+0.025
+0.050
+0.075
+0.100
+0.125
+0.150
+0.175
+Node Classification Accuracy
+(e) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+ogbn-arxiv.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+Node Classification Accuracy
+(f) Node classification accuracy
+for HGAT-Phase 1 vs. HGAT-
+Phase 1+Phase 2 in Amazon
+Computers.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.40
+0.45
+0.50
+0.55
+0.60
+0.65
+0.70
+0.75
+0.80
+Node Classification Accuracy
+(g) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Amazon Photo.
+Figure 10: Ablation study: node classification accuracy of HGAT-sum across all datasets,
+comparing Phase 1 alone against Phase 1 + Phase 2.
+petitive performance by mitigating the K-skewed-traversal problem through uniform hop
+aggregation. Incorporating the Hop-wise Attention Mechanism in HGAT-Phase 1+Phase 2
+further improves performance across most datasets, demonstrating that balanced hop inte-
+gration is important, but that adaptively learning the relative importance of different hop
+distances provides additional representational benefits.
+These results support the central design principle of HGAT: hop distances should not
+receive unequal importance due to unintended structural biases in the aggregation pro-
+22
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+HGAT-Phase 1
+HGAT-Phase 1 + Phase 2
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.58
+0.60
+0.62
+0.64
+0.66
+0.68
+0.70
+Node Classification Accuracy
+(a) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Cora.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.40
+0.45
+0.50
+0.55
+0.60
+Node Classification Accuracy
+(b) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Citeseer.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.55
+0.60
+0.65
+0.70
+Node Classification Accuracy
+(c) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Pubmed.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.40
+0.45
+0.50
+0.55
+0.60
+0.65
+Node Classification Accuracy
+(d) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+WikiCS.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.00
+0.05
+0.10
+0.15
+0.20
+0.25
+0.30
+Node Classification Accuracy
+(e) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+ogbn-arxiv.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.50
+0.55
+0.60
+0.65
+0.70
+0.75
+0.80
+Node Classification Accuracy
+(f) Node classification accuracy
+for HGAT-Phase 1 vs. HGAT-
+Phase 1+Phase 2 in Amazon
+Computers.
+0
+5
+10
+15
+20
+25
+30
+Number of GNN Layers, K
+0.65
+0.70
+0.75
+0.80
+0.85
+Node Classification Accuracy
+(g) Node classification accu-
+racy for HGAT-Phase 1 vs.
+HGAT-Phase
+1+Phase
+2
+in
+Amazon Photo.
+Figure 11: Ablation study: node classification accuracy of HGAT-mean across all datasets,
+comparing Phase 1 alone against Phase 1 + Phase 2.
+cess. Instead, once hop-wise representations are constructed in a balanced manner, their
+contributions should be learned according to their relevance to the downstream task.
+5 Conclusions and Future Work
+In this work, we identify a new problem inherent in traditional Graph Neural Networks
+(GNNs), named the K-skewed-traversal problem, and introduce the Hop-wise Graph At-
+tention Network (HGAT) algorithm to address it.
+Through experiments on benchmark
+23
+
+
+Thaki, Mahmud, Rahman and Khan
+datasets, HGAT demonstrates significant improvements in node classification accuracy in
+deep GNN architectures by mitigating the skewed priority given to different hop neighbors.
+The introduction of the hop-wise attention mechanism ensures adaptive integration of in-
+formation from various hop distances, allowing HGAT to maintain high performance as the
+network depth increases. These results highlight the potential of HGAT to enhance the
+effectiveness of GNNs in real-world applications, particularly in scenarios requiring deep
+architectures.
+In the future, we would like to explore the adaptation of HGAT to other graph learning
+tasks, such as edge prediction, link prediction, and graph classification. We also want to
+explore whether HGAT can be extended to larger and more complex graph structures, e.g.,
+heterogeneous graphs. In general, the advances presented in this paper contribute to the
+ongoing development of robust and scalable GNN models, paving the way for their broader
+application across various fields.
+Appendix A. Graph Examples Illustrating the K-skewed-traversal
+Problem
+In addition to Figures 1a and 2a, we present a range of additional graph examples to
+further illustrate the K-skewed-traversal problem. When generating a node’s representation,
+GGNNF processes a subgraph centered on the node, with radius defined by the depth K.
+These K-radius subgraphs can vary significantly in structure and shape depending on the
+target node’s location and neighborhood within the overall graph. Figure 12 illustrates how
+GGNNF computes each node’s representation from its surrounding sub-graph (centered at
+the target node) up to radius K. This results in different sub-graphs for different nodes,
+depending on their neighborhoods.
+Figure 12: GGNNF computes each node’s representation using its surrounding sub-graph,
+centered on the target node and extending up to radius K. Thus it encounters different
+sub-graph for different nodes.
+Figure 13 illustrates, for deterministic GGNNF, how nodes at different hop distances
+contribute to a target node’s representation, making the skew visually apparent. The same
+type of analysis and visualization applies to randomized GGNNF as well. The figure com-
+pares node contributions for K = 2 (left) and K = 3 (right) using the same sub-graph.
+Across all examples, we observe uneven contributions from different hop distances, con-
+firming Theorem 5. Increasing K increases contributions from multiple hops, confirming
+Theorem 7. Additionally, the contribution of each node varies with changes in the subgraph
+structure, aligning with the claim in Theorem 6. These examples demonstrate that the K-
+skewed-traversal problem occurs across a variety of graph topologies, and that its severity
+can change with both the number of layers K and the node’s local sub-graph structure.
+24
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+0-th hop node, also the target node
+1-th hop node
+2-th hop node
+3-th hop node
+4-th hop node
+1
+2
+3
+2
+1
+3
+6
+7
+6
+3
+1
+(a) Both examples show the disparity of contribution of different nodes validating Theorem 5. Ad-
+ditionally, comparing left one with right one shows contribution is increased as the number of layers
+increased from K = 2 to K = 3, validating Theorem 7.
+1
+3
+3
+3
+1
+5
+10
+9
+10
+5
+1
+(b) Both examples show the disparity of contribution of different nodes validating Theorem 5.
+Additionally, comparing left one with right one shows contribution is increased as the number of
+layers increased from K = 2 to K = 3, validating Theorem 7. Furthermore, in K = 3, hop 1 is
+contributing more than hop 0, which is different from previous three graphs.
+3
+2
+1
+2
+2
+7
+8
+3
+1
+3
+6
+7
+(c) Both examples show the disparity of contribution of different nodes validating Theorem 5. Ad-
+ditionally, comparing left one with right one shows contribution is increased as the number of layers
+increased from K = 2 to K = 3, validating Theorem 7. Furthermore, in K = 3, hop 1 is contributing
+more than hop 0, which is different from previous three graphs.
+4
+2
+2
+2
+2
+1
+2
+10
+8
+6
+10
+6
+3
+3
+9
+(d) Both examples show the disparity of contribution of different nodes validating Theorem 5.
+Additionally, comparing left one with right one shows contribution is increased as the number of
+layers increased from K = 2 to K = 3, validating Theorem 7.
+Figure 13: Left one showing individual node’s contribution on generating target node’s
+representation for K = 2, right one for K = 3 for the same sub-graph. These comparison
+shows the validity of K-skewed-traversal.
+Appendix B. Detailed Results
+To complement the plots in Figures 9a, 9b, 9c, 9d, 9e, 9f, and 9g, we provide full numerical
+accuracy values for each dataset and method across different layer depths (K) in Tables 8,
+9, 10, 11, 12, 13, 14.
+25
+
+
+Thaki, Mahmud, Rahman and Khan
+Table 8: Node classification accuracy (%) of HGAT-mean, HGAT-sum, GCN, GraphSAGE-
+mean, GraphSAGE-sum and GAT on the Cora dataset across different numbers of layers
+(K). Note: Bold values indicate the best performance at each depth (K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+1
+0.700
+0.721
+0.734
+0.683
+0.698
+0.688
+2
+0.672
+0.759
+0.777
+0.730
+0.704
+0.494
+3
+0.623
+0.767
+0.758
+0.741
+0.362
+0.425
+4
+0.631
+0.768
+0.764
+0.545
+0.311
+0.185
+5
+0.637
+0.778
+0.756
+0.382
+0.177
+0.311
+6
+0.624
+0.774
+0.684
+0.559
+0.296
+0.174
+7
+0.648
+0.770
+0.669
+0.372
+0.435
+0.269
+8
+0.618
+0.777
+0.485
+0.572
+0.302
+0.186
+9
+0.613
+0.780
+0.583
+0.487
+0.385
+0.194
+10
+0.641
+0.770
+0.597
+0.515
+0.265
+0.311
+11
+0.622
+0.765
+0.619
+0.311
+0.285
+0.170
+12
+0.623
+0.667
+0.412
+0.311
+0.333
+0.311
+13
+0.621
+0.571
+0.627
+0.311
+0.161
+0.128
+14
+0.629
+0.496
+0.189
+0.311
+0.181
+0.311
+15
+0.624
+0.483
+0.306
+0.311
+0.221
+0.311
+16
+0.615
+0.460
+0.221
+0.311
+0.294
+0.177
+17
+0.626
+0.461
+0.175
+0.159
+0.269
+0.311
+18
+0.620
+0.446
+0.316
+0.311
+0.204
+0.195
+19
+0.631
+0.442
+0.225
+0.311
+0.233
+0.311
+20
+0.619
+0.441
+0.251
+0.311
+0.334
+0.311
+21
+0.624
+0.437
+0.239
+0.311
+0.284
+0.311
+22
+0.618
+0.436
+0.288
+0.311
+0.289
+0.198
+23
+0.628
+0.434
+0.270
+0.311
+0.183
+0.199
+24
+0.631
+0.434
+0.169
+0.311
+0.383
+0.198
+25
+0.624
+0.434
+0.179
+0.159
+0.192
+0.125
+26
+0.636
+0.433
+0.182
+0.311
+0.342
+0.311
+27
+0.626
+0.432
+0.177
+0.311
+0.340
+0.311
+28
+0.623
+0.429
+0.183
+0.311
+0.285
+0.183
+29
+0.644
+0.433
+0.168
+0.158
+0.173
+0.311
+30
+0.622
+0.430
+0.309
+0.125
+0.220
+0.311
+26
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+Table 9: Node classification accuracy (%) of HGAT-mean, HGAT-sum, GCN, GraphSAGE-
+mean, GraphSAGE-sum and GAT on the Citeseer dataset across different numbers of layers
+(K). Note: Bold values indicate the best performance at each depth (K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+1
+0.610
+0.670
+0.656
+0.645
+0.613
+0.617
+2
+0.595
+0.688
+0.670
+0.632
+0.523
+0.539
+3
+0.563
+0.705
+0.638
+0.562
+0.441
+0.358
+4
+0.546
+0.690
+0.525
+0.562
+0.229
+0.287
+5
+0.550
+0.688
+0.618
+0.499
+0.379
+0.248
+6
+0.538
+0.676
+0.591
+0.223
+0.260
+0.216
+7
+0.526
+0.669
+0.438
+0.310
+0.348
+0.262
+8
+0.529
+0.669
+0.436
+0.496
+0.242
+0.248
+9
+0.525
+0.662
+0.519
+0.363
+0.301
+0.249
+10
+0.516
+0.649
+0.416
+0.285
+0.297
+0.261
+11
+0.502
+0.642
+0.234
+0.319
+0.345
+0.248
+12
+0.494
+0.639
+0.252
+0.211
+0.242
+0.264
+13
+0.491
+0.632
+0.235
+0.210
+0.314
+0.262
+14
+0.479
+0.632
+0.485
+0.211
+0.293
+0.249
+15
+0.487
+0.621
+0.251
+0.210
+0.303
+0.209
+16
+0.480
+0.622
+0.225
+0.210
+0.283
+0.253
+17
+0.467
+0.626
+0.408
+0.212
+0.276
+0.263
+18
+0.471
+0.625
+0.250
+0.210
+0.306
+0.251
+19
+0.469
+0.628
+0.243
+0.216
+0.330
+0.246
+20
+0.475
+0.584
+0.250
+0.211
+0.262
+0.248
+21
+0.469
+0.582
+0.226
+0.216
+0.248
+0.261
+22
+0.467
+0.574
+0.285
+0.216
+0.280
+0.248
+23
+0.477
+0.563
+0.264
+0.211
+0.216
+0.243
+24
+0.485
+0.552
+0.238
+0.210
+0.297
+0.246
+25
+0.477
+0.540
+0.256
+0.210
+0.259
+0.245
+26
+0.471
+0.535
+0.249
+0.211
+0.264
+0.248
+27
+0.477
+0.526
+0.257
+0.212
+0.320
+0.246
+28
+0.471
+0.529
+0.248
+0.210
+0.294
+0.247
+29
+0.475
+0.522
+0.232
+0.216
+0.345
+0.248
+30
+0.472
+0.516
+0.268
+0.212
+0.272
+0.264
+27
+
+
+Thaki, Mahmud, Rahman and Khan
+Table
+10:
+Node
+classification
+accuracy
+(%)
+of
+HGAT-mean,
+HGAT-sum,
+GCN,
+GraphSAGE-mean, GraphSAGE-sum and GAT on the Pubmed dataset across different
+numbers of layers (K). Note: Bold values indicate the best performance at each depth (K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+1
+0.542
+0.578
+0.769
+0.756
+0.728
+0.666
+2
+0.668
+0.715
+0.801
+0.778
+0.729
+0.468
+3
+0.662
+0.741
+0.773
+0.619
+0.719
+0.404
+4
+0.668
+0.759
+0.667
+0.400
+0.645
+0.400
+5
+0.679
+0.772
+0.730
+0.428
+0.400
+0.400
+6
+0.662
+0.732
+0.652
+0.600
+0.500
+0.400
+7
+0.647
+0.745
+0.400
+0.400
+0.393
+0.400
+8
+0.652
+0.763
+0.394
+0.662
+0.413
+0.404
+9
+0.671
+0.754
+0.402
+0.400
+0.405
+0.400
+10
+0.670
+0.757
+0.400
+0.400
+0.394
+0.404
+11
+0.672
+0.735
+0.401
+0.400
+0.406
+0.400
+12
+0.676
+0.711
+0.384
+0.400
+0.418
+0.404
+13
+0.682
+0.621
+0.400
+0.400
+0.420
+0.400
+14
+0.670
+0.593
+0.424
+0.400
+0.405
+0.400
+15
+0.683
+0.534
+0.400
+0.400
+0.400
+0.400
+16
+0.678
+0.539
+0.400
+0.400
+0.409
+0.400
+17
+0.676
+0.508
+0.400
+0.400
+0.413
+0.400
+18
+0.664
+0.550
+0.400
+0.400
+0.400
+0.404
+19
+0.670
+0.497
+0.418
+0.400
+0.400
+0.405
+20
+0.678
+0.536
+0.400
+0.400
+0.394
+0.400
+21
+0.681
+0.499
+0.400
+0.400
+0.400
+0.403
+22
+0.669
+0.532
+0.400
+0.400
+0.401
+0.400
+23
+0.686
+0.507
+0.400
+0.400
+0.400
+0.400
+24
+0.678
+0.496
+0.400
+0.400
+0.401
+0.400
+25
+0.667
+0.547
+0.400
+0.400
+0.435
+0.404
+26
+0.672
+0.499
+0.400
+0.400
+0.401
+0.404
+27
+0.680
+0.496
+0.400
+0.400
+0.400
+0.400
+28
+0.692
+0.496
+0.400
+0.400
+0.400
+0.400
+29
+0.671
+0.488
+0.400
+0.400
+0.400
+0.400
+30
+0.673
+0.492
+0.400
+0.400
+0.420
+0.400
+28
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+Table
+11:
+Node
+classification
+accuracy
+(%)
+of
+HGAT-mean,
+HGAT-sum,
+GCN,
+GraphSAGE-mean, GraphSAGE-sum and GAT on the Wiki-CS dataset across different
+numbers of layers (K). Note: Bold values indicate the best performance at each depth (K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+1
+0.537
+0.420
+0.709
+0.724
+0.665
+0.489
+2
+0.628
+0.495
+0.722
+0.702
+0.232
+0.254
+3
+0.627
+0.595
+0.701
+0.704
+0.234
+0.212
+4
+0.633
+0.471
+0.672
+0.640
+0.184
+0.218
+5
+0.638
+0.524
+0.654
+0.637
+0.129
+0.192
+6
+0.638
+0.518
+0.631
+0.637
+0.238
+0.191
+7
+0.615
+0.478
+0.537
+0.539
+0.201
+0.196
+8
+0.618
+0.525
+0.533
+0.590
+0.228
+0.212
+9
+0.639
+0.459
+0.533
+0.562
+0.190
+0.192
+10
+0.638
+0.550
+0.362
+0.419
+0.232
+0.197
+11
+0.636
+0.561
+0.443
+0.225
+0.204
+0.195
+12
+0.625
+0.512
+0.400
+0.232
+0.281
+0.194
+13
+0.628
+0.554
+0.343
+0.232
+0.239
+0.191
+14
+0.630
+0.524
+0.223
+0.231
+0.103
+0.192
+15
+0.641
+0.551
+0.414
+0.231
+0.192
+0.193
+16
+0.632
+0.508
+0.231
+0.231
+0.191
+0.193
+17
+0.635
+0.492
+0.201
+0.231
+0.230
+0.209
+18
+0.633
+0.524
+0.409
+0.231
+0.126
+0.192
+19
+0.636
+0.564
+0.204
+0.231
+0.074
+0.214
+20
+0.633
+0.563
+0.247
+0.231
+0.192
+0.206
+21
+0.619
+0.498
+0.217
+0.231
+0.024
+0.190
+22
+0.630
+0.568
+0.205
+0.231
+0.231
+0.200
+23
+0.637
+0.475
+0.193
+0.231
+0.024
+0.208
+24
+0.612
+0.546
+0.203
+0.231
+0.025
+0.199
+25
+0.636
+0.483
+0.231
+0.231
+0.024
+0.204
+26
+0.621
+0.465
+0.225
+0.231
+0.024
+0.191
+27
+0.649
+0.517
+0.245
+0.231
+0.024
+0.192
+28
+0.623
+0.552
+0.210
+0.231
+0.024
+0.198
+29
+0.638
+0.502
+0.201
+0.190
+0.024
+0.213
+30
+0.618
+0.539
+0.212
+0.231
+0.024
+0.210
+29
+
+
+Thaki, Mahmud, Rahman and Khan
+Table
+12:
+Node
+classification
+accuracy
+(%)
+of
+HGAT-mean,
+HGAT-sum,
+GCN,
+GraphSAGE-mean, GraphSAGE-sum and GAT on the ogbn-arxiv dataset across differ-
+ent numbers of layers (K). Note: Bold values indicate the best performance at each depth
+(K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+1
+0.162
+0.031
+0.382
+0.345
+0.340
+2
+0.279
+0.028
+0.351
+0.320
+0.281
+3
+0.272
+0.000
+0.326
+0.288
+0.182
+4
+0.292
+0.017
+0.306
+0.237
+0.126
+5
+0.290
+0.087
+0.249
+0.207
+0.037
+6
+0.283
+0.077
+0.217
+0.116
+0.065
+7
+0.279
+0.174
+0.140
+0.097
+0.030
+8
+0.275
+0.029
+0.159
+0.091
+0.048
+9
+0.276
+0.017
+0.111
+0.083
+0.039
+10
+0.297
+0.000
+0.098
+0.079
+0.025
+11
+0.271
+0.021
+0.070
+0.065
+0.059
+12
+0.278
+0.001
+0.111
+0.100
+0.034
+13
+0.280
+0.017
+0.062
+0.063
+0.050
+14
+0.272
+0.010
+0.053
+0.040
+0.078
+15
+0.275
+0.021
+0.033
+0.037
+0.046
+16
+0.255
+0.021
+0.056
+0.095
+0.044
+17
+0.249
+0.020
+0.030
+0.051
+0.073
+18
+0.271
+0.015
+0.042
+0.078
+0.039
+19
+0.280
+0.049
+0.075
+0.066
+0.069
+20
+0.273
+0.012
+0.035
+0.067
+0.060
+21
+0.272
+0.024
+0.032
+0.053
+0.089
+22
+0.275
+0.028
+0.030
+0.040
+0.081
+23
+0.264
+0.032
+0.028
+0.033
+0.048
+24
+0.278
+0.067
+0.029
+0.069
+0.035
+25
+0.273
+0.016
+0.036
+0.055
+0.075
+26
+0.272
+0.016
+0.033
+0.048
+0.047
+27
+0.265
+0.015
+0.037
+0.059
+0.128
+28
+0.286
+0.023
+0.060
+0.060
+0.032
+29
+0.279
+0.047
+0.070
+0.054
+0.044
+30
+0.276
+0.034
+0.054
+0.036
+0.064
+30
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+Table
+13:
+Node
+classification
+accuracy
+(%)
+of
+HGAT-mean,
+HGAT-sum,
+GCN,
+GraphSAGE-mean, GraphSAGE-sum and GAT on the Amazon-Computers dataset across
+different numbers of layers (K). Note: Bold values indicate the best performance at each
+depth (K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+1
+0.785
+0.668
+0.833
+0.779
+0.777
+0.596
+2
+0.782
+0.701
+0.699
+0.279
+0.330
+0.384
+3
+0.781
+0.694
+0.769
+0.434
+0.374
+0.292
+4
+0.789
+0.678
+0.738
+0.469
+0.397
+0.293
+5
+0.790
+0.698
+0.774
+0.613
+0.371
+0.361
+6
+0.773
+0.676
+0.742
+0.636
+0.366
+0.340
+7
+0.761
+0.611
+0.744
+0.647
+0.352
+0.156
+8
+0.759
+0.580
+0.180
+0.641
+0.276
+0.159
+9
+0.761
+0.582
+0.355
+0.637
+0.366
+0.163
+10
+0.759
+0.539
+0.624
+0.510
+0.062
+0.159
+11
+0.758
+0.537
+0.299
+0.691
+0.370
+0.159
+12
+0.757
+0.530
+0.606
+0.369
+0.365
+0.167
+13
+0.754
+0.493
+0.627
+0.369
+0.024
+0.160
+14
+0.749
+0.496
+0.401
+0.369
+0.104
+0.379
+15
+0.758
+0.501
+0.419
+0.369
+0.156
+0.169
+16
+0.754
+0.488
+0.369
+0.369
+0.040
+0.361
+17
+0.752
+0.492
+0.425
+0.369
+0.365
+0.165
+18
+0.744
+0.481
+0.419
+0.369
+0.062
+0.379
+19
+0.749
+0.484
+0.439
+0.369
+0.071
+0.370
+20
+0.748
+0.492
+0.414
+0.371
+0.038
+0.361
+21
+0.743
+0.472
+0.385
+0.369
+0.034
+0.150
+22
+0.747
+0.469
+0.487
+0.369
+0.030
+0.159
+23
+0.744
+0.469
+0.421
+0.369
+0.030
+0.379
+24
+0.744
+0.477
+0.365
+0.369
+0.030
+0.379
+25
+0.746
+0.470
+0.446
+0.369
+0.030
+0.159
+26
+0.743
+0.470
+0.442
+0.369
+0.034
+0.379
+27
+0.741
+0.473
+0.417
+0.369
+0.030
+0.159
+28
+0.743
+0.469
+0.461
+0.369
+0.030
+0.347
+29
+0.740
+0.466
+0.436
+0.369
+0.030
+0.166
+30
+0.739
+0.462
+0.401
+0.379
+0.030
+0.159
+31
+
+
+Thaki, Mahmud, Rahman and Khan
+Table
+14:
+Node
+classification
+accuracy
+(%)
+of
+HGAT-mean,
+HGAT-sum,
+GCN,
+GraphSAGE-mean, GraphSAGE-sum and GAT on the Amazon-Photo dataset across dif-
+ferent numbers of layers (K). Note: Bold values indicate the best performance at each depth
+(K).
+Layers
+HGAT-mean
+HGAT-sum
+GCN
+GraphSAGE-mean
+GraphSAGE-sum
+GAT
+1
+0.862
+0.739
+0.900
+0.862
+0.857
+0.779
+2
+0.857
+0.774
+0.497
+0.259
+0.263
+0.485
+3
+0.857
+0.792
+0.847
+0.645
+0.110
+0.431
+4
+0.859
+0.771
+0.825
+0.813
+0.217
+0.266
+5
+0.858
+0.764
+0.809
+0.683
+0.125
+0.223
+6
+0.855
+0.765
+0.846
+0.782
+0.117
+0.180
+7
+0.838
+0.765
+0.821
+0.809
+0.223
+0.165
+8
+0.827
+0.759
+0.776
+0.757
+0.396
+0.126
+9
+0.836
+0.729
+0.738
+0.817
+0.256
+0.160
+10
+0.828
+0.725
+0.389
+0.800
+0.256
+0.134
+11
+0.819
+0.714
+0.760
+0.776
+0.134
+0.138
+12
+0.825
+0.704
+0.543
+0.257
+0.258
+0.147
+13
+0.815
+0.691
+0.608
+0.259
+0.255
+0.176
+14
+0.820
+0.690
+0.395
+0.259
+0.296
+0.161
+15
+0.822
+0.683
+0.550
+0.256
+0.107
+0.130
+16
+0.806
+0.687
+0.429
+0.257
+0.124
+0.169
+17
+0.809
+0.675
+0.325
+0.257
+0.289
+0.169
+18
+0.809
+0.679
+0.446
+0.257
+0.092
+0.160
+19
+0.809
+0.668
+0.613
+0.257
+0.260
+0.122
+20
+0.808
+0.677
+0.432
+0.259
+0.256
+0.133
+21
+0.803
+0.665
+0.420
+0.257
+0.050
+0.133
+22
+0.816
+0.662
+0.489
+0.257
+0.218
+0.133
+23
+0.799
+0.660
+0.345
+0.257
+0.046
+0.120
+24
+0.806
+0.659
+0.453
+0.257
+0.046
+0.130
+25
+0.801
+0.661
+0.410
+0.257
+0.046
+0.120
+26
+0.801
+0.647
+0.430
+0.257
+0.046
+0.126
+27
+0.801
+0.655
+0.506
+0.257
+0.046
+0.169
+28
+0.802
+0.655
+0.508
+0.257
+0.046
+0.137
+29
+0.804
+0.648
+0.507
+0.257
+0.046
+0.169
+30
+0.789
+0.650
+0.448
+0.257
+0.046
+0.131
+32
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+References
+Uri Alon and Eran Yahav. On the bottleneck of graph neural networks and its practi-
+cal implications. In International Conference on Learning Representations, 2021. URL
+https://openreview.net/forum?id=i80OPhOCVH2.
+Pietro Bongini, Niccol`o Pancino, Franco Scarselli, and Monica Bianchini.
+BioGNN:
+How Graph Neural Networks Can Solve Biological Problems, pages 211–231. Springer
+International Publishing, Cham, 2023.
+ISBN 978-3-031-11154-9.
+doi:
+10.1007/
+978-3-031-11154-9 11. URL https://doi.org/10.1007/978-3-031-11154-9_11.
+Deli Chen, Yankai Lin, Wei Li, Peng Li, Jie Zhou, and Xu Sun. Measuring and relieving the
+over-smoothing problem for graph neural networks from the topological view. Proceedings
+of the AAAI Conference on Artificial Intelligence, 34(04):3438–3445, Apr. 2020. doi: 10.
+1609/aaai.v34i04.5747. URL https://ojs.aaai.org/index.php/AAAI/article/view/
+5747.
+Francesco Di Giovanni, Lorenzo Giusti, Federico Barbero, Giulia Luise, Pietro Lio, and
+Michael M Bronstein. On over-squashing in message passing neural networks: The impact
+of width, depth, and topology. In International Conference on Machine Learning, pages
+7865–7885. PMLR, 2023.
+Wenqi Fan, Yao Ma, Qing Li, Yuan He, Eric Zhao, Jiliang Tang, and Dawei Yin. Graph
+neural networks for social recommendation. In The World Wide Web Conference, WWW
+’19, page 417–426, New York, NY, USA, 2019. Association for Computing Machinery.
+ISBN 9781450366748. doi: 10.1145/3308558.3313488. URL https://doi.org/10.1145/
+3308558.3313488.
+Matthias Fey and Jan E. Lenssen. Fast graph representation learning with PyTorch Geo-
+metric. In ICLR Workshop on Representation Learning on Graphs and Manifolds, 2019.
+Justin Gilmer, Samuel S. Schoenholz, Patrick F. Riley, Oriol Vinyals, and George E. Dahl.
+Neural message passing for quantum chemistry. In Doina Precup and Yee Whye Teh,
+editors, Proceedings of the 34th International Conference on Machine Learning, volume 70
+of Proceedings of Machine Learning Research, pages 1263–1272. PMLR, 06–11 Aug 2017.
+URL https://proceedings.mlr.press/v70/gilmer17a.html.
+M. Gori, G. Monfardini, and F. Scarselli. A new model for learning in graph domains.
+In Proceedings. 2005 IEEE International Joint Conference on Neural Networks, 2005.,
+volume 2, pages 729–734 vol. 2, 2005. doi: 10.1109/IJCNN.2005.1555942.
+William L. Hamilton, Rex Ying, and Jure Leskovec. Representation learning on graphs:
+Methods and applications.
+IEEE Data Eng. Bull., 40(3):52–74, 2017a.
+URL http:
+//dblp.uni-trier.de/db/journals/debu/debu40.html#HamiltonYL17.
+William L. Hamilton, Rex Ying, and Jure Leskovec. Inductive representation learning on
+large graphs. In NIPS, 2017b.
+Thomas N. Kipf and Max Welling. Semi-supervised classification with graph convolutional
+networks. In International Conference on Learning Representations (ICLR), 2017.
+33
+
+
+Thaki, Mahmud, Rahman and Khan
+Ryan Kortvelesy, Steven Morad, and Amanda Prorok. Permutation-invariant set autoen-
+coders with fixed-size embeddings for multi-agent learning. In Proceedings of the 2023
+International Conference on Autonomous Agents and Multiagent Systems, AAMAS ’23,
+page 1661–1669, Richland, SC, 2023. International Foundation for Autonomous Agents
+and Multiagent Systems. ISBN 9781450394321.
+Qimai Li, Zhichao Han, and Xiao-ming Wu.
+Deeper insights into graph convolutional
+networks for semi-supervised learning. Proceedings of the AAAI Conference on Artificial
+Intelligence, 32(1), Apr. 2018. doi: 10.1609/aaai.v32i1.11604. URL https://ojs.aaai.
+org/index.php/AAAI/article/view/11604.
+P´eter Mernyei and C˘at˘alina Cangea. Wiki-cs: A wikipedia-based benchmark for graph neu-
+ral networks. In Proceedings of the 37th International Conference on Machine Learning.
+PMLR, 2020. URL https://icml.cc/virtual/2020/7054.
+Tomas Mikolov, Ilya Sutskever, Kai Chen, Greg S Corrado, and Jeff Dean.
+Dis-
+tributed representations of words and phrases and their compositionality.
+In C.J.
+Burges, L. Bottou, M. Welling, Z. Ghahramani, and K.Q. Weinberger, editors, Ad-
+vances in Neural Information Processing Systems, volume 26. Curran Associates,
+Inc., 2013. URL https://proceedings.neurips.cc/paper_files/paper/2013/file/
+9aa42b31882ec039965f3c4923ce901b-Paper.pdf.
+Raghunathan Ramakrishnan, Pavlo O. Dral, Pavlo O. Dral, Matthias Rupp, and O. Anatole
+von Lilienfeld. Quantum chemistry structures and properties of 134 kilo molecules. Sci-
+entific Data, 1, 2014. URL https://api.semanticscholar.org/CorpusID:15367821.
+Franco Scarselli, Marco Gori, Ah Chung Tsoi, Markus Hagenbuchner, and Gabriele Mon-
+fardini. The graph neural network model. IEEE Transactions on Neural Networks, 20
+(1):61–80, 2009. doi: 10.1109/TNN.2008.2005605.
+Oleksandr Shchur, Maximilian Mumme, Aleksandar Bojchevski, and Stephan G¨unnemann.
+Pitfalls of graph neural network evaluation. ArXiv, abs/1811.05868, 2018. URL https:
+//api.semanticscholar.org/CorpusID:53303554.
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N.
+Gomez, Lukasz Kaiser, and Illia Polosukhin. Attention is all you need. In Proceedings of
+the 31st International Conference on Neural Information Processing Systems, NIPS’17,
+page 6000–6010, Red Hook, NY, USA, 2017. Curran Associates Inc. ISBN 9781510860964.
+Petar Veliˇckovi´c, Guillem Cucurull, Arantxa Casanova, Adriana Romero, Pietro Li`o, and
+Yoshua Bengio. Graph Attention Networks. International Conference on Learning Rep-
+resentations, 2018. URL https://openreview.net/forum?id=rJXMpikCZ.
+Kuansan Wang, Zhihong Shen, Chiyuan Huang, Chieh-Han Wu, Yuxiao Dong, and Anshul
+Kanakia. Microsoft academic graph: When experts are not enough. Quantitative Science
+Studies, 1(1):396–413, 02 2020. ISSN 2641-3337. doi: 10.1162/qss a 00021. URL https:
+//doi.org/10.1162/qss_a_00021.
+Zhenxing Wu, Jike Wang, Hongyan Du, Dejun Jiang, Yu Kang, Dan Li, Peichen Pan,
+Yafeng Deng, Dongsheng Cao, Chang-Yu Hsieh, and Tingjun Hou. Chemistry-intuitive
+explanation of graph neural networks for molecular property prediction with substructure
+34
+
+
+Addressing Node Integration Skewness in Graph Neural Networks
+masking. Nature Communications, 14(1):2585, May 2023. ISSN 2041-1723. doi: 10.1038/
+s41467-023-38192-3. URL https://doi.org/10.1038/s41467-023-38192-3.
+Zonghan Wu, Shirui Pan, Fengwen Chen, Guodong Long, Chengqi Zhang, and Philip S.
+Yu. A comprehensive survey on graph neural networks. IEEE Transactions on Neural
+Networks and Learning Systems, 32(1):4–24, 2021. doi: 10.1109/TNNLS.2020.2978386.
+Yiqing Xie, Sha Li, Carl Yang, Raymond Chi-Wing Wong, and Jiawei Han.
+When
+do gnns work:
+Understanding and improving neighborhood aggregation.
+In Chris-
+tian Bessiere, editor, Proceedings of the Twenty-Ninth International Joint Conference
+on Artificial Intelligence, IJCAI-20, pages 1303–1309. International Joint Conferences
+on Artificial Intelligence Organization, 7 2020.
+doi:
+10.24963/ijcai.2020/181.
+URL
+https://doi.org/10.24963/ijcai.2020/181. Main track.
+Zhilin Yang, William Cohen, and Ruslan Salakhudinov. Revisiting semi-supervised learning
+with graph embeddings. In Maria Florina Balcan and Kilian Q. Weinberger, editors,
+Proceedings of The 33rd International Conference on Machine Learning, volume 48 of
+Proceedings of Machine Learning Research, pages 40–48, New York, New York, USA,
+20–22 Jun 2016. PMLR. URL https://proceedings.mlr.press/v48/yanga16.html.
+35

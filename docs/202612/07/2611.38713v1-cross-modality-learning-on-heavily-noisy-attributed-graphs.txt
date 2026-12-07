@@ -1,0 +1,3025 @@
+Cross-Modality Learning on Heavily Noisy Attributed Graphs
+Xi Wanga, Limin Lia,∗, Zhenyue Zhangb
+aSchool of Mathematics and Statistics, Xi’an Jiaotong University, Xi’an, Shaanxi 710049, China
+bFaculty of Computational Mathematics and Cybernetics, Shenzhen MSU-BIT University, Shenzhen
+518172, China
+Abstract
+Graph learning aims to recover latent topological structures from noisy graphs and auxil-
+iary data. Existing attributed graph models typically learn hidden representations by in-
+tegrating the node connections in graphs with the node attributes in auxiliary data, but
+their effectiveness is limited by heavy noise, which obscures genuine node relationships
+and hinders the discovery of intrinsic structures.
+In this work, a novel framework of
+Cross-Modality Learning (CML) is proposed, motivated by our previous work on graph
+refinement. CML adopts a bidirectional cross-modality strategy to mutually exploit the
+complementary information in noisy graphs and node attributes and recover the latent
+class information. Two mathematical models are developed within the CML framework:
+Attribute-driven CML (A-CML), which prioritizes node attributes and treats graph topol-
+ogy as auxiliary information, and Topology-driven CML (T-CML), which assumes that
+graph topology is more reliable than node attributes. Both models can be efficiently solved
+using alternating optimization algorithms with guaranteed convergence. CML serves three
+roles: an attributed graph clustering method when combined with spectral projection, a
+cross-modality approach to single-view subspace learning, and a preprocessing method
+for other graph-based learning algorithms. Extensive experiments, including simulation
+studies under asymmetric, high-noise settings and evaluations on six real-world attributed
+graph benchmarks against 15 state-of-the-art methods, demonstrate the recovery capability
+of the proposed CML framework.
+Keywords: Heavily Noisy Attributed Graphs, Cross-Modality Learning, Alternating
+Iterative Algorithm
+∗Corresponding author.
+Email addresses: liminli@mail.xjtu.edu.cn (Limin Li), zyzhang@zju.edu.cn (Zhenyue Zhang)
+1
+arXiv:2611.38713v1  [cs.LG]  28 Nov 2026
+
+
+1. Introduction
+Attributed graphs, which integrate both the topological connections and multi-
+dimensional attributes of nodes, offer a comprehensive representation of complex
+real-world data and underpin downstream tasks such as node classification, link pre-
+diction, and graph classification.
+Typically, the primary objective in unsupervised
+graph learning is to recover the latent clustering structures from these graphs. Existing
+paradigms, ranging from graph neural networks (GNNs) [1]–[2] to non-parametric feature
+propagation methods like AGC [3], heavily rely on integrating both structural connections
+and attribute features to learn node representations.
+Based on how the two sources are integrated, existing unsupervised graph clustering
+methods can be categorized into two main streams. The first utilizes deep architectures for
+non-linear representation learning: GNNs propagate node attributes through stacked layers
+over topological neighborhoods, with GCN [4] acting as a first-order spectral convolution
+approximation and GAT [5] weighting neighbours by adaptive attention. Despite excelling
+at capturing complex regularities, these deep methods often suffer from structural uninter-
+pretability, high parametric computational overhead, and deep-layer over-smoothing.
+To alleviate the heavy reliance on network parameters and complex training phases,
+the second stream diverges from deep learning, focusing on parameter-free graph filtering
+and low-dimensional subspace recovery. A pioneering representative is AGC [3], which
+utilizes the graph Laplacian matrix to directly smooth node features, offering an elegant,
+unsupervised, and parameter-free clustering methodology. However, directly employing
+the raw observed adjacency matrix A for feature smoothing is highly vulnerable to topo-
+logical distortions. To improve robustness, recent methods such as GCC [6], FGC [7],
+and SAGSC [8] shift their focus toward attribute matrices approximately sampled from
+a low-dimensional subspace, augmenting the raw feature propagation process with tradi-
+tional subspace clustering techniques and enforcing low-rank or sparse regularization on
+the self-expressive matrix.
+Since graphs in practice are rarely clean, robustness has become an active direction
+in its own right; recent designs, for instance, resist unreliable features and edges by cou-
+pling collaborative augmentation with contrastive learning [9]. In these pipelines the two
+modalities are still consumed jointly, and the asymmetry between their reliabilities is not
+exploited.
+The problem addressed by these approaches is, however, distinct from that of
+multi-view subspace clustering (MVSC) [10, 11, 12], which seeks a consensus self-
+representation across multiple homogeneous feature views {X(v)} of the same samples.
+An attributed graph instead couples a single attribute mapping X ∈Rd×n with a pairwise
+adjacency matrix A ∈Rn×n; since A is indexed by sample pairs rather than by features, it
+is not a view in the MVSC sense and cannot be stacked with X. The two modalities are
+moreover corrupted asymmetrically and to different degrees, so that the restoration of one
+2
+
+
+(a) Sparse A
+(b) Attribute (X⊤X)
+(c) Ground truth
+(d) AGC
+(e) FGC
+(f) CML(Ours)
+Figure 1: An illustrative example of CML challenges in a heavily noisy attributed graph.
+from the other must be directed rather than a symmetric fusion of the two sources.
+Both GNNs and the subspace-based graph filtering methods aim to find hidden graph
+structures by combining node features and connections. However, real-world data qual-
+ity is often uneven, meaning either graph edges or node features are heavily corrupted.
+Under these conditions, standard methods fail because they rely on symmetric integration
+strategies and such blind blending allows severe noise from the damaged side to pollute the
+clean one. Consequently, the resulting node embeddings lose clear graphical interpretabil-
+ity and fail to capture true data relationships. To address this, the core challenge hinges on
+decoupling the true topology from heavy noise.
+A motivating example of this challenge and our solution is illustrated in Figure 1. For
+an attributed graph (A, X) generated from a ground-truth cluster structure, Figure 1(a, b)
+plot the heavily noisy adjacency matrix and feature similarity matrix, respectively, while
+Figure 1(c) presents the ideal block-diagonal structure. Standard embedding-based meth-
+ods suffer from mutual noise contamination and fail to maintain structural clarity. For
+instance, the node similarity matrices derived from AGC (Figure 1(d)) and FGC (Fig-
+ure 1(e)) exhibit highly blurred group structures. In contrast, the target graph Z learned
+by our proposed method (Figure 1(f)) successfully prevents mutual interference between
+modalities, recovering a clean, block-diagonal pattern that offers a highly interpretable and
+high-fidelity representation of the underlying clusters.
+In this work, we present a framework of Cross-Modality Learning (CML), a novel
+dual-model approach designed for unsupervised graph learning under heavy noise. The
+CML framework achieves cross-modal mutual restoration through two complementary
+sub-models:
+Attribute-driven CML (A-CML) and Topology-driven CML (T-CML).
+Specifically, when topology is heavily perturbed, A-CML imposes sparse low-rank
+constraints to recover the true clustering alignment by exploiting the uncorrupted subspace
+structures of node attributes. Concurrently, when attributes suffer from severe feature-level
+noise, T-CML utilizes the relatively clean topological connections to cross-modally
+reconstruct the pristine attribute-space clustering.
+Both models resolve their resulting
+nonconvex optimization problems via an alternating iterative scheme equipped with
+proximal truncation operators, backed by a mathematically guaranteed convergence
+analysis. Extensive experiments, including simulation studies under asymmetrical noise
+configurations, evaluations on six benchmark graph datasets against 15 state-of-the-art
+3
+
+
+methods, and extensions to single-input task, demonstrate that our framework consistently
+recovers stable clustering structures under diverse data corruptions.
+2. Related Work
+Attributed graph clustering considers both node features and structural information in
+order to comprehend complex graph data, and the landscape of existing solutions has been
+surveyed in [13].
+The emergence of GNNs led to various approaches that utilize graph encoders to pro-
+duce new graph embeddings. To address the issue of unsupervised learning of graphs, Kipf
+and Welling [14] introduce the Graph Autoencoder (GAE) together with its variational
+counterpart (VGAE), and Wang et al. [15] devise the Marginalized Graph Autoencoder
+(MGAE) for graph clustering via marginalized graph convolutional networks, while ap-
+proaches such as ARGA, ARVGA [16] and AGAE [17] employ adversarial training mech-
+anisms to enhance the discriminative power of sample representations. However, these
+methods are limited to capturing only the two or three hops away neighbours of each node,
+which may result in overlooking the global cluster structure in large graphs. DAEGC [18]
+counters this through deep attention mechanisms, while Simplified Graph Convolution
+(SGC) [19] and Simple Spectral Graph Convolution (S2GC) [20] reduce propagation to
+fixed low-pass filters and to a trade-off between low-pass and high-pass bands, respec-
+tively. A significant drawback is their dependence on pre-training with a clustering-guided
+loss, so that performance becomes contingent on the initial centers, and stacked layers en-
+counter over-smoothing. SDCN [21] and DFCN [22] mitigate the second by learning both
+attribute and structure information, using information transport operations and structure-
+attribute fusion modules, and adaptive graph attention whose coefficients are optimized
+jointly with the clustering objective [23] has been proposed for the same purpose; since
+the attention is estimated from the observed adjacency, the resulting fusion still inherits its
+noise.
+Methods that need no training smooth the attributes directly: AGC [3] applies a low-
+pass filter of the observed adjacency, and FGC [7] shows that such propagation is sim-
+ple yet effective. Smoothing with the raw A is vulnerable to topological distortion, so
+GCC [6], which aligns node representations with reconstructed cluster prototypes, and
+SAGSC [8], which improves efficiency while jointly learning representations and assign-
+ments, place the self-expressive matrix on a low-dimensional subspace estimate with low-
+rank or sparse regularization; this formulation is now referred to as subspace clustering on
+attributed graphs (SCAG) [24]. Non-deep alternatives pursue efficiency through entropy-
+regularized matrix factorization [25] or anchor-based constrained Laplacian rank for large
+graphs [26]. What this line leaves implicit is the graph itself: the self-expressive matrix
+is induced by a filtered representation and never constrained directly. TGL [27] instead
+couples a neighbour graph with a self-expressive graph under a low-rank tensor constraint,
+4
+
+
+but the constraint only asks the two graphs to agree; agreement is weaker than recovery,
+since it does not decide which source to trust when they disagree.
+Recent methods incorporate the clustering objective into representation learning, gen-
+erally assuming that node attributes and graph topology are jointly informative. Graph
+InfoClust (GIC) [28] maximizes intra-cluster mutual information, and newer designs boost
+weakly relevant features while refining the target distribution [29], or regularize the ob-
+served graph through structural entropy so that edges unrelated to clustering are down-
+weighted [30]. These mechanisms act on the representation, on the partition, or on a
+reweighting of the observed adjacency; being designed for relatively clean observations,
+they often deteriorate when both topology and attributes are severely corrupted.
+Taken together, the three lines share one premise: that the two modalities are equally
+trustworthy, that the graph is a by-product of a filtered representation, and that the two
+sources are fused directly rather than through a recovered graph. None of them therefore
+recovers the latent clustering structure hidden beneath heavy perturbations of either modal-
+ity, and most overlook the joint modeling of sparsity, low-rankness, and non-negativity that
+interpretable structures require under noise. In contrast, CML makes the graph itself the
+object of recovery: the relatively clean modality drives the reconstruction of the corrupted
+one, and the framework returns both an embedding matrix for spectral clustering and an
+interpretable weighted graph Z constrained to be sparse, low-rank and non-negative.
+3. Method
+3.1. Problem Statement
+Given an undirected attributed graph G = {A, X} with n nodes, the graph is represented
+by an empirical binary adjacency matrix A = {ai j} ∈Rn×n and a high-dimensional node at-
+tribute matrix X ∈Rd×n. We assume the node representations intrinsically lie on a union of
+K distinct low-dimensional subspaces, whose latent cluster structure is severely corrupted
+by structural anomalies in A.
+In real-world applications, data quality is often heavily noisy between features and
+graphs. Therefore, we study this task under two different bad scenarios. In the first scenario
+(graph-corrupted), the original graph A is very noisy or breaks down, but the node features
+X are relatively clean and reliable. In the second scenario (feature-corrupted), the features
+X contain heavy noise and errors, but a relatively high-quality graph A is well-preserved.
+How to solve both conflicting problems within a single, unified model is the main challenge
+of this work.
+3.2. A Direct Extension of SLSA [31] to Graph Topology and Attributes
+An ideal graph of data points with K-classes should be nonnegative, symmetric and
+positive semi-definite with rank K and have at most η = P
+k n2
+k nonzero entries, where {nk}
+are the sizes of the classes. Motivated by the structure of ideal graphs, the SLSA method
+5
+
+
+[31] aims to refine a given matrix A of n samples or objects {xi} to a sparse and symmetric
+matrix Z near A such that the refined graph Z has at most η of nonzero entries with an
+estimated number η, and it approximates a positive semi-definite with rank equal to the
+class number K. The sparsity level η of Z is roughly estimated, depending on K and n.
+SLSA solves the sparse problem
+minZ,U
+ f(Z; A) + θ∥Z −UU⊤∥2
+F
+	,
+s.t.
+Z ≥0, ∥Zoff∥0 ≤η, U⊤U = IK
+(1)
+with a loss function f(Z; A) of Z to A to obtain an refined graph Z, where ∥Zoff∥0 is the
+number of nonzero off-diagonals in Z. In this model, the orthonormal matrix U has K
+columns, and hence, the approximation between Z and UU⊤with a small error ∥Z−UU⊤∥2
+F
+implicitly imposes the constraints of positive semi-definition and rank K on the refined
+matrix Z. Furthermore, due to the explicit sparse structure of Z, the approximation of UU⊤
+to Z also asks a clustered structure of the rows of U, as that in the spectral methods for
+graph cutting. The sparsity of Z is directly imposed by the limit of its nonzero entries:
+∥Zoff∥0 ≤η, where ∥· ∥0 defines the off-diagonal cardinality of a matrix.
+For computation, A should be previously rescaled as A :=
+√
+K
+∥A∥F Ato match Z, or equiva-
+lently UU⊤in magnitude since ∥UU⊤∥F =
+√
+K. The loss function could be f1 = ∥Z −A∥1
+or f2 = ∥Z −A∥2
+F, or the sparse forms
+f (s)
+1
+=
+X
+(i,j)∈Ω
+|zi j −ai j|, f (s)
+2
+=
+X
+(i, j)∈Ω
+(zi j −ai j)2,
+where Ωis the intersection of index sets of nonzero Z and A. The sparse forms are more
+suitable to a relative dense graph A. η is an estimated integer of the off-diagonal cardinality
+of an ideal graph of the latent classes, for example, η = K( n
+K)2 −n, where n
+K is the average
+size of the K classes. SLSA is not sensitive to the estimated sparsity level η.
+SLSA works well when the adjacency matrix A has relatively evident class information.
+It can also help to increase the efficiency of many clustering algorithms for data analysis
+such as nonlinear dimensional reduction, unsupervised learning, or multi-view learning.
+However, it is expected that SLSA may lose its efficiency if the class information of the
+adjacency matrix is very weak as reported in [31].
+The attribute vectors X = {xi} equipped in the graph nodes of A may provide auxiliary
+information of classes. Combining the auxiliary information may improve the adjacency
+A. For instance, construct a graph G(X) from X and combine it with A by a convex combi-
+nation of A and G(X),
+At = t A
+∥A∥F
++ (1 −t) G(X)
+∥G(X)∥F
+(2)
+with a suitable parameter t ∈[0, 1]. Then, apply SLSA on At, together with optimizing t in
+the SLSA model. This idea leads to a slightly modified SLSA model
+minZ,U,t
+ f(Z; At) + α∥Z −UU⊤∥2
+F
+	, s.t.Z ≥0, ∥Zoff∥0 ≤η, U⊤U =IK, 0≤t≤1
+(3)
+6
+
+
+for refining the weak graph A.
+The matrix G(X) could be a neighborhood graph of the attribute vectors {xi} without
+any structures of X, as in spectral projection methods. Under the assumption that node
+attributes approximately lie in a union of low-dimensional subspaces, subspace learning
+techniques can be employed to extract the class information in the two steps: (a) obtain a
+coefficient matrix C by solving the following optimization problem:
+min
+C ∥X −XC∥2
+F + ζ∥C∥1,
+and (b) construct the attribute-induced graph G(X) = 1
+2
+ |C|+|C|⊤. This approach is denoted
+as SLSA(t) in the numerical experiments reported later.
+3.3. Framework of Cross-Modality Learning (CML)
+SLSA(t) is a two-phase approach, directly combining the techniques for graph refine-
+ment and subspace learning. In this work, we aim to generalize the SLSA by combining
+the key idea of self-representation in subspace learning with the technique of SLSA in a
+more effective way. We assume that
+1. either the sparse adjacency matrix A or the attribute matrix X is highly noisy,
+2. the attribute points approximately lie on distinct subspaces that match the classes
+behind the adjacency matrix.
+Existing joint graph learning methods usually adopt a fixed, unilateral mapping
+pipeline.
+When the anchored data domain is inherently noisy, these rigid models
+inevitably suffer from severe performance decay.
+To break this learning barrier, we propose a framework of Cross-Modality Learning
+(CML) for robust clustering based on a heavily noisy graph and the node-equipped at-
+tributes. The core idea of CML is to treat joint subspace learning not as a static one-way
+pipeline, but as a flexible control system driven dynamically by data quality. By introduc-
+ing cross-domain alignment within a concise three-term meta-model, our framework routes
+information bidirectionally: forward information propagation for graph topology recovery,
+and backward regularizing propagation for feature representation denoising.
+To achieve this bidirectional mechanism, we organize the global objective function of
+CML into three explicit functional components:
+• Topology Domain Regulating Term (MTop): This component governs the forma-
+tion of the target graph Z. It manages the proximity to the empirical graph template
+A and applies spectral graph theory via an orthogonal indicator matrix U to carve out
+a clean, block-diagonal clustering skeleton for Z as SLSA.
+• Attribute Domain Regulating Term (MAttr): This component constrains a self-
+representation matrix C of X. It captures the continuous manifold structure from the
+raw features X via a secondary indicator matrix V to retrieve feature-level clusters.
+7
+
+
+• Cross-Domain Manifold Alignment Term: This term acts as the bridge connecting
+the two distinct fields. By utilizing a continuous projection operator T (·), it forces
+the algebraic self-representation matrix C and the geometric target graph Z to align
+in a shared space, ensuring seamless cross-domain synergy.
+By assembling these three physical building blocks, we formalize the global objective
+function of the CML framework as follows:
+min
+C,Z,U,V
+MTop(Z, A, UU⊤) + MAttr(X,C, VV⊤) + γ∥Z −T (C)∥2
+F
+(4)
+s.t.
+Z ≥0,
+∥Zoff∥0 ≤η,
+U⊤U = IK,
+V⊤V = IK,
+where the constraints are the same as SLSA.
+In the following subsections, we demonstrate how this generalized framework naturally
+degenerates into two symmetric operational models based on data fidelity.
+3.4. Attribute-driven CML (A-CML)
+In this section, we consider the scenario where the observed graph A is heavily cor-
+rupted, while the node attributes X are relatively clean and reliable.
+For the highly noisy graph topology, the topology domain focuses on recovering the
+graph template A under a low-rank manifold constraint:
+MTop(Z, A, UU⊤) = ∥Z −A∥2
+F + β∥Z −UU⊤∥2
+F,
+(5)
+with Z ≥0,∥Zoff∥0 ≤η and U⊤U = IK. This is the objective function of the graph re-
+finement approach SLSA. Since we assume A is heavily corrupted, Z cannot be accurately
+recovered by relying on the topology domain alone in this case. The relatively clean at-
+tribute matrix X must be leveraged to guide and improve this recovery process.
+For the attribute domain, when the features are noise-free, previous studies [32, 33,
+34] pointed that the self-representation matrix C for X = XC should have a rank equal
+to the sum of dimensions of these subspaces that the feature points lie to guarantee the
+subspace recovery, and the diagonal entries of C should be nonzero but relatively small to
+guarantee the connection of C within class [35]. Theoretically, in the noise-free case, the
+representation matrix C for the self-representation X = XC is not unique and each feasible
+C has the representation [35]
+C(T) = VV⊤+ V⊥T
+(6)
+for an arbitrary matrix T, where V is an orthogonal basis matrix of the row space of X,
+giving X = X(VV⊤), and V⊥is an orthogonal complement of V. The basic technique
+8
+
+
+proposed in [35] for subspace learning looks for a representation matrix C(T) by solving
+the problem
+min
+T,Ω∥Ω⊙C(T)∥1 + λ
+2∥diag(C(T))∥2
+2,
+(7)
+where diag(C(T)) is the vector of diagonals of C(T), Ωis a indicator matrix of an estimated
+index set between different classes and ⊙means the Hadamard product of two matrices.
+We integrate subspace learning into the SLSA model (1), taking two modifications on
+(7). First, we relax the exact representation C(S ) in (6) to an approximate C with an error
+∥X −XC∥2
+F as small as possible. Second, we relate the indication matrix of active set to its
+implicit restriction by the penalty term ∥C −VV⊤∥2
+F. That is,
+MAttr(X,C, VV⊤) = α ∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + λ∥diag(C)∥2
+F,
+(8)
+subject to V⊤V = IK. The third term penalized by λ is used to suppress the trivial self-
+representation where each node simply reconstructs itself.
+Finally, for the cross-domain alignment, because the empirical graph A is heavily cor-
+rupted, a good subspace representation matrix C must act as a "graph builder". Since Z
+should be nonnegative and symmetric, we make use of the nonnegative symmetric form
+S +(C) =
+1
+2
+ |C| + |C|⊤ of solution C to push forward and actively reconstruct the graph
+space. Note that, in SLSA, the input matrix A has been rescaled to have norm ∥A∥F =
+√
+K,
+equal to the norm of ∥UU⊤∥F. Z is implicitly scaled as the same norm in magnitude as
+UU⊤.
+These two objective functions are linked by a penalty term like ∥Z −T (C)∥2
+F with
+T (C) = sS +(C), where s balances the scales of Z and S +(C), which leads to the Attribute-
+driven CML (A-CML) model:
+min
+C,Z,U,V{∥Z −A∥2
+F + β∥Z −UU⊤∥2
+F + γ∥Z −sS +(C)∥2
+F + α∥X−XC∥2
+F + β∥C −VV⊤∥2
+F
++ λ∥diag(C)∥2
+F},
+s.t. Z ≥0, ∥Zoff∥0 ≤η, U⊤U = IK, V⊤V = IK.
+(9)
+Here, the model utilizes relatively high-quality features X to generate a robust coefficient
+matrix C. Through the alignment term, these feature relationships are pushed forward into
+the graph domain to actively repair missing links and prune spurious edges in the corrupted
+template A.
+3.5. Topology-driven CML (T-CML)
+We now consider the branch of CML: Topology-driven CML (T-CML), which ad-
+dresses a scenario opposed to that of A-CML. In this regime, the node attributes X are
+assumed to be severely contaminated by environmental noise, whereas the empirical graph
+9
+
+
+A serves as a reliable prior topology. This scenario is highly common in real-world appli-
+cations, as collecting high-dimensional attributes is often more error-prone and complex
+than recording structural connections.
+Under this uneven data quality, letting the heavily noisy features X guide the graph
+structure as done in A-CML would mislead the model and propagate errors into the target
+graph. To avoid this, T-CML uses a backward denoising mechanism, where the relatively
+reliable structural information from A is passed backward into the attribute space, acting as
+a geometric guide to clean up the feature representation noise. As a result, the three terms
+of our CML framework are designed as follows.
+First, for the topology domain regulating term, since the empirical graph A is relatively
+reliable, the target graph Z is forced to be close to A:
+MTop = ∥Z −A∥2
+F.
+(10)
+Different from A-CML, we omit the low-rank constraint ∥Z −UU⊤∥2
+F here, because the
+high-quality graph A already provides a relatively reliable cluster structure for Z.
+Second, for the attribute domain regulating term, similarly to A-CML, the T-CML
+model also uses a subspace self-representation to capture feature structures, guided by
+an orthogonal matrix V:
+MAttr = α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + λϕ(C),
+(11)
+where ϕ(C) is the self-loop normalization to avoid trivial self-reconstruction. Unlike A-
+CML, which uses dual-layer low-rank constraints on both Z and C to handle a noisy graph,
+T-CML places the low-rank clustering constraint only on the coefficient matrix C to directly
+clean up the heavy noise in features X.
+Third, for the cross-domain alignment term, different from A-CML, the goal shifts
+from fixing a bad graph to cleaning up noisy features. Since the empirical graph A is
+reliable but the features X are noisy, we drop the complex forward operator T (·) and use
+a direct identity mapping. This allows the clean structure from the topology domain to
+flow backward and filter out noise in the feature representation matrix C. Driven by this
+mechanism, the alignment term forces direct proximity between the continuous matrix C
+and the discrete matrix Z:
+MAlign = ∥C −Z∥2
+F.
+(12)
+Through this formulation, the target graph Z, which matches the reliable graph A, pulls
+the noisy representation C to follow the correct cluster boundaries. Furthermore, because
+the non-negativity of Z passes directly to C through this alignment, we can safely use
+the simple trace form ϕ(C) = 2tr(C) without extra non-negative constraints on C. By
+assembling these components, we arrive at the formulation of the T-CML model:
+min
+Z,C,V{α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + 2λtr(C) + ∥Z −A∥2
+F + γ∥C −Z∥2
+F}
+s.t. Z ≥0, ∥Zoff∥0 ≤η, V⊤V = IK.
+(13)
+10
+
+
+Although Eq. (13) faithfully fits our CML framework, jointly optimizing ∥Z −A∥2
+F
+and ∥C −Z∥2
+F introduces a subtle computational latency during alternating optimization
+iterations. Geometrically, in the matrix manifold defined by the Frobenius norm, minimiz-
+ing the distance gaps in both ∥Z −A∥F and ∥C −Z∥F implicitly caps the upper bound of
+∥C −A∥F via the triangle inequality (i.e., ∥C −A∥F ≤∥C −Z∥F + ∥Z −A∥F). To simplify
+the optimization, we rewrite the formulation into a simplified problem:
+min
+Z,C,V
+α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + 2λtr(C) + ∥C −A∥2
+F + γ∥C −Z∥2
+F
+	
+s.t. Z ≥0, ∥Zoff∥0 ≤η, V⊤V = IK.
+(14)
+4. Algorithms
+4.1. Solution of the A-CML model
+The minimization problem (9) can be solved by alternately optimizing one of the vari-
+ables C, Z, U, V, each of the subproblems has a closed-form solution shown below.
+Update U and V given Z and C: The subproblem of optimizing U is
+min
+U ∥Z −UU⊤∥2
+F,
+s.t. U⊤U = IK,
+(15)
+while optimizing V is equivalent to solving
+min
+V ∥C −VV⊤∥2
+F,
+s.t. V⊤V = IK,
+(16)
+similarly. Optimal solutions of these two problems are given by the K eigenvectors corre-
+sponding to K largest eigenvalues of Z and the symmetric part sym(C) = (C + C⊤)/2 of C,
+respectively. In the form of eigen-equation,
+ZU = UΛZ,
+sym(C)V = VΛC
+with the diagonal matrices ΛZ and ΛC of the eigenvalues of Z and sym(C), respectively.
+Update C given Z: The subproblem of optimizing C is
+min
+C {γ∥Z −sS +(C)∥2
+F + α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + λ∥diag(C)∥2
+F}.
+Since C is approximately symmetric,
+∥Z −sS +(C)∥F ≈∥Z −s|C|∥F = ∥Z −sC ⊙sgn(C)∥F.
+We release the sign function of C by the sign function of a previously estimated matrix of
+C, which yields
+min
+C {γ∥Z −sC ⊙sgn(C)∥2
+F + α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + λ∥diag(C)∥2
+F}.
+11
+
+
+Slightly modifying the objective function above by fixing the sign matrix sgn(C) to
+sgn(Cprev) for simplifying computation, its KKT condition for optimal solutions is
+GC + λ diag(C) = W,
+where G = αX⊤X + (β + γs2)I and W = αX⊤X + βVV⊤+ γsZ ⊙sgn(Cprev). Let M =
+G−1, N = G−1W. This equation is equivalent to
+C + λM diag(C) = N.
+Since the diagonals of C can be previously determined by diagonals mii and nii of M and
+N as cii =
+nii
+1+λmii,
+C = N −M diag
+
+n11
+λ−1 + m11
+, . . . ,
+nnn
+λ−1 + mnn
+
+.
+(17)
+Update Z given U and C: When C fixed, we compute S +(C) and set s =
+√
+K
+∥S +(C)∥F , the
+optimization of Z,
+min
+Z
+∥Z −A∥2
+F + β∥Z −UU⊤∥2
+F + γ∥Z −sS +(C)∥2
+F}
+s.t.Z ≥0, ∥Zoff∥0 ≤η
+(18)
+is an application of SLSA with a combination of ∥Z −A∥2
+F and ∥Z −sS +(C)∥2
+F. The op-
+timal nonnegative and sparse Z is component-wisely determined as follows. At first, we
+determine the optimal solution without the sparse and nonnegative restriction as
+ˆZ = (A + γsS +(C) + βUU⊤)
+1 + β + γ
+.
+If the sparsity constraint is not taken into account, (18) has the optimal solution with entries
+zi j = ˆz+
+i j = max(ˆyij, 0). The objective value is given by ϕi j(ˆz+
+i j) = max(−sgn(ˆzi j)ˆz2
+i j, 0). The
+sparsity constraint ∥Zoff∥0 ⩽η requires choosing some values of ˆz+
+i j to vanish, which could
+cause a minimal increase of the corresponding value in the objective function. Specifically,
+reducing ˆz+
+ij to 0 will increase ϕij(ˆz+
+i j) to ϕi j(0) with the gap
+ϕij(0) −ϕij(ˆz+
+ij) = max(sgn(ˆzi j)ˆz2
+i j, 0) = (ˆz+
+i j)2,
+i , j.
+Therefore, the optimal strategy is to set those ˆz+
+i j to zero that correspond to the smallest
+gaps, while retaining those with the largest. If ˆZ+ = (ˆz+) is η-separable, that is, its η-th
+largest value is strictly larger than (η + 1)-th largest value, the optimal support set Ωη for
+Z can be chosen as the indices of the η largest off-diagonal values in ˆZ+. The optimal Z is
+then obtained via a truncation operator Tη:
+Z = Tη( ˆZ+) =
+
+ˆz+
+i j
+if (i, j) ∈Ωη;
+0
+otherwise.
+(19)
+To sum up, the closed-form solution of Z of (18) is
+Z = Tη
+ A + βUU⊤+ γsS +(C)+
+1 + β + γ
+
+.
+(20)
+12
+
+
+Algorithm 1 Attribute-driven CML (A-CML)
+Input: symmetric adjacency matrix A ∈Rn×n, feature matrix X ∈Rd×n, group number K,
+parameter α, β, γ, λ, η, tolerance τ, max iterations maxiter
+Output: Z, solution of Eq. (9)
+1: Preprocessing: A :=
+√
+K
+∥A∥F A and X :=
+√
+K
+∥X∥F X.
+2: Initialization: Z = 0, C = A, s = 1.
+3: for k = 1, . . . , maxiter do
+4:
+Set Zprev = Z;
+5:
+Update V and C:
+6:
+Compute V by the top-K eigenvectors of C+C⊤
+2
+;
+7:
+W = αX⊤X + βVV⊤+ γs(Z ⊙sign(C));
+8:
+M = (αX⊤X + (β + γs2)I)−1,
+N = MW;
+9:
+Compute ci =
+Nii
+1+λMii,C = N −λMdiag(c1, · · · , cn) ;
+10:
+Compute S +(C) = (|C| + |C|⊤)/2.
+11:
+Update Z and U:
+12:
+Compute U by the top-K eigenvectors of Z;
+13:
+Update Z = Tη
+ (A+βUU⊤+γsS +(C))+
+1+β+γ
+
+.
+14:
+Update scale s:
+s =
+√
+K/∥S +(C)∥F
+15:
+Stopping check: if ∥Z −Zprev∥F ≤τ, break
+16: end for
+17: return Z
+4.2. Solution of the T-CML model
+The optimization problem (14) could be solved by alternating iterations which optimize
+V, C and Z alternately in the objective function
+Ft(Z,C, V) =∥C −A∥2
+F + α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F + γ∥Z −C∥2
+F + 2λtr(C)
+through the following three sub-problems:
+Vk+1 = arg min
+V Ft (Zk,Ck, V)
+s.t. V⊤V = IK
+(21a)
+Ck+1 = arg min
+C Ft (Zk,C, Vk+1)
+(21b)
+Zk+1 = arg min
+Z
+Ft (Z,Ck+1, Vk+1)
+s.t. Z ≥0, ∥Zoff∥0 ≤η.
+(21c)
+The first subproblem (21a) is to solve
+min
+V⊤V=IK ∥Ck −VV⊤∥2
+F,
+(22)
+13
+
+
+where Ck is initially set as C0 = A. Similar to (15), its solution is given by the top K
+eigenvectors of Ck corresponding to the K largest eigenvalues.
+The second subproblem (21b) is to solve the unconstrained problem
+min
+C
+{∥C −A∥2
+F + α∥X −XC∥2
+F + β∥C −Qk+1∥2
+F + γ∥Zk −C∥2
+F + 2λtr(C)},
+where Qk+1 = Vk+1V⊤
+k+1. The optimal solution can be obtained by gradient descent algo-
+rithm based on the gradient
+∇CFt(Zk,C, Vk+1) = 2[(1 + β + γ)I + αX⊤X]C −2(A + αX⊤X + βQk+1 + γZk −λI),
+or by the closed form solution ∇CFt(Zk,C, Vk+1) = 0 with
+Ck+1 = (1 + β + γ)I + αX⊤X−1 (A + αX⊤X + βQk+1 + γZk −λI)
+(23)
+The third subproblem (21c) is to solve the optimization problem:
+min
+Z ∥Z −Ck+1∥2
+F
+s.t. Z ≥0, ∥Zoff∥0 ≤η.
+(24)
+Similar to (18), the optimal solution is given by
+Zk+1 = Tη(C+
+k+1) =
+
+c+
+i j
+if (i, j) ∈Ωη;
+0
+otherwise .
+(25)
+provided C+
+k+1 is η-separable.
+4.3. Fast-CML
+The computational complexity of CML is mainly due to the computation of high-
+dimensional matrix inverse in Equation (23) and the truncation of the large matrix C in
+Equation (25). Here, for very large graphs, we propose a feasible large-scale method Fast-
+CML, which makes use of landmark nodes as inspired by the other large-scale approach in
+[36]. The m landmark nodes are first obtained by cluster centers of K-means on all sam-
+ples, and H ∈Rd×m denotes the attribute features for these m landmarks. For large-scale
+problem, we first denoise the subgraph with adjacency matrix ˆA ∈Rm×n which connects
+the whole n nodes and the m landmark nodes, with the following Fast-CML model,
+min
+ˆZ,U1,U2
+∥ˆZ −ˆA∥
+2
+F + α∥X −H ˆZ∥
+2
+F + β∥ˆZ −U1U2∥
+2
+F,
+s.t. ˆZ ≥0,
+(26)
+where U1 ∈Rm×K, U2 ∈RK×n. The optimal ˆZ ∈Rm×n clarifies the graph between the
+landmarks nodes and all nodes. Based on this subgraph, the refined whole graph Z is
+reconstructed by Z = ˆZ⊤ˆZ. For node clustering, we use a Spectral Clustering-like strategy,
+14
+
+
+Algorithm 2 Topology-driven CML (T-CML)
+Input: symmetric adjacency matrix A ∈Rn×n, feature matrix X ∈Rd×n, group number K,
+parameter α, β, γ, η, tolerance τ, max iterations maxiter
+Output: Z, solution of Eq. (14)
+1: Filter X and rescale A :=
+√
+K
+∥A∥F A and X :=
+√
+K
+∥X∥F X.
+2: Initialization: Z = 0,C = A.
+3: for k = 1, . . . , maxiter do
+4:
+Compute K largest eigenvectors {vi} of Ck and set Vk+1 = [v1, . . . , vK].
+5:
+Compute the dense graph Ck+1 by Eq. (23).
+6:
+Compute Zk+1 as Eq. (25).
+7:
+Set k = k + 1.
+8:
+if ∥Zk+1 −Zk∥F/∥Zk∥F < τ then
+9:
+break
+10:
+end if
+11: end for
+12: Return Z = Zk
+which first computes the eigenvectors of Z corresponding to its largest K eigenvectors,
+and then applies k-means on these eigenvectors. Note that, one doesn’t need to compute
+Z explicitly, since finding the eigenvectors of Z is equivalent to computing the singular
+vectors of ˆZ.
+The optimization (26) could be similarly solved by alternating iterations, and in each
+iteration, we compute U1, U2, ˆZ, ˆH sequentially by:
+
+U1 = ˆZU⊤
+2 (U2U⊤
+2 )−1
+U2 = (U⊤
+1 U1)−1U⊤
+1 ˆZ
+ˆZ = {((β + 1)Im + αH⊤H)−1( ˆA + αH⊤X + βU1U2)}+
+H = X ˆZ⊤( ˆZ ˆZ⊤)−1.
+(27)
+The computational complexity of the Fast-CML is
+O(mnK) + O(mnK) + O(mnd) + O(mnd) = O(mnd).
+5. Computational Complexity
+In this section, we provide a computational complexity analysis for both A-CML and
+T-CML. We explicitly account for the number of dominant matrix operations, such as low-
+rank multiplications (O(n2K)), feature-related products (O(n2d)), and sorting operations
+(O(n2 log n)), allowing a more accurate comparison of their practical efficiency.
+15
+
+
+5.1. Complexity of A-CML
+Updating U, V. Computing the top-K eigenvectors of Z and the symmetric part of C
+to obtain U and V requires two eigen-decompositions, with a complexity of 2 · O(n2K).
+Updating C. The update of C involves several matrix operations. First, the matrix
+X⊤X is computed with a complexity of O(n2d), which can be precomputed once before
+the iterations. Next, the low-rank matrix VV⊤is constructed with a cost of O(n2K), and
+the Hadamard product Z ⊙sign(Cprev) is evaluated with complexity O(n2). Based on these
+quantities, the matrices G = αX⊤X +(β+γs2)I and W = αX⊤X +βVV⊤+γsZ ⊙sign(Cprev)
+are formed.
+When the number of nodes n is large, computing M = G−1 resulting in a computational
+complexity of O(n3). To handle large-scale data, from the well-known Woodbury matrix
+identity, we could obtain a cheaper way to compute the inverse:
+cI + αX⊤X−1 = 1
+c I −1
+c2 X⊤
+ 1
+αId + 1
+c XX⊤
+!−1
+X
+(28)
+This step mainly involves matrix multiplications resulting in a complexity of 2·O(n2d), to-
+gether with the inversion of a d ×d matrix, which requires O(d3) operations. Subsequently,
+the matrix N = MW is computed, incurring an additional O(n2d) cost.
+Finally, the solution of C is obtained via a diagonal correction as
+C = N −M diag
+
+n11
+λ−1 + m11
+, . . . ,
+nnn
+λ−1 + mnn
+
+.
+(29)
+This step requires multiplying M with a diagonal matrix, which costs O(n2).
+Computing S +(C) and updating the scale s. The symmetric matrix S +(C) is com-
+puted as S +(C) = (|C| + |C|⊤)/2, which involves elementwise absolute value and matrix
+addition operations with a total complexity of O(n2). The scale parameter is updated as
+s =
+√
+K/∥S +(C)∥F, where the Frobenius norm requires O(n2) operations.
+Updating Z. The update of Z involves combining multiple dense matrices followed by
+a truncation operation as
+Z = Tη
+ A + βUU⊤+ γsS +(C)+
+1 + β + γ
+
+.
+(30)
+Specifically, Z is computed by first forming the low-rank matrix UU⊤, which requires
+O(n2K) operations, and then aggregating it with A and S +(C) through matrix additions with
+cost O(n2). Finally, the truncation operator Tη requires sorting the entries of the matrix and
+incurs a computational cost of O(n2 log n).
+In summary, the per-iteration complexity of A-CML is
+O n2(K + d + 1 + log n).
+16
+
+
+5.2. Complexity of T-CML
+Updating U. Computing the top-K eigenvectors of Ck requires O(n2K).
+Updating C. Similar to A-CML, using the Woodbury matrix identity, the matrix inver-
+sion in
+Ck+1 = (1 + β + γ)I + αX⊤X−1 (A + αX⊤X + βQk+1 + γZk −λI),
+(31)
+can be computed efficiently. The dominant cost comes from matrix multiplications result-
+ing in a complexity of 2 · O(n2d), together with the inversion of a d × d matrix, which
+requires O(d3) operations
+Updating Z. The update of Z requires selecting the top-η entries from C+
+k+1, which
+involves sorting O(n2 log n).
+In summary, the per-iteration complexity of T-CML is O n2(K + d + log n).
+6. Convergence Analysis
+We analyze the convergence properties of the proposed algorithm for A-CML. Specif-
+ically, we establish the convergence of the objective sequence {F(Zk,Ck, Uk, Vk)}, the se-
+quences {Zk} and {Ck}, as well as the orthogonal projection sequences {UkU⊤
+k } and {VkV⊤
+k }.
+Moreover, we show that any accumulation point of {Zk,Ck, Uk, Vk} satisfies the optimality
+conditions under certain conditions. We denote the objective function of A-CML as
+Fa(Z,C, U, V) = ∥Z −A∥2
+F + β∥Z −UU⊤∥2
+F + α∥X −XC∥2
+F
++ γ∥Z −sS +(C)∥2
+F + β∥C −VV⊤∥2
+F + λ∥diag(C)∥2
+F.
+(32)
+We first obtain the KKT conditions for the optimization problem (9) in the following
+Lemma.
+Lemma 1. The KKT conditions of the optimization problem (9) are given as follows. There
+exists a nonnegative matrix Σ ≥0 such that
+Σ = 2(Z −A) + 2β(Z −UU⊤) + 2γ(Z −sS +(C)),
+(33)
+with complementary condition Σ ⊙Z = 0, and
+0 ∈2αX⊤(XC −X) + 2β(C −VV⊤) + 2λ(diag(C)) −2γs ∂|C| ⊙(Z −sS +(C)),
+(34)
+ZU = U diag(λ1(Z), . . . , λK(Z)),
+(35)
+sym(C)V = V diag(λ1(C), . . . , λK(C)),
+(36)
+Z = Tη((A + βUU⊤+ γsS +(C))+
+1 + β + γ
+),
+(37)
+17
+
+
+Proof. The feasible set induced by the sparsity constraint ∥Zoff∥0 ≤η can be represented
+as a finite union of subsets, each corresponding to a fixed support set of nonzero entries.
+Consequently, the analysis can be restricted to each subset individually, where the support
+is fixed. Under a given support, the problem reduces to a constrained optimization problem
+involving only nonnegativity and orthogonality constraints, for which the KKT conditions
+can be derived.
+The Lagrangian function of the optimization problem is
+L(Z,C, U, V, HU, HV, Σ) = F(Z,C, U, V)−⟨Σ, Z⟩+⟨H, U⊤U−IK⟩+⟨J, V⊤V−IK⟩,
+(38)
+where H, J and Σ ≥0 are Lagrange multipliers for the orthogonality and nonnegativity
+constraints, respectively.
+(1) Optimality condition with respect to Z.
+Fixing C, U, V, the derivative of L with respect to Z gives
+∂L
+∂Z = 2(Z−A)+2β(Z−UU⊤)+2γ(Z−sS +(C))−Σ = 0.
+Introducing the nonnegative multiplier Σ ≥0 for the constraint Z ≥0, the KKT condition
+is Σ = 2(Z−A)+2β(Z−UU⊤)+2γ(Z−sS +(C)), together with the complementary slackness
+condition Σ ⊙Z = 0, which yields (33).
+(2) Optimality condition with respect to C.
+The terms in the Lagrangian (38) that depend on C are
+α∥X−XC∥2
+F+β∥C−VV⊤∥2
+F+λ∥diag(C)∥2
+F+γR(C),
+where R(C) = ∥Z −sS +(C)∥2
+F = P
+i, j
+
+Zi j −s
+2
+ |Ci j| + |C ji|2 . The subgradient of R(C) with
+respect to an entry Cpq can be derived by observing that Cpq contributes to both S +(C)pq
+and S +(C)qp. More precisely, by the definition of S +(C), we have
+∂S +(C)i j
+∂Cpq
+= 1
+2
+ δipδ jq + δiqδ jp
+ · ∂|Cpq|,
+where δij is the Kronecker delta, equal to 1 if i = j and 0 otherwise. Here ∂|Cpq| is the
+sub-differential of the absolute value given by
+∂|Cpq| =
+
+1,
+Cpq > 0,
+[−1, 1],
+Cpq = 0,
+−1,
+Cpq < 0.
+Substituting this into element-wise derivative of R(C) gives
+∂R(C)
+∂Cpq
+=−2s
+X
+i,j
+(Zij−sS +(C)ij)∂S +(C)i j
+∂Cpq
+=−s
+h
+(Zpq−sS +(C)pq) + (Zqp−sS +(C)qp)
+i
+·∂|Cpq|.
+18
+
+
+Finally, by the symmetry of Z and S +(C), the sub-gradient can be compactly expressed in
+matrix form as
+∂CR(C) = −2s(Z −sS +(C)) ⊙∂|C|,
+where ∂|C| denotes the element-wise sub-differential of |C|. Combining this with the gra-
+dients of the smooth terms, the optimality condition with respect to C is
+0 ∈2αX⊤(XC −X) + 2β(C −VV⊤) + 2λ(diag(C)) −2γs (Z −sS +(C)) ⊙∂|C|,
+which coincides with (34).
+(3) Optimality condition with respect to U and V.
+For U, the first-order optimality condition is
+∇UL = −4β(Z −UU⊤)U + 2UH = 0,
+where H ∈RK×K is a symmetric matrix. Rearranging the above equation, we get
+ZU = U
+
+IK + 1
+2βH
+
+= U ˜H,
+where ˜H = IK + 1
+2βH is symmetric. Hence, ˜H admits an eigen-decomposition ˜H = GΛG⊤,
+with orthogonal G and diagonal Λ = diag(λ1, . . . , λK). Letting ˆU = UG, we obtain Z ˆU =
+ˆUΛ, which shows that the columns of ˆU are eigenvectors of Z. Therefore, U consists of
+the K largest eigenvectors of Z, yielding (35).
+Similarly, for V, the optimality condition is
+∇VL = −4β(sym(C) −VV⊤)V + 2VJ = 0,
+with symmetric sym(C) = (C+C⊤)/2 and J. Similarly, V consists of the top-K eigenvectors
+of sym(C), yielding (36).
+Finally, the truncation operator Tη implicitly encodes the combinatorial sparsity con-
+straint by selecting the optimal support, allowing the KKT analysis to be conducted on a
+fixed support set without explicitly handling the L0 sparse constraint. For each support,
+the optimal solution coincides with the projection of an unconstrained solution onto the set
+of matrices with at most η nonzero off-diagonal entries. This projection can be compactly
+expressed via the truncation operator Tη. Therefore, the optimal Z satisfies
+Z = Tη( ˆZ) = Tη((A + βUU⊤+ γsS +(C))+
+1 + β + γ
+),
+where ˆZ denotes a stationary point satisfying the KKT conditions of the problem without
+the sparsity constraint.
+This completes the proof.
+19
+
+
+Theorem 1. Let {Zk,Ck, Uk, Vk} be generated by the algorithm A-CML, and let
+Pk = UkU⊤
+k , Qk = VkV⊤
+k . Then the following statements are true.
+(a) The sequence {Fa(Zk,Ck, Uk, Vk)} converges.
+(b) If λK(Z∗) > λK+1(Z∗) for any accumulation point Z∗of {Zk}, the matrix sequence
+{Pk −Pk+1} converges to zero. Similarly, if λK(C∗) > λK+1(C∗) for any accumulation
+point C∗of {Ck}, {Qk −Qk+1} converges to zero.
+(c) If {Pk} has an isolated accumulation point P∗= U∗U⊤
+∗and λK(Z∗) > λK+1(Z∗) for
+any accumulation point Z∗of {Zk}, Pk converges to P∗. If {Qk} has an isolated accu-
+mulation point Q∗= V∗V⊤
+∗and λK(C∗) > λK+1(C∗) for any accumulation point C∗of
+{Ck}, Qk converges to Q∗and {Ck} converges. Thus, { ˆZk} converges. Furthermore, if
+ˆZ∗= limk→∞ˆZk is η-separable, then {Zk} converges to Tη( ˆZ+
+∗).
+(d) Any accumulation point (Z∗,C∗, U∗, V∗) of the sequence {(Zk,Ck, Uk+1, Vk+1)} satisfies
+the KKT conditions of (9) if λK (Z∗) > λK+1 (Z∗) and λK (C∗) > λK+1 (C∗).
+Proof. The whole proof consists of four parts corresponding to the four results.
+Part (a). The alternating optimization of subproblems (15)–(18) ensures the monotonic
+decrease of the objective function:
+F(Zk,Ck, Uk, Vk) ≥F(Zk,Ck, Uk+1, Vk) ≥F(Zk,Ck, Uk+1, Vk+1)
+≥F(Zk,Ck+1, Uk+1, Vk+1) ≥F(Zk+1,Ck+1, Uk+1, Vk+1).
+(39)
+Since F is non-negative and monotonically decreasing, its convergence is guaranteed.
+Part (b). At each iteration, Pk and Qk are the top-K eigenvectors of Zk and Ck, respec-
+tively. Following Lemma 4.1 in SLSA [31], if any accumulation point Z∗(or C∗) satisfies
+the spectral gap condition λK(·) > λK+1(·), it follows that Pk−Pk+1 →0 (or Qk−Qk+1 →0).
+Part (c). Since the condition in (b) holds, we have {Pk −Pk+1} →0 and {Qk −Qk+1} →
+0. Because {Pk} and {Qk} have their isolated accumulation point P∗and Q∗, by Lemma
+4.10 of [37], if Pk does not converge, there exists a subsequence {Pk j} of {Pk} and an
+ϵ > 0 such that ∥Pk j+1 −Pkj∥F ≥ϵ, which results in a contradiction with Pk −Pk+1 →0.
+Therefore, {Pk} converges to its accumulation point P∗. Similarly, {Qk} also converges
+to its accumulation point Q∗. On the other hand, since F(Z,C, U, V) is continuous, the
+convergence of {Qk} implies that the sequence {Ck} also converges. The convergence of
+{Pk} and {Ck} implies that the sequence {Zk} also converges. Since ˆZ∗is η-separable, Zk is
+also η-separable for sufficiently large k, and the index set of η-largest elements in ˆZk does
+not change for sufficiently large k. Thus, {Zk = Tη( ˆZ+
+k )} converges to Tη( ˆZ+
+∗).
+Part (d).
+Lemma 1 shows the KKT conditions of (9).
+Let (Z∗,C∗, U∗, V∗) be an
+accumulation point of the sequence {(Zk,Ck, Uk+1, Vk+1)} with a convergent subsequence
+{(Zkj,Ck j, Ukj+1, Vkj+1)}. We denote P∗= U∗U⊤
+∗and Q∗= V∗V⊤
+∗.
+20
+
+
+By the algorithm, Uk+1 consists of the K leading eigenvectors of Zk, and Vk+1 consists
+of the K leading eigenvectors of
+Ck+C⊤
+k
+2
+. Taking limits along the subsequence and using the
+spectral gap assumptions λK(Z∗) > λK+1(Z∗) and λK(C∗) > λK+1(C∗), yielding
+Z∗U∗= U∗diag(λ1(Z∗), . . . , λK(Z∗)),
+and C∗+C⊤
+∗
+2
+V∗= V∗diag(λ1(C∗), . . . , λK(C∗)), which correspond to the KKT conditions (35)
+and (36).
+Next, consider the update for C. For fixed Zk, Vk+1, the matrix Ck+1 minimizes α∥X −
+XC∥2
+F + β∥C −Vk+1V⊤
+k+1∥2
+F + γ∥Zk −sS +(C)∥2
+F + λ∥diag(C)∥2
+F. The corresponding first-order
+optimality condition ensures
+0∈2αX⊤(XCk+1−X)+2β(Ck+1−Vk+1V⊤
+k+1)+2λ diag(Ck+1)−2γs δ|Ck+1| ⊙(Zk−sS +(Ck+1)).
+By taking the limit along the convergent subsequence, and using the continuity of all
+smooth terms in Ck+1, Zk and Vk+1, together with the fact that the sub-differential of | · |
+is locally bounded (so we may extract a convergent sub-subsequence of the sub-gradients),
+we can obtain
+0 ∈2αX⊤(XC∗−X) + 2β(C∗−Q∗) + 2λ diag(C∗) −2γs δ|C∗| ⊙(Z∗−sS +(C∗)),
+which is precisely the KKT condition (34).
+Finally, for the Z-subproblem under nonnegativity alone, the exact solution is
+ˆZ = (A + βUU⊤+ γsS +(C))+
+1 + β + γ
+,
+The nonnegativity constraint is enforced by the positive-part operation. The KKT condi-
+tions for ˆZk guarantee the existence of a multiplier Σk ≥0 with Σk ⊙ˆZk = 0 and
+Σk = 2( ˆZk −A) + 2β( ˆZk −Pk) + 2γ( ˆZk −sS +(Ck)).
+By the convergence of {Pk} and {Ck}, { ˆZk} converges to some ˆZ∗. The sequence {Σk} is
+bounded (the sub-gradients are bounded), so we may extract a convergent subsequence
+with limit Σ∗≥0 satisfying Σ∗⊙ˆZ∗= 0 and
+Σ∗= 2( ˆZ∗−A) + 2β( ˆZ∗−P∗) + 2γ( ˆZ∗−sS +(C∗)).
+The actual update is Zk = Tη( ˆZk). Because ˆZ∗is η-separable, the truncation operator Tη is
+continuous in a neighborhood of ˆZ∗. Taking limits gives Z∗= Tη( ˆZ∗), i.e.,
+Z∗= Tη
+ (A + βP∗+ γsS +(C∗))+
+1 + β + γ
+!
+,
+21
+
+
+which is the KKT condition (37). Moreover, the multiplier Σ∗can be restricted to the
+support of Z∗so as to satisfy the complementarity condition exactly.
+Overall, (Z∗,C∗, U∗, V∗) satisfies the KKT conditions in Lemma 1, and the proof is
+completed.
+The convergence of T-CML is similar. Its KKT conditions are as follows. We give
+the following lemma and theorem to show the convergence of the sequence {Ft(Zk,Ck, Vk)}
+in T-CML, convergence of the sequence of orthogonal projections {Qk} and Zk, and the
+optimality of convergence points of {Zk,Ck, Vk}.
+Lemma 2. The KKT conditions of T-CML are that there is a nonnegative matrix Σ such
+that
+
+Σ = 2[C −A + αX⊤(X −XC) + β(C −VV⊤)];
+CV = VΛ;
+Σ ⊙Z = 0;
+Z = Tη(C+).
+Proof. The feasible solutions of T-CML Eq.(14) can be classified into a finite number of
+sets for the sparse restriction ∥Zoff∥0 ≤η. Each set has a fixed support set of the nonzero
+entries of the solutions. Therefore, the KKT conditions should be the KKT conditions
+subjected to each support set. This implies that the sparse restriction ∥Zoff∥0 ≤η can be
+replaced by restricting the entries of Z in a fixed support set of size η. Therefore, we first
+consider the convex constraints of T-CML (14). Constraint Z ≥0 can be divided into n2
+constraints zij ≥0(i, j = 1, . . . , n2) , thus we need n2 multipliers subject to σi j ≥0, σi jzi j =
+0 which can be equivalently replaced by Σ ≥0 and Σ ⊙Z = 0. The lagrange function
+without sparse constraint is:
+L =∥C −A∥2
+F + α∥X −XC∥2
+F + β∥C −VV⊤∥2
+F+
+γ∥C −Z∥2
+F+ < H, V⊤V −Ik > −< Σ, Z >),
+where H and Σ are lagrangian multipliers, and Σ ≥0. The KKT conditions are given as:
+
+∇ZL = {−2γ(C −Z) −Σ}|V=eV = 0;
+(40a)
+∇CL ={2(C −A) + 2αX⊤(X −XC) + 2β(C −VV⊤) + 2γ(C −Z)}|V=eV = 0;
+(40b)
+∇VL = {−4(C −VV⊤)V + 2VH}|V=eV = 0;
+(40c)
+eV⊤eV = IK;
+(40d)
+Σ ⊙Z = 0;
+(40e)
+Σ ≥0,
+(40f)
+where V = eV is an orthonormal matrix. Therefore, combining Equation(40a) and Equation
+(40b), Σ = 2(C −A) + 2αX⊤(X −XC) + 2β(C −eVeV⊤). Combine Equation (40c) and
+22
+
+
+Equation (40d), we get : CeV = eV(IK + 1
+2H) = eV eH, where eH = IK + 1
+2H = eV⊤CeV. So eH and
+C have the same eigenvalues Λ. Thus, eH = GΛG⊤, where G is an orthonormal matrix. So
+CeVG⊤= eVG⊤Λ, which is equivalent to CV = VΛ with V = eVG, V is also an orthonormal
+matrix. Because of ∥C −VV⊤∥2
+F = ∥C −eVeV⊤∥2
+F and V⊤V = IK, V is also the minimum
+point.
+Finally, reconsider the sparse constraint. [31] put forward that the sparse problem
+min
+Z {Ft(Z,C, V) : Z ≥0, ∥Z∥0 ≤η}
+(41)
+is equivalent to
+min
+Z
+n
+Ft(Z,C, V) : Z ≥0, sup(Z) = Ωη
+o
+,
+(42)
+where Ωη is the support set of the truncated sparse matrix Tη(C+). The latter gives solutions
+satisfying Z = Tη(C+).
+Finally, we get our KKT conditions, solutions Z,C, V and there exists a Σ ≥0 satisfied:
+
+Σ =2[C −A + αX⊤(X −XC) + β(C −VV⊤)];
+(43a)
+CV = VΛ;
+(43b)
+Σ ⊙Z = 0;
+(43c)
+Z = Tη(C+).
+(43d)
+Theorem 2. Let {Zk,Ck, Vk} be generated by the algorithm T-CML, and let Qk = VkV⊤
+k .
+Then the following statements are true.
+(a) The sequence {Ft(Zk,Ck, Vk)} converges.
+(b) If λK(C∗) > λK+1(C∗) for any accumulation point C∗of {Ck}, the matrix sequence
+{Qk −Qk+1} converges to zero.
+(c) If {Qk} has an isolated accumulation point Q∗= V∗V⊤
+∗and λK(C∗) > λK+1(C∗) for any
+accumulation point C∗of {Ck}, Qk converges Q∗and {Ck} converges. Furthermore, if
+C∗= limk→∞Ck is η-separable, then {Zk} converges to Tη(C+
+∗).
+(d) Any accumulation point (Z∗,C∗, V∗) of the sequence {(Zk,Ck, Vk)} satisfies the KKT
+conditions of T-CML if λK (C∗) > λK+1 (C∗).
+Proof.
+Proof of (a). The alternating iterations over the three subproblems (21a) (21b) (21c)
+make sure the monotonic decrease of the nonnegative sequence {Ft(Zk,Ck, Vk)}:
+Ft(Zk,Ck, Vk) ≥Ft(Zk,Ck, Vk+1) ≥Ft(Zk,Ck+1, Vk+1) ≥Ft(Zk+1,Ck+1, Vk+1),
+(44)
+23
+
+
+and thus Ft(Zk,Ck, Vk) is convergent since it is lower bounded.
+Proof of (b). Assume on the contrary that {Qk −Qk+1} does not converge to zero, which
+implies that ∃an ϵ > 0 and a subsequence {Qkj −Qk j+1} such that ∥Qkj −Qkj+1∥F ≥ϵ
+for any j. Without loss of generality, we can assume that Vkj →ˆV∗, Vkj+1 →V∗and
+Ckj →C∗, Zkj →Z∗= Tη(C+
+∗) due to the boundedness of Zk, Ck and Vk. By taking
+limit on Equation (44), we can get Ft(Z∗,C∗, V∗) = Ft(Z∗,C∗, ˆV∗). We further consider
+the limit on CkjVkj+1 = Vkj+1Λkj+1, it yields C∗V∗= V∗Λ∗, where Λ∗is a diagonal matrix
+of the K-largest eigenvalues of C∗, due to the continuously dependence of eigenvalues
+on the matrix entries. Thus, V∗contains the eigenvectors of C∗corresponding to the K
+largest eigenvalues, which means that V∗minimizes ∥C∗−VV⊤∥F subject to V⊤V = IK.
+Ft(Z∗,C∗, ˆV∗) = Ft(Z∗,C∗, V∗) implies that ˆV∗solves the same optimization problem, and
+thus ˆV∗ˆV⊤
+∗= V∗V⊤
+∗since the solution is unique by λK(C∗) > λK+1(C∗). Therefore, we could
+have Qk j −Qkj+1 →V∗V⊤
+∗−ˆV∗ˆV⊤
+∗= 0, which results in a contradiction to the assumption.
+Proof of (c). Since the condition in (b) holds, we have {Qk −Qk+1} →0. Because {Qk}
+has an isolated accumulation point Q∗, by Lemma 4.10 of [37], we could conclude that
+if Qk does not converge, there exists a subsequence {Qk j} of {Qk} and an ϵ > 0 such that
+∥Qkj+1 −Qk j∥F ≥ϵ, which results in a contradiction with Qk −Qk+1 →0. Therefore, {Qk}
+converges and converges to its accumulation point Q∗. On the other hand, since Ft(Z,C, V)
+is continuous, the convergence of {Qk} implies that the sequence {Ck} also converges. Since
+C∗is separable, Ck is also η separable for sufficiently large k, and the index set of η-largest
+elements in Ck does not change for sufficiently large k. Thus, {Zk = Tη(C+
+k )} converges to
+Tη(C+
+∗).
+Proof of (d). Lemma 2 above shows that the KKT conditions of T-CML are that there
+exists a Σ ≥0 such that
+
+Σ = 2[C −A + αX⊤(X −XC) + β(C −VV⊤)];
+CV = VΛ;
+Σ ⊙Z = 0;
+Z = Tη(C+).
+(45)
+where Λ = diag(λ1(C), · · · , λK(C)) with the eigenvalues in decreasing order λ1(C) ≥· · · ≥
+λK(C)).
+Taking one accumulation point (Z∗,C∗, V∗) of sequence {(Zk,Ck, Vk+1)}, there exists
+a subsequence {(Zk j,Ck j, Vkj+1)} which converges to (Z∗,C∗, V∗). On the one hand, from
+Ck jVk j+1 = Vkj+1Λkj+1, we get C∗V∗= V∗Λ∗, where the diagonal matrix Λ∗contains the K
+eigenvalues of C∗.
+On the other hand, let’s consider the subsequence {Zkj}, where Zkj solves the optimiza-
+tion problem (21c). minZ≥0 Ft(Z,Ckj, Vkj) subject to ∥Zoff∥0 ≤η. The solution Zk j = Tη(C+
+kj).
+The convergence lim j→∞Zkj = Z∗and the sparse constraint imply that Zkj for sufficiently
+24
+
+
+large j has the same support set Ωη, and thus Z∗has the support set Ωη too. This means that
+Z∗= Tη(Z+
+∗) = Tη(Tη(C+
+∗)+) = Tη(C+
+∗).
+Furthermore, since Zkj with support set Ωη for sufficiently large j satisfies the sparse
+constraint, due to the optimality it should satisfy the KKT conditions of (21c) for the
+support set Ωη, that is, there exists an nonnegative matrix Σkj such that
+Σkj = 2γ(Zk j −Ckj);
+(46)
+Ckj −A + αX⊤(X −XCk j) + β(Ckj −Qkj) = γ(Zk j −Ckj);
+Σkj ⊙Zkj = 0.
+Without loss of generality, we assume that Vk j →ˆV∗, similar to the proof of (b), and we can
+get {Qk j} converges to Q∗= V∗V⊤
+∗= ˆV∗ˆV⊤
+∗. Without loss of generality, {Σkj} is convergent
+due to the convergence of {Zk j} and {Ckj} in (46). Taking the limit on the two sides of
+equations above for j →∞, we know that there exists a Σ∗≥0 such that
+Σ∗= 2(C∗−A) + 2αX⊤(X −XC∗) + 2β(C∗−Q∗),
+Σ∗⊙Z∗= 0.
+Overall, (Z∗,C∗, V∗) satisfies the KKT conditions in (45), and the proof is completed.
+To empirically validate the convergence behavior predicted by the theoretical analy-
+sis, we track the clustering performance throughout the iterative optimization process on
+four real-world datasets (Cora [38], Citeseer, DBLP, and Pubmed). Specifically, after the
+k-th iteration of the CML algorithm, Spectral Clustering is applied to the learned graph
+Zk, and the corresponding ACC, NMI, and F1-score are recorded. As illustrated in Fig-
+ure 2, the performance metrics on Cora, Citeseer, and DBLP improve rapidly during the
+early iterations and become stable after approximately 5–10 iterations. For the large-scale
+Pubmed dataset, we report the results of Fast-CML, where ACC, NMI, and F1-score sim-
+ilarly converge within 10 iterations. These observations are consistent with the theoretical
+convergence analysis and demonstrate that both CML and Fast-CML achieve stable solu-
+tions with only a small number of iterations in practice.
+7. Experiments
+In this section, we first present a comprehensive experimental evaluation of the denois-
+ing capability of the proposed CML framework on simulated attributed graphs. Through
+simulations spanning varied noise types and intensity levels, we systematically benchmark
+A-CML and T-CML against baseline methods, under different scenarios. We then evaluate
+the CML framework on real-world datasets for attributed graph clustering and sparse sub-
+space learning. The source code is available at https://github.com/LiminLi-xjtu/
+CML_model.
+25
+
+
+Figure 2: Visualization of convergence effect on Cora, Citeseer, DBLP and Pubmed, where the Cora, Citeseer
+and DBLP dataset use the CML algorithm, and Pubmed uses the Fast-CML algorithm.
+7.1. Datasets and Experimental Settings
+7.1.1. Simulated Data
+The synthetic attributed graph is constructed with three distinct classes of nodes, where
+the node attributes are approximately distributed around three subspaces embedded in a
+d-dimensional ambient space.
+Let µ1, µ2, µ3 ∈Rd be orthonormal vectors, each µk can span a one-dimensional sub-
+space. For example, given a vector ak of nk nonzero components, µka⊤
+k gives nk samples
+from this subspace. We construct nk noisy samples
+Xk(ϵ) = µka⊤
+k + ϵ2µ⊥
+k Bk,
+where ϵ is a noise level, µ⊥
+k ∈Rd×(d−1) is an orthonormal basis of the orthogonal comple-
+ment space of µk, and Bk ∈R(d−1)×nk is independently sampled with N(0, 1). Then, the
+attribute matrix is given by
+X(ϵ) = [X1(ϵ), X2(ϵ), X3(ϵ)] ∈Rd×N.
+In the experiment, we choose
+µ1 = [1, 1, 0, 0, 0]⊤
+√
+2
+, µ2 = [0, 0, 1, 0, 0]⊤, µ3 = [0, 0, 0, 1, 1]⊤
+√
+2
+.
+set (n1, n2, n3) = (50, 80, 100) and N = n1 + n2 + n3.
+The noisy adjacency matrix is constructed as
+A(δ) = A0 + ¯A(δ),
+where A0 ∈{0, 1}N×N is a block-diagonal matrix with three diagonal blocks in sizes
+n1, n2, n3, respectively, each has entries sampled as (A0)i j ∼Bernoulli(p) with p = 0.05,
+and encodes intra-class connectivity. ¯A(δ) is a binary matrix. Its nonzero entries appear
+only outside the diagonal blocks of A0, indicating the edges between different classes. We
+choose the number of these edges as ∥¯A(δ)∥0 = δ2∥A0∥0.
+26
+
+
+(a) X0
+(b) A0
+(c) A(δ = 0.1)
+(d) A(δ = 0.3)
+(e) A(δ = 0.6)
+(f) A(δ = 0.9)
+(g) X(ϵ = 0.1)
+(h) X(ϵ = 0.2)
+(i) X(ϵ = 0.3)
+(j) X(ϵ = 0.4)
+(k) X(ϵ = 0.6)
+(l) X(ϵ = 0.8)
+Figure 3: Visualization of the simulation datasets (A(δ), X(ϵ)).
+Table 1: Summary of the attributed graph datasets used in the experiments.
+Dataset
+Nodes (n)
+Edges
+Features (d)
+Classes (K)
+∆h
+Cora
+2708
+5429
+1433
+7
+0.1824
+Citeseer
+3327
+4732
+3703
+6
+0.0703
+Wiki
+2405
+17981
+4973
+17
+0.0028
+ACM
+3025
+16153
+1870
+3
+0.0978
+DBLP
+4057
+2502276
+334
+4
+0.3095
+Pubmed
+19717
+44338
+500
+3
+0.0654
+The parameter ϵ ∈[0, 1] controls the noise of attribute, while δ ∈[0, 1] regulates the
+confusion of graph topology. As δ increases, distinguish between classes is progressively
+degraded, with a substantial increase in inter-group connections, as illustrated in Figure
+3 (c-f). For the attribute perturbation, increasing ϵ close to 1 will significantly distort
+the intrinsic subspace structure. Figure 3 (g–l) presents the visualization of X(ϵ) under
+progressively increasing values of ϵ.
+7.1.2. Real-world Datasets
+Six attributed graph datasets are used to compare the efficiency of the compared algo-
+rithms on attributed graph node clustering. The summary of these datasets is listed in Table
+1.
+• Cora [38]: Literature citation network. A directed edge exists between two papers
+if one cites the other. Each paper is also associated with a 1433-dimensional bag-
+of-words model that represents its lexical features. The papers are categorized into
+seven subject areas including theory, reinforcement learning, genetic algorithms, and
+probabilistic methods and so on.
+27
+
+
+• Citeseer [38]: Literature citation network. It comprises 3327 nodes, each represent-
+ing an academic paper. The edges in the graph indicate citation relationships between
+papers. Similar to the Cora dataset, each paper in Citeseer is associated with a bag-
+of-words model that represents the lexical characteristics of the paper. The dataset
+includes six subject categories, namely AI, ML, DB, HCI, and others.
+• Wiki [39]: Web pages network. The graph consists of web pages that are con-
+nected through links. The Wiki contains 2405 web pages and 17981 link relations.
+The nodes are categorized into 17 classes and have 4973-dimensional vectors as at-
+tributes.
+• ACM [40]: Literature citation network. Similar to Cora and Citeseer. There are 3025
+articles of 3 categories: Database, Wireless Communication and Data Mining. The
+feature dimension of each paper is 1870, comprising the keywords that are specific
+to that paper. Each keyword is assigned a position in the bag of words, with a value
+of 1 indicating that the keyword appears in the paper and 0 indicating that it does
+not.
+• DBLP 1: Authors network. In DBLP dataset, there are 4057 nodes, each represent-
+ing an author. An edge between two authors indicates co-authorship. Author features
+are elements in a bag of words represented by keywords. These authors are grouped
+into 4 research areas (databases, data mining, machine learning and information re-
+trieval).
+• Pubmed [38]: Literature citation network. The Pubmed database contains a collec-
+tion of 19,717 papers on diabetes. Each paper characterized by a 500-dimensional
+vector. The edges indicate citation relationships between papers. The papers are
+divided into three categories: Experimental Diabetes Mellitus, Type 1 Diabetes Mel-
+litus, Type 2 Diabetes Mellitus.
+For each dataset, a low-pass graph filter G = (I −L)t defined in [3] is used to filter the
+attribute feature X to X := GX so that the adjacent nodes have similar features. Here, L
+is the Laplacian matrix D−1/2AD−1/2, and the smoothing parameter t is used to control the
+degree of smoothness of the graph.
+We conduct experiments using three benchmark single-input datasets, which contain
+only features and category information for the samples, without any graphs or edges.
+• Iris [41]2: The dataset consists of 150 samples divided into three classes, with each
+1https://dblp.uni-trier.de
+2https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.
+html
+28
+
+
+sample has 4 features: sepal length, sepal width, petal length, and petal width. These
+features were observed by botanist Edgar Anderson in Irish Iris spp.
+• Yale3: Yale dataset is a classic dataset used for face recognition research. It contains
+165 face images from 15 different people with 11 images for each person. Each
+image represents a different emotion.
+• Digits 4 : The Digits dataset comprises 8 × 8 handwritten digital images with 1797
+samples. Each sample is a 64-dimensional feature vector, representing the pixel
+intensities of the image. The dataset contains 10 categories that are frequently em-
+ployed in machine learning classification tasks.
+7.1.3. Modal Quality
+We evaluate the modal quality by measuring consistency of the neighbor labels through
+graph and feature homophily. The homophily of the edges of graph A = (ai j), denoted by
+hA ∈[0, 1], is the proportion of intra-class edges:
+hA =
+P
+i< j ai j 1[yi = yj]
+P
+i< j ai j
+,
+where 1[·] denotes the indicator function, and {yi} are the true labels. For attributes, we
+use the homophily of a graph of k-nearest-neighbors of the columns of X to define the
+homophily of the attributes, denoted as hX. The neighborhood size k ≥2 is set to equal the
+average number ¯d of connected neighbors in A. That is, k = max(2, round( ¯d)).
+The quality gap between the two modalities is quantified by the homophily difference
+∆h = hA −hX. A positive value of ∆h indicates that the topological modality exhibits
+stronger label homophily than the attribute modality and is therefore less affected by noise.
+7.1.4. Baselines for Attributed Graph Learning
+We used 15 well-known and widely adopted methods as baselines, including 12 meth-
+ods designed for attributed graphs and 7 based on deep learning.
+• K-means: A classical clustering algorithm that divides data into K clusters by it-
+eratively assigning each point to the cluster whose mean minimizes the sum of the
+intra-cluster squared distances is presented. The algorithm uses an iterative opti-
+mization approach for compact cluster representation in Euclidean space.
+3http://cvc.cs.yale.edu/cvc/projects/yalefaces/yalefaces.html
+4https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_
+digits.html
+29
+
+
+• Spectral Clustering: Unsupervised learning often uses the eigenstructure of affinity
+matrices to partition data into clusters. This method is powerful because it cap-
+tures complex geometric structures and nonlinear relationships in high-dimensional
+spaces.
+• Deepwalk: A graph learning technique that uses random walks and the SkipGram
+model to generate node embeddings, capturing the local structures of the graph in a
+continuous vector space.
+• GAE,VGAE,MGAE [14, 15]: Graph Autoencoder (GAE), Variational Graph Au-
+toencoders (VGAE), and Marginalized Graph Autoencoder (MGAE) are a range of
+graph-based deep learning models that aim to learn latent representations of nodes.
+While GAE uses adversarial training to generate realistic embeddings, VGAE intro-
+duces a probabilistic framework with variational inference for uncertainty modeling,
+and MGAE extends the versatility by accommodating mixed-type edges and captur-
+ing both deterministic and stochastic aspects in graph-structured data.
+• AGC [3]: Adaptively incorporates node-specific attributes into the graph convolution
+process, enabling nuanced exploration of attribute-rich structures for more refined
+and accurate graph clustering results.
+• DAEGC [18]: Distinguished by its use of deep attentional embeddings, this method
+adeptly captures intricate attribute interactions within the graph structure. This im-
+proves the clustering process with a nuanced focus on the importance of node at-
+tributes.
+• GIC [28]: An approach that enhances graph representation deep learning by maxi-
+mizing the mutual information between the graph’s substructures at a coarse-grained
+level.
+• SG2C [20]: The spectral graph convolution operation is used, with a focus on sim-
+plicity and interpretability, while ensuring effective feature propagation over graph-
+structured data. This makes it a robust and transparent solution for graph-based deep
+learning tasks.
+• DFCN [22]: It achieves significant performance improvements on deep cluster-
+ing tasks by combining self-encoders and graph neural networks and introducing
+a fusion module for structural and attribute information as well as a triplet self-
+supervised strategy.
+• FGC [7]: Fine-grained information is utilized to enhance clustering precision and
+adaptability, making it a potent technique for nuanced analysis and interpretation of
+complex graph-structured data.
+30
+
+
+• GCC [6]: Seamlessly integrates node representation learning and clustering, demon-
+strating a remarkable ability to jointly optimize both tasks with computational effi-
+ciency. This makes it a powerful approach for comprehensive and resource-efficient
+analysis of graph-structured data.
+• SAGSC [8]: Proficient in using kernel methods to efficiently uncover the intricate
+complex underlying substructures in large attributed graphs, demonstrating superior
+scalability and performance.
+• DCGC [42]: Integrates graph structure and node attributes by minimizing their joint
+normalized cut and employs optimal transport for self-supervised clustering to cir-
+cumvent representation collapse and degenerate solutions.
+7.1.5. Baselines for Single-Input Clustering
+We compare our method with the following two single-input baseline models.
+• SSC [32]: Sparse Subspace Clustering (SSC) utilises the sparsity-inducing property
+of data representations to accurately identify subspace structures, making it a robust
+and effective method for clustering high-dimensional data with shared subspaces.
+• SSCE [43]: The Sparse Subspace Clustering with Entropy-Norm (SSCE) algorithm
+introduces an entropy-norm regularizer to enhance subspace clustering by promoting
+both sparsity and entropy in the data representation. This leads to improved perfor-
+mance in capturing underlying subspace structures, particularly in the presence of
+noise and outliers.
+7.1.6. Evaluation Metrics
+We adopt three widely used clustering evaluation metrics, i.e., clustering accuracy
+(ACC), normalized mutual information (NMI), and F1-score, to comprehensively assess
+performance.
+ACC measures the best one-to-one alignment between predicted cluster labels and
+ground-truth labels:
+ACC = max
+π
+1
+n
+n
+X
+i=1
+I yi = π(ci),
+(47)
+where ci and yi denote the predicted and ground-truth labels of sample i, respectively, π
+is a permutation mapping between clusters and ground-truth classes, and I(·) is the indi-
+cator function. NMI measures the mutual dependence between predicted clustering C and
+ground-truth labels Y:
+NMI =
+2I(C; Y)
+H(C) + H(Y),
+(48)
+31
+
+
+where I(C; Y) is the mutual information and H(·) denotes entropy. NMI quantifies the
+consistency of the clustering structure without requiring explicit label matching. F1-score
+is computed based on pairwise precision and recall:
+F1 = 2 · Precision · Recall
+Precision + Recall ,
+(49)
+where precision and recall are defined on pairwise sample agreements:
+Precision =
+TP
+TP + FP,
+Recall =
+TP
+TP + FN .
+(50)
+The three evaluation metrics ACC, NMI, and F1-score characterize clustering perfor-
+mance from distinct perspectives, leading to potential numerical divergence. ACC quanti-
+fies global label agreement via optimal one-to-one alignment, focusing on classification ac-
+curacy but overlooking internal cluster topology. In contrast, NMI employs an information-
+theoretic approach to assess the statistical consistency between partitions, reflecting how
+well the clustering captures the underlying data organization. F1-score provides a pairwise
+perspective, measuring local structural consistency by evaluating whether sample pairs are
+correctly grouped or separated. These divergent focuses explain their varying magnitudes:
+while a high ACC ensures correct label assignment, it does not guarantee compact or well-
+organized cluster structures. Consequently, fragmented clusters may yield a high ACC but
+a moderate NMI, whereas F1 remains uniquely sensitive to pairwise grouping fidelity.
+7.1.7. Parameter Settings
+The learned graph matrix Z can be used in a new implementation of CML as the graph
+A, while consistently maintaining the original node attributes X. Repeating this procedure
+leads to a multi-stage CML. If CML is implemented for s times in this way, we denote this
+procedure as CMLs.
+The matrix Z is expected to be block diagonal, assuming the nodes are properly ordered,
+the sparsity parameter can be calculated as η = (n/K)2 × K = n2/K for class-balanced
+datasets. Empirically, we set η = 104⌊10−5n2/ρK⌋, where ρ ∈(0, 1) and ⌊·⌋represents the
+floor function. In most cases, ρ is chosen within the range of 0.1 to 0.6, adjusted based on
+the specific dataset. In our experiments, we set η approximately as follows: η = 30 × 104
+for Cora, η = 60 × 104 for Citeseer, η = 250 × 104 for ACM, and η = 60 × 104 for Wiki,
+and γ was fixed at 0.001.
+The learned graph matrix Z by CML can serve for the node attribute clustering, by
+applying the spectral clustering method on Z. That is, compute the K dominant eigenvec-
+tors of Z first, which yields a lower-dimensional projection {yi} of the node attributes, and
+then take k-means to cluster the node attributes. In the experiments, the reported clustering
+results are obtained by performing spectral clustering on the graph learned by CML.
+32
+
+
+All experiments are conducted on a workstation running with an i7-10700 CPU @
+2.90 GHz (8 physical cores, 16 logical cores) and 16 GB RAM. No GPU was used. The
+implementation was carried out in Python 3.8.19 with key libraries: NumPy 1.22.4, SciPy
+1.6.2, and scikit-learn 0.24.1.
+7.2. Clustering Performance on Simulated Data
+We first examine the robustness of the methods AGC [3], FGC [7], SLSA(t), A-CML,
+and T-CML that integrate both information sources across various noise levels on the sim-
+ulated data. Varying structural noise levels δ and attribute noise levels ϵ are tested as
+δ ∈{0.1, 0.3, 0.5, 0.7, 0.9}, ϵ ∈{0.3, 0.5, 0.7}. The results, evaluated by three commonly
+used metrics ACC, NMI, and F1-score values are summarized in Table 4, where the best
+results are in bold, and the second-best are underlined.
+For moderate to high noise levels, neither modality using A or X alone can reliably
+recover the cluster structure. For the attribute-only evaluation using X, we implement
+K-means, K-subspace [44], Spectral Clustering, SSC [32], SSCE [43], SSC(L1), and
+SLSA(L1). SSC(L1) refers to the SSC model with the addition of the L1-norm. SLSA(L1)
+indicates that SLSA uses the similarity matrix constructed by SSC (L1) as the input.
+For the structure-only evaluation using A, we apply Spectral Clustering, the Louvain
+algorithm [45], DeepWalk [46], and SLSA. Tables 2 and 3 report the ACC, NMI, and F1-
+score values for experiments using only X and only A, respectively. As illustrated in Tables
+2 and 3, when the noise levels are minimal (e.g., ϵ, δ = 0.1), K-subspace and SLSA(L1)
+effectively recover the underlying class structure using node attributes (X) alone. Similarly,
+Spectral Clustering, DeepWalk, and SLSA demonstrate good performance in identifying
+clusters based solely on the graph structure (A). As the noise levels ϵ and δ increase, the
+underlying class structure becomes increasingly obscured, rendering the independent use
+of A or X insufficient for accurate cluster recovery.
+The structural noise δ is a bottleneck in attributed graph clustering. For instance, as
+δ increases, the performance of FGC is collapses drastically. AGC is affected by noise in
+both A and X, as well as by the sparsity of A. As shown in Table 4, the baseline methods are
+sensitive to errors in the graph structure. SLSA(t) also exhibits a continuous and moderate
+decline as the graph topology degrades, though it is better than FGC. A-CML and T-CML
+maintain remarkable and consistent resilience. Even under extreme structural perturbations
+(e.g., δ = 0.9), both A-CML and T-CML sustain highly competitive results, maintaining a
+significant performance margin over the baselines.
+Increasing ϵ may also hurt performance. However, its negative impact is generally less
+severe than the structural noise δ. Table 4 shows the results for ϵ varying from 0.3 to 0.7. In
+this experiment, standard methods rely heavily on accurate graph topology when handling
+feature distortions. For instance, FGC achieves competitive results under mild structural
+noise but loses its effectiveness when δ exceeds 0.5. Both A-CML and T-CML maintain
+33
+
+
+Table 2: Clustering clustering using only attribute X(ϵ).
+Metric
+Method
+ϵ = 0.1
+0.3
+0.5
+0.7
+0.9
+ACC (%)
+K-means
+52.61
+49.65
+43.30
+41.52
+39.74
+K-subspace
+99.57
+93.04
+80.43
+63.48
+38.26
+Spectral
+62.52
+56.39
+46.08
+42.04
+38.09
+SSC
+60.43
+46.96
+46.52
+43.04
+36.96
+SSCE
+50.00
+50.87
+46.09
+43.04
+38.26
+SSC(L1)
+95.65
+92.61
+73.48
+49.57
+41.74
+SLSA(L1)
+97.39
+92.61
+75.65
+61.74
+44.35
+NMI (%)
+K-means
+32.77
+21.38
+7.58
+3.47
+1.12
+K-subspace
+97.75
+72.43
+43.34
+18.78
+0.97
+Spectral
+40.68
+23.21
+8.86
+3.74
+0.83
+SSC
+20.48
+11.53
+6.86
+2.21
+1.77
+SSCE
+30.02
+31.01
+11.47
+3.13
+2.57
+SSC(L1)
+84.97
+72.63
+36.37
+7.92
+1.60
+SLSA(L1)
+88.16
+72.63
+37.26
+16.08
+2.99
+F1 (%)
+K-means
+52.97
+49.21
+42.58
+41.37
+39.14
+K-subspace
+99.62
+92.64
+79.58
+62.69
+37.00
+Spectral
+63.59
+56.58
+46.02
+41.14
+37.37
+SSC
+59.49
+44.33
+46.44
+42.27
+37.07
+SSCE
+50.89
+51.98
+46.59
+43.00
+38.42
+SSC(L1)
+94.89
+92.36
+72.84
+49.00
+39.04
+SLSA(L1)
+97.20
+92.36
+75.03
+61.06
+41.69
+high accuracy (> 90%) under high structural noise (δ = 0.7), even when attribute noise
+increases to 0.5.
+Table 5 further shows the complementary advantages of A-CML and T-CML on the
+two noise scenarios:
+small-δ – big-ϵ and big-δ – small-ϵ,
+depending on which modality remains reliable. When the graph topology is relatively
+clean, but node attributes are heavily corrupted, T-CML consistently achieves the best per-
+formance. In contrast, when the topology is heavily corrupted while node attributes remain
+relatively reliable, A-CML becomes the strongest performer, attaining the highest ACC,
+NMI, and F1-score. Overall, T-CML effectively exploits trustworthy topological informa-
+tion to suppress severe feature noise, while A-CML is able to learn the clustering structure
+primarily from the cleaner attribute view.
+7.3. Clustering Performance on Real-World Data
+In practical applications, empirical graph structure A is typically easier to collect and
+less noisy, whereas node attributes X often have higher dimensionality and more complex
+noise. Moreover, the homophily difference ∆h in the Supplementary Material shows
+consistently higher attribute noise than topological noise on all real-world datasets. Under
+34
+
+
+Table 3: Clustering results using only structure A(δ).
+Metric
+Method
+δ=0.1
+δ=0.3
+δ=0.5
+δ=0.7
+δ=0.9
+ACC (%)
+Spectral
+98.95
+76.17
+64.05
+57.26
+40.30
+Louvain
+76.26
+62.61
+39.39
+25.91
+22.27
+DeepWalk
+98.70
+91.78
+86.13
+56.83
+44.13
+SLSA
+99.13
+83.48
+89.57
+58.26
+45.22
+NMI (%)
+Spectral
+94.92
+49.77
+23.11
+15.48
+4.38
+Louvain
+79.42
+52.04
+30.18
+15.85
+6.88
+DeepWalk
+93.89
+69.43
+56.64
+17.53
+3.93
+SLSA
+95.65
+53.47
+62.48
+17.52
+6.99
+F1 (%)
+Spectral
+98.98
+58.64
+55.14
+48.72
+39.48
+Louvain
+65.62
+56.65
+41.46
+27.93
+23.12
+DeepWalk
+98.75
+91.08
+85.05
+47.07
+38.90
+SLSA
+99.09
+82.36
+88.84
+51.64
+42.64
+A
+Z1
+Z2
+Z3
+Figure 4: The leanrned Z1 −Z3 of multi-stage CML on Cora.
+such asymmetry, we focus on T-CML, which uses the cleaner topology to filter severe
+feature-level distortions.
+We compare with 15 well-known baselines: 12 for attributed graphs, 7 of which are
+deep-learning based; details are in the Supplementary Material. We apply single, two,
+and three-stage CML (CML, CML2, CML3) to real-world datasets, followed by Spectral
+Clustering (SC) on the resulting graphs.
+Table 6 reports the three clustering metrics on 5 different datasets by 15 baseline meth-
+ods and our methods. The best results are highlighted in bold, the second best are un-
+derlined and the third best are indicated with a wavy line. Overall, our CML framework
+achieves the most competitive and stable clustering performance. Our methods rank first
+on Cora [38], Wiki [39], and DBLP across all three metrics, and consistently place in the
+top three on F1 across every dataset, demonstrating superior precision-recall balance. On
+Cora, our method improves F1 by ≈5% over the strongest baseline. While DCGC [42] de-
+livers the best results on Citeseer (with our CML and CML2 following closely), it exhibits
+notable instability—performing well on Citeseer but poorly on other datasets such as Cora
+and ACM [40]. In contrast, our CML variants maintain robust top-tier performance across
+all benchmarks.
+Figure 4 visualizes Z1, Z2, and Z3 after CML, CML2, and CML3 on Cora. Z1 reveals
+35
+
+
+Table 4: Clustering results on the simulated data (A(δ), X(ϵ)) with δ ∈{0.1, 0.3, 0.5, 0.7, 0.9} and ϵ ∈
+{0.3, 0.5, 0.7}. The best and second-best results per column are shown in bold and underlined, respectively.
+ϵ = 0.3
+ϵ = 0.5
+ϵ = 0.7
+δ
+0.1
+0.3
+0.5
+0.7
+0.9
+0.1
+0.3
+0.5
+0.7
+0.9
+0.1
+0.3
+0.5
+0.7
+0.9
+∆h
+0.09
+0.02
+−0.10 −0.23 −0.35
+0.27
+0.19
+0.08
+−0.05 −0.16
+0.48
+0.41
+0.30
+0.17
+0.05
+ACC (%)
+AGC [3] 49.91 69.39 85.74
+50.87
+48.26 51.83 46.96 50.78 48.70
+47.39 48.00 65.74 84.35 59.65 48.26
+FGC [7]
+100
+96.09 94.35
+61.30
+51.30 99.56 81.30 93.04 55.22
+47.83 99.13 92.61 91.74 55.22 45.22
+SLSA(t)
+100
+99.13 97.39
+92.61
+84.78 99.57 96.52 95.65 91.30
+84.35 97.75 84.67 81.48 68.70 50.09
+A-CML
+100
+99.57 98.26
+96.30
+93.48 99.57 97.83 95.65 94.78
+86.09 99.57 97.17 92.61 80.87 71.74
+T-CML
+100
+100
+98.70
+95.22
+91.74 99.57 97.83 95.65 92.39
+86.09 99.57 96.52 92.17 80.87 70.87
+NMI (%)
+AGC [3] 19.87 27.83 56.21
+9.40
+7.08
+16.42
+5.19
+7.91
+3.82
+6.06
+9.86
+29.20 53.03 15.22
+6.78
+FGC [7]
+100
+84.77 77.14
+19.07
+20.53 97.75 66.57 75.30 11.49
+11.30 95.74 73.24 71.20 10.82
+7.90
+SLSA(t)
+100
+95.64 87.45
+70.99
+44.84 97.75 84.67 81.48 68.70
+50.09 91.97 78.18 65.18 38.08 22.75
+A-CML
+100
+97.75 91.69
+84.30
+76.29 97.75 90.51 82.68 79.15
+55.09 97.75 87.40 70.89 45.31 28.27
+T-CML
+100
+100
+93.83
+79.31
+70.25 97.75 91.52 82.49 71.52
+55.81 97.75 85.31 70.56 44.29 25.90
+F1 (%)
+AGC [3] 42.71 68.05 85.75
+48.81
+46.97 50.99 41.14 41.91 38.21
+45.96 46.21 52.41 82.15 45.29 45.19
+FGC [7]
+100
+95.58 94.09
+56.12
+40.92 99.62 71.74 92.41 40.53
+40.04 98.97 92.13 90.81 41.16 38.25
+SLSA(t)
+100
+99.08 97.34
+92.34
+80.18 99.62 96.24 95.30 90.81
+83.20 98.05 94.11 89.64 73.84 66.93
+A-CML
+100
+99.63 98.38
+96.35
+94.01 99.62 97.56 95.41 94.34
+84.84 99.63 96.98 92.25 79.08 70.46
+T-CML
+100
+100
+98.88
+94.87
+91.76 99.62 97.38 95.56 92.23
+85.16 99.63 96.27 92.00 79.71 69.72
+(a) Cora (raw data)
+(b) ACM (raw data)
+(c) Wiki (raw data)
+(d) Cora (CML)
+(e) ACM (CML)
+(f) Wiki (CML)
+Figure 5: t-SNE demonstration of the raw and CML node features embedding.
+a coarse community layout; Z2 sharpens the block-diagonal structure by removing cross-
+cluster noise; Z3 is nearly identical, indicating rapid stabilization within 2–3 stages and
+diminishing returns from extra iterations.
+Figure 5 visualizes the original node attributes in the graph using 2D t-SNE, labeled as
+36
+
+
+Table 5: Clustering results under the unbalanced noise scenarios, where A(·) and X(·) denote the noise levels
+injected into the graph and the attributes, respectively, and ∆h is reported for each scenario. The best and the
+second-best results in each column are highlighted in bold and underlined, respectively.
+Method
+A(0.1), X(0.9)
+∆h=0.633
+A(0.3), X(0.9)
+∆h=0.560
+A(0.9), X(0.1)
+∆h= −0.443
+A(0.9), X(0.3)
+∆h= −0.347
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+AGC [3]
+69.74
+34.87
+53.89
+66.09
+22.35
+64.55
+53.30
+10.87
+52.66
+48.26
+7.08
+46.97
+FGC [7]
+98.26
+92.06
+97.94
+91.30
+71.88
+90.39
+75.22
+36.25
+74.18
+51.30
+20.53
+40.92
+SLSA(t)
+96.96
+86.31
+96.91
+93.04
+75.99
+92.87
+90.87
+66.40
+90.42
+84.78
+52.90
+84.74
+A-CML
+92.17
+72.05
+92.34
+85.22
+56.12
+83.78
+95.87
+84.13
+95.71
+93.48
+76.29
+94.01
+T-CML
+99.13
+95.93
+99.08
+95.65
+83.51
+95.42
+91.52
+74.39
+92.87
+91.74
+70.25
+91.76
+“raw data”, along with their spectral embeddings obtained from the CML graph, labeled as
+“CML”, for the Cora, ACM, and Wiki datasets. The figure shows that the spectral embed-
+dings after CML present much clearer group structure. Interestingly, the embeddings after
+CML refinement in different classes tend to diverge in different directions, probably due to
+the low rank and subspace constraint in the CML model. For example, in the Cora dataset
+with seven categories, the CML embeddings diverge in seven different directions, forming
+an exquisite heptagon. Similarly, ACM exhibits a triangular pattern due to the divergence
+of the samples.
+The spectral clustering results of fast-CML on the largest dataset Pubmed are reported
+in Table 7. Since FGC is computationally intractable to run on this dataset, its results are
+taken from [7]. The Fast-CML algorithm can achieve outstanding results with regard to
+three metrics, with improvement of around 1%. With the most competitive performance,
+the Fast-CML only takes 0.19s for each iteration, while the other methods with similar per-
+formance take twice or three times of computation cost than the Fast-CML. For example,
+GCC takes 3.60±0.18s and SAGSC takes 4.76±0.08s for each iteration. The results demon-
+strate the effectiveness and efficiency of Fast-CML on the large-scale attributed graphs.
+7.4. CML for Single-input Clustering
+When only a single input modality (either the adjacency matrix A or the attribute matrix
+X) is available, clustering must rely on methods designed for single-input data. For cross-
+modal methods requiring both the adjacency matrix and the attribute matrix, two strategies
+are adopted to address the data deficiency:
+• If an adjacency matrix A is available only, set X = A by directly using the adjacency
+matrix as the attribute matrix.
+• If attribute X is available only, construct an adjacency matrix A from X.
+For the second strategy, the adjacency matrix can be constructed either from a neighbor-
+hood graph of the attribute vectors or from a symmetric nonnegative matrix derived from
+the self-representation of X in subspace learning.
+37
+
+
+Table 6: Clustering results on five real-world datasets. The best, the second-best, and the ::::::::
+third-best results
+in each column are highlighted.
+Method
+Cora
+Citeseer
+Wiki
+ACM
+DBLP
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+K-means
+33.97 15.33 30.93 42.64 19.91 40.16 33.65 23.30 29.90 79.31 44.87 79.49 42.62 34.08 42.07
+Spectral
+30.00
+2.36
+8.78
+21.60
+1.54
+9.46
+23.20 13.74 18.05 35.57
+2.06
+29.36 70.22 50.94 61.47
+DeepWalk
+46.74 31.75 38.06 36.15
+9.66
+26.70 38.46 32.38 25.74 52.33 17.56 50.24 24.28
+0.04
+23.86
+GAE [14]
+53.25 40.69 41.97 41.26 18.34 29.13 17.33 11.93 15.35 84.52 55.38 84.65 61.21 30.80 61.41
+VGAE [14]
+55.95 38.45 41.50 44.38 22.71 31.88 28.67 30.28 20.49 84.13 53.20 84.17 58.59 26.92 58.69
+MGAE [15]
+63.43 45.57 38.01 63.56 39.75 39.49 50.14 47.97 39.20 88.12 62.16 87.01 60.25 29.84 59.68
+AGC [3]
+68.92 53.68 65.61 67.00 41.13 62.48 47.65 45.28 40.36 80.05 49.68 80.11 69.58 54.45 68.76
+DAEGC [18] 70.40 52.80 68.20 67.20 39.70 63.60 42.66 37.87 29.05 89.72 65.56 89.70 62.02 32.49 61.75
+GIC [28]
+70.45 52.55 68.95 68.78 43.82 64.02 46.46 48.24 40.29 90.13 68.26 88.89 75.86 44.99 73.55
+S2GC [20]
+69.60 54.71 65.83 69.11 42.87 64.65 52.67 49.62 44.31 86.87 61.16 86.86 87.09 67.50 86.05
+DFCN [22]
+71.40 54.61 64.29 69.50 43.90 64.30 41.60 40.00 36.10 90.15 67.98 90.14 76.00 43.70 75.70
+FGC [7]
+72.12 55.21 62.71 68.16 43.15 63.47 50.89 43.27 34.60 86.12 57.94 86.02
+::::
+92.11
+::::
+76.01 91.61
+GCC [6]
+73.63 57.77 69.74 69.39 45.07 64.48 54.92 53.30 45.82 65.26 54.95 53.95 89.99 69.94 89.39
+SAGSC [8]
+72.71 56.54 69.26 67.23 41.92 62.74 52.56 49.22 43.20 92.84 73.69 92.87 91.22 72.61 90.72
+DCGC [42]
+69.20 51.95 68.93 71.87 46.87 66.65 55.34 53.00 47.37 92.07
+::::
+71.70
+::::
+92.10 85.73 59.43 85.28
+CML
+::::
+74.96
+::::
+58.09
+::::
+72.09 70.09 44.69 65.26 56.34 53.40 49.93 90.25 67.59 90.48 93.20 77.81 92.83
+CML2
+76.62 58.46 74.54
+::::
+69.97
+::::
+45.04 65.54 54.51 50.20 46.60 91.54 70.54 91.63 92.43 76.04 91.98
+CML3
+75.96 56.07 74.23 69.88 44.78
+::::
+65.26
+::::
+55.05
+::::
+53.21
+::::
+46.88 92.07 72.34 92.33 92.05 76.00
+::::
+91.84
+Table 7: The clustering results on Pubmed dataset
+Method
+Input
+Pubmed
+ACC%
+NMI%
+F1%
+K-means
+X
+59.51
+31.26
+58.16
+Spectral
+A
+58.96
+18.30
+43.53
+DeepWalk
+A
+61.86
+16.71
+47.06
+GAE
+A,X
+64.08
+22.97
+49.26
+VGAE
+A,X
+65.48
+25.09
+50.95
+MGAE
+A,X
+43.88
+8.16
+41.98
+AGC
+A,X
+69.78
+31.59
+68.72
+DAEGC
+A,X
+67.10
+26.60
+65.90
+GIC
+A,X
+64.30
+26.02
+64.86
+S2GC(2021)
+A,X
+::::
+70.74
+32.49
+::::
+69.97
+DFCN
+A,X
+68.89
+31.43
+68.10
+FGC
+A,X
+70.01
+31.45
+69.10
+GCC
+A,X
+68.65
+33.09
+68.23
+SAGSC
+A,X
+71.00
+::::
+32.97
+70.11
+DCGC
+A,X
+67.05
+28.33
+67.59
+Fast-CML (Ours)
+A,X
+71.94
+33.31
+71.02
+In this subsection, we show that CML consistently outperforms both single-input meth-
+ods and conventional cross-modal methods under these substitution strategies.
+38
+
+
+Table 8: Comparison of CML and subspace methods in clustering task.
+Input
+Modal type
+Method
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+Cora
+Citeseer
+ACM
+A
+Single modality
+DeepWalk [46]
+46.74
+31.75
+38.06
+36.15
+9.66
+26.70
+52.33
+17.56
+50.24
+Multi-modality
+FGC
+68.72
+50.49
+66.15
+43.16
+19.18
+30.98
+56.26
+22.97
+53.78
+(X := A)
+DCGC
+52.99
+34.66
+52.70
+46.32
+21.93
+44.99
+59.93
+21.51
+60.47
+T-CML
+71.05
+52.07
+68.28
+46.77
+25.67
+43.67
+60.56
+22.88
+59.86
+Iris
+Yale
+Digits
+Single modality
+SSC
+74.67
+59.72
+74.66
+25.45
+23.39
+24.22
+LRT
+LRT
+LRT
+X
+SSCE
+89.33
+74.66
+89.24
+27.88
+23.28
+28.41
+78.58
+72.89
+78.68
+Multi-modality
+FGC
+92.00
+76.01
+92.04
+27.28
+20.57
+26.77
+79.02
+73.56
+78.72
+(Gaussian A)
+DCGC
+97.33
+91.44
+97.33
+29.09
+24.86
+29.32
+82.58
+73.34
+82.86
+T-CML
+98.67
+94.88
+98.67
+33.94
+30.15
+34.60
+83.70
+75.04
+84.94
+Multi-modality
+FGC
+82.67
+65.73
+82.56
+26.67
+20.67
+25.13
+77.69
+72.80
+77.63
+(Linear A)
+DCGC
+97.33
+91.44
+97.33
+29.70
+24.91
+29.27
+83.70
+73.54
+83.54
+T-CML
+95.33
+84.98
+95.33
+35.15
+26.44
+34.66
+81.41
+73.87
+81.09
+Multi-modality
+SLSA
+91.33
+77.24
+91.31
+30.30
+23.80
+31.31
+79.86
+73.41
+79.93
+(A := SSCE)
+T-CML
+95.76
+86.57
+95.75
+32.12
+28.60
+32.61
+86.70
+80.35
+86.48
+7.4.1. CML with Adjacency Matrix Only
+When an adjacency matrix A is available based on structural connections, we use the
+simple copy X = A as a substitute of deficient attribute matrix. Table 8 reports the clus-
+tering performance of this strategy on three real-world datasets (Cora, Citeseer, and ACM)
+using only the adjacency matrices. Compared with the multi-modal results in Table 6, all
+methods experience a noticeable performance drop under this single-modal setting. This
+disparity underscores that node attributes and adjacency matrices provide significant com-
+plementary information for attributed graph clustering. Furthermore, even within this con-
+strained single-modal scenario, our CML consistently outperforms the competing base-
+lines, demonstrating its superior capability to fully uncover hidden structural information.
+7.4.2. CML with Node Attributes Only
+When topology is absent and only multi-dimensional attributes X are available, we
+construct A from raw X via Gaussian RBF, linear kernel, and SSCE [43] subspace self-
+representation to capture pairwise geometric similarities.
+We compare our CML method with two baseline subspace learning models SSC [32]
+and SSCE [43], and the cross-modal methods FGC [7] and DCGC [42] on three benchmark
+datasets: Yale, Iris [41]5 and Digits6, which contain only features and category informa-
+5https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.
+html
+6https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_
+39
+
+
+Table 9: Clustering performance of FGC, AGC, and SAGSC using original or CML-improved graphs.
+Method
+Cora
+Citeseer
+Wiki
+ACM
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+ACC
+NMI
+F1
+FGC
+72.12
+55.21
+62.71
+68.16
+43.15
+63.47
+50.89
+43.27
+34.60
+86.12
+57.94
+86.02
+CML+FGC
+74.41
+58.65
+72.19
+65.80
+40.25
+61.47
+55.63
+53.69
+46.58
+91.14
+69.70
+91.20
+CML2+FGC
+76.62
+58.35
+74.88
+69.70
+44.16
+65.28
+54.97
+54.74
+46.08
+92.36
+72.56
+92.40
+AGC
+68.92
+53.68
+65.61
+67.00
+41.13
+62.48
+47.65
+45.28
+40.36
+80.05
+49.68
+80.11
+CML+AGC
+73.67
+57.35
+72.05
+66.31
+41.11
+62.33
+53.44
+53.28
+45.17
+91.03
+69.27
+91.12
+CML2+AGC
+75.37
+58.92
+73.77
+68.98
+43.40
+64.68
+54.15
+54.31
+46.99
+92.23
+72.26
+92.26
+SAGSC
+72.71
+56.54
+69.26
+67.23
+41.92
+62.74
+52.56
+49.22
+43.20
+92.84
+73.69
+92.87
+CML+SAGSC
+74.74
+59.48
+72.64
+65.69
+40.56
+62.07
+54.40
+51.70
+44.40
+93.28
+75.13
+93.21
+CML2+SAGSC
+75.22
+58.87
+73.66
+65.06
+39.39
+60.65
+54.62
+52.04
+44.71
+93.25
+75.07
+93.26
+tion for the samples. The details of datasets and baseline methods are described in the
+Supplementary Material.
+Table 8 reports the clustering performance of these methods. For the Gaussian kernel,
+multiple values of σ are evaluated, and the best-performing result is reported. For SSC and
+SSCE, different regularization parameters λ are considered, and the corresponding best
+result is reported. Overall, a T-CML variant attains the best ACC, NMI, and F1 on each
+of the three datasets, with the winning construction of A depending on the dataset: on Iris
+the Gaussian kernel leads DCGC by 1.34%/3.44%/1.34%, on Yale all three variants rank
+above every baseline (up to 5.45%/5.24%/5.34% over DCGC), and on Digits the SSCE-
+constructed A gives 3.00%/6.81%/2.94%. SSC fails on Digits and is reported as LRT (long
+runtime).
+7.5. Improving Graph Clustering Methods by CML
+Generally, graph clustering methods based on cross-modal models like FGC, AGC,
+and SAGSC [8] perform clustering attributed graph nodes, depending on the quality of the
+adjacency matrix A and the attribute matrix X. Using the learned graph Z by CML as a re-
+placement adjacency matrix, the clustering accuracy of these methods can be significantly
+improved. We denote by CML+M the combination of CML and a method M (FGC, AGC,
+or SAGSC), where A is replaced by Z1; CML2+M uses Z2 instead. Here Z1 and Z2 are
+refined graphs from single- and two-stage CML, with X unchanged. Table 9 reports results
+on Cora, Citeseer, Wiki, and ACM.
+For FGC, Z2 generally yields the largest gains.
+On Cora, CML2+FGC improves
+ACC/NMI/F1 by 4.5%/3.14%/12.17% over FGC; on Wiki and ACM, CML-refined-
+graphs also raise ACC/NMI/F1 above 5%.
+Thus a cleaner graph structure translates
+into higher clustering accuracy.
+AGC also benefits: CML2+AGC improves Cora by
+digits.html
+40
+
+
+Table 10: Parameter Sensitivity of α in A-CML and T-CML.
+Data
+Methods Parameter ACC% NMI%
+F1%
+Data
+Methods Parameter ACC% NMI%
+F1%
+A(0.1)
+A-CML
+α = 0.1
+90.65
+70.92
+91.73
+A(0.9)
+A-CML
+α = 0.1
+39.57
+1.73
+37.64
+X(0.9)
+α = 1
+92.17
+72.05
+92.34
+X(0.1)
+α = 1
+81.74
+46.27
+80.90
+α = 10
+84.35
+55.39
+83.89
+α = 10
+93.04
+73.77
+92.70
+T-CML
+α = 0.1
+98.91
+95.00
+98.67
+T-CML
+α = 0.1
+46.52
+6.02
+40.99
+α = 1
+99.13
+95.74
+98.96
+α = 1
+91.52
+68.96
+91.08
+α = 10
+96.52
+84.45
+96.30
+α = 10
+91.30
+68.67
+91.09
+Figure 6: The effect of parameters α and β on the results in the experiments on the Cora dataset.
+6.45%/5.24%/8.16%, Wiki by 6.5%/9.03%/6.63%, and ACM by 12.18%/22.58%/12.15%
+in ACC/NMI/F1. SAGSC gains are smaller and dataset-dependent: CML improve Cora,
+Wiki, and ACM modestly, but are lower than vanilla SAGSC on Citeseer. Overall, CML
+improves existing graph clustering methods in most cases, while the gain depends on the
+base method and dataset.
+7.6. Parameter Sensitivity
+In both A-CML and T-CML, α explicitly controls the weight of the attribute domain,
+while other parameters controlling the topology domain remain fixed at 1. Table 10 shows
+that the parameter trade-off aligns perfectly with the relative noise levels of the two modal-
+ities. When the graph topology is clean but attributes are noisy (A(0.1), X(0.9)), perfor-
+mance inherently favors T-CML with α = 1. This setting ensures that heavily contaminated
+features do not dominate pristine structural information. In contrast, when the topology is
+heavily corrupted but the attributes are clean (A(0.9), X(0.1)), the preference switches to A-
+CML, which peaks at a higher value (α = 10). By increasing α, the framework effectively
+assigns a much higher priority to the reliable attribute domain, successfully mitigating
+structural noise from the topology domain. This distinct trend offers a practical selection
+criterion for real-world applications, suggesting that T-CML is preferred with moderate
+α (e.g. α = 1) when graph structures are highly reliable, while A-CML with a higher α
+should be selected to suppress heavy topological noise.
+Figure 6 further shows the dependence on parameter β. An evident phenomenon is that
+performance tends to degrade when there is a large magnitude difference between α and β,
+41
+
+
+Figure 7: Sensitivity of clustering methods to the attribute smoothing parameter t during preprocessing.
+or when both are identically small or large. The best performance is achieved when β is of
+similar magnitude to a fixed α, with both parameters in the range [0.1, 1]. This is because
+the constant coefficient of ∥Z −A∥F and the rescaling of A and X require α and β to be of
+comparable magnitude, ideally around 1.
+The parameter t low-pass graph filter mentioned in Section 6.1.2 may also affect the
+performance. Figure 7 shows that our CML method performs more stably as t increases,
+compared with FGC, GCC, and AGC.
+8. Conclusion
+This study introduces a novel Cross-Modality Learning (CML) framework for recover-
+ing latent clustering structures from heavily corrupted attributed graphs. By exploiting the
+complementary information between graph topology and node attributes, the CML frame-
+work performs bidirectional cross-modality recovery, enabling the relatively clean modal-
+ity to restore the clustering structure of the severely corrupted one. Within this framework,
+we develop two complementary models, A-CML and T-CML, using attribute and topolog-
+ical information to guide structure recovery, respectively.
+Extensive experiments on both synthetic and real-world datasets demonstrate the ef-
+fectiveness and robustness of the proposed framework. In particular, results under highly
+asymmetric and extreme noise settings confirm that A-CML and T-CML can adaptively ex-
+ploit the cleaner modality to recover the corrupted one, leading to substantial performance
+gains over existing methods. Moreover, comprehensive evaluations on attributed graph
+clustering and high-dimensional subspace clustering benchmarks show that the CML con-
+sistently outperforms state-of-the-art competitors. Overall, these findings highlight the
+potential of cross-modality recovery for learning reliable clustering structures from noisy
+data and suggest a promising direction for integrating structure recovery mechanisms with
+graph neural networks and other graph representation learning models.
+Acknowledgments
+This work was funded by National Natural Science Foundation of China project under
+Grant No. 92470106 and National Key Research and Development Program of China
+42
+
+
+(Grant No. 2025YFE0113400).
+References
+[1] F. Scarselli, M. Gori, A. C. Tsoi, M. Hagenbuchner, G. Monfardini, The graph neural
+network model, IEEE Transactions on Neural Networks 20 (1) (2009) 61–80.
+[2] Y. Li, R. Zemel, M. Brockschmidt, D. Tarlow, Gated graph sequence neural networks,
+in: International Conference on Learning Representations (ICLR), 2016.
+[3] X. Zhang, H. Liu, Q. Li, X.-M. Wu, S. Zhang, L. Wang, Attributed graph cluster-
+ing via adaptive graph convolution, in: International Joint Conference on Artificial
+Intelligence (IJCAI), 2019, pp. 4327–4333.
+[4] T. N. Kipf, M. Welling, Semi-supervised classification with graph convolutional net-
+works, in: International Conference on Learning Representations (ICLR), 2017.
+[5] P. Veliˇckovi´c, G. Cucurull, A. Casanova, A. Romero, P. Liò, Y. Bengio, Graph at-
+tention networks, in: International Conference on Learning Representations (ICLR),
+2018.
+[6] C. Fettal, L. Labiod, M. Nadif, Efficient graph convolution for joint node representa-
+tion learning and clustering, in: ACM International Conference on Web Search and
+Data Mining (WSDM), 2022, pp. 289–297.
+[7] Z. Kang, Z. Liu, S. Pan, et al., Fine-grained attributed graph clustering, in: SIAM
+International Conference on Data Mining (SDM), 2022, pp. 370–378.
+[8] C. Fettal, L. Labiod, M. Nadif, Scalable attributed-graph subspace clustering, in:
+AAAI Conference on Artificial Intelligence, Vol. 37, 2023.
+[9] T. Zhao, Y. Wang, J. Wang, J. Wang, M. Cui, J. Gao, J. Guo, Hybrid-collaborative
+augmentation and contrastive sample adaptive-differential awareness for robust at-
+tributed graph clustering, Advances in Neural Information Processing Systems 38
+(2026) 115969–115994.
+[10] Y. Tang, Y. Xie, W. Zhang, Affine subspace robust low-rank self-representation: From
+matrix to tensor, IEEE Transactions on Pattern Analysis and Machine Intelligence
+45 (8) (2023) 9357–9373.
+[11] J. Ji, S. Feng, Anchors crash tensor: Efficient and scalable tensorial multi-view sub-
+space clustering, IEEE Transactions on Pattern Analysis and Machine Intelligence
+47 (4) (2025) 2660–2675.
+43
+
+
+[12] J. Chen, Y. Ling, Y. Ren, S. Zhang, L. He, Smhgc: Homophily-agnostic multi-view
+heterophilous graph clustering, Pattern Recognition (2026) 113668.
+[13] M. Li, Z. Yang, X. Zhou, Y. Fang, K. Li, K. Li, Clustering on attributed graphs: From
+single-view to multi-view, ACM Computing Surveys 57 (7) (2025) 1–36.
+[14] T. N. Kipf,
+M. Welling,
+Variational graph auto-encoders,
+arXiv preprint
+arXiv:1611.07308 (2016).
+[15] C. Wang, S. Pan, G. Long, X. Zhu, J. Jiang, MGAE: Marginalized graph autoen-
+coder for graph clustering, in: ACM International Conference on Information and
+Knowledge Management (CIKM), 2017, pp. 889–898.
+[16] S. Pan, R. Hu, S. Fung, G. Long, J. Jiang, C. Zhang, Learning graph embedding
+with adversarial training methods, IEEE Transactions on Cybernetics 50 (6) (2020)
+2475–2487.
+[17] Z. Tao, H. Liu, J. Li, Z. Wang, Y. Fu, Adversarial graph embedding for ensemble
+clustering, in: International Joint Conference on Artificial Intelligence (IJCAI), 2019,
+pp. 3562–3568.
+[18] C. Wang, S. Pan, R. Hu, G. Long, J. Jiang, C. Zhang, Attributed graph clustering: A
+deep attentional embedding approach, arXiv preprint arXiv:1906.06532 (2019).
+[19] F. Wu, A. Souza, T. Zhang, C. Fifty, T. Yu, K. Weinberger, Simplifying graph convo-
+lutional networks, in: International Conference on Machine Learning (ICML), Pro-
+ceedings of Machine Learning Research, 2019, pp. 6861–6871.
+[20] H. Zhu, P. Koniusz, Simple spectral graph convolution, in: International Conference
+on Learning Representations (ICLR), 2021.
+[21] D. Bo, X. Wang, C. Shi, M. Zhu, E. Lu, P. Li, Structural deep clustering network, in:
+The Web Conference (WWW), 2020, pp. 1400–1410.
+[22] W. Tu, S. Zhou, X. Liu, X. Guo, Z. Cai, E. Zhu, J. Cheng, Deep fusion clustering
+network, in: AAAI Conference on Artificial Intelligence, Vol. 35, 2021, pp. 9978–
+9987.
+[23] W. Duan, L. Ji, L. Wu, Q. Deng, Z. Li, Adaptive graph attention networks with inter-
+active learning for attributed graph clustering, Engineering Applications of Artificial
+Intelligence 159 (2025) 111574.
+44
+
+
+[24] X. Lin, R. Yang, H. Zheng, X. Ke, Spectral subspace clustering for attributed graphs,
+in: Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery and
+Data Mining V. 1, 2025, pp. 789–799.
+[25] M. Mohammadi, K. Berahmand, S. Forouzandeh, X. Zhou, H. Khosravi, Dual-view
+entropy-regularized nonnegative matrix factorization for attributed graph clustering,
+Information Sciences (2025) 122566.
+[26] Z. Ma, J. Wang, F. Nie, X. Li, Large-scale clustering with anchor-based constrained
+laplacian rank, IEEE Transactions on Knowledge and Data Engineering 37 (7) (2025)
+4144–4158.
+[27] Q. Zheng, J. Zhu, Y. Yu, H. Tang, From one comes two: A tensorized graph learning
+framework for clustering, IEEE Transactions on Knowledge and Data Engineering
+(2025).
+[28] C. Mavromatis, G. Karypis, Graph infoclust: Maximizing coarse-grain mutual in-
+formation in graphs, in: Pacific-Asia Conference on Knowledge Discovery and Data
+Mining (PAKDD), Springer, 2021, pp. 541–553.
+[29] J. Liu, X. Tang, R. Han, W. Tu, R. Wang, Adaptive feature boosting and distribution
+refinement for graph clustering, Pattern Recognition 171 (2026) 112309.
+[30] J. Zhang, H. Peng, L. Sun, G. Wu, C. Liu, Z. Yu, Unsupervised graph clustering with
+deep structural entropy, in: Proceedings of the 31st ACM SIGKDD Conference on
+Knowledge Discovery and Data Mining V. 2, 2025, pp. 3752–3763.
+[31] Z. Zhang, Z. Zhai, L. Li, Graph refinement via simultaneously low-rank and sparse
+approximation, SIAM Journal on Scientific Computing 44 (3) (2022) A1525–A1553.
+[32] E. Elhamifar, R. Vidal, Sparse subspace clustering: Algorithm, theory, and appli-
+cations, IEEE Transactions on Pattern Analysis and Machine Intelligence 35 (11)
+(2013) 2765–2781.
+[33] G. Liu, Z. Lin, Y. Yu, Robust subspace segmentation by low-rank representation, in:
+International Conference on Machine Learning (ICML), 2010, pp. 663–670.
+[34] G. Liu, Z. Lin, S. Yan, J. Sun, Y. Yu, Y. Ma, Robust recovery of subspace structures
+by low-rank representation, IEEE Transactions on Pattern Analysis and Machine In-
+telligence 35 (1) (2013) 171–184.
+[35] Z. Zhang, Y. Xia, Minimal sample subspace learning: Theory and algorithms, Journal
+of Machine Learning Research 20 (143) (2019) 1–57.
+45
+
+
+[36] Z. Kang, W. Zhou, Z. Zhao, J. Shao, M. Han, Z. Xu, Large-scale multi-view subspace
+clustering in linear time, in: AAAI Conference on Artificial Intelligence, Vol. 34,
+2020, pp. 4412–4419.
+[37] J. Moré, D. Sorensen, Computing a trust region step, SIAM Journal on Scientific and
+Statistical Computing 4 (3) (1983) 553–572.
+[38] P. Sen, G. Namata, M. Bilgic, L. Getoor, B. Galligher, T. Eliassi-Rad, Collective
+classification in network data, AI Magazine 29 (3) (2008) 93–106.
+[39] C. Yang, Z. Liu, D. Zhao, M. Sun, E. Y. Chang, Network representation learning with
+rich text information, in: International Joint Conference on Artificial Intelligence
+(IJCAI), 2015, pp. 2111–2117.
+[40] X. Wang, H. Ji, C. Shi, B. Wang, Y. Ye, P. Cui, P. S. Yu, Heterogeneous graph atten-
+tion network, in: The World Wide Web Conference (WWW), 2019, pp. 2022–2032.
+[41] R. A. Fisher, The use of multiple measurements in taxonomic problems, Annals of
+Eugenics 7 (2) (1936) 179–188.
+[42] Z. Ning, Z. Wang, R. Zhang, et al., Deep cut-informed graph embedding and cluster-
+ing, Information Fusion 117 (2025) 103603.
+[43] L. Bai, J. Liang, Sparse subspace clustering with entropy-norm, in: International Con-
+ference on Machine Learning (ICML), Proceedings of Machine Learning Research,
+2020, pp. 561–568.
+[44] J. Ho, M.-H. Yang, J. Lim, K.-C. Lee, D. Kriegman, Clustering appearances of objects
+under varying illumination conditions, in: 2003 IEEE Computer Society Conference
+on Computer Vision and Pattern Recognition, 2003. Proceedings., Vol. 1, IEEE, 2003,
+pp. I–I.
+[45] V. D. Blondel, J.-L. Guillaume, R. Lambiotte, E. Lefebvre, Fast unfolding of com-
+munities in large networks, Journal of statistical mechanics: theory and experiment
+2008 (10) (2008) P10008.
+[46] B. Perozzi, R. Al-Rfou, S. Skiena, DeepWalk: Online learning of social represen-
+tations, in: ACM SIGKDD International Conference on Knowledge Discovery and
+Data Mining (KDD), 2014, pp. 701–710.
+46

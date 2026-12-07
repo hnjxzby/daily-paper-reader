@@ -1,0 +1,169 @@
+{
+  "date": "20261207",
+  "date_label": "",
+  "generated_at": "2026-12-07 01:07:31 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.05046v1",
+      "route": "202612/07/2612.05046v1-romanized-hindi-reveals-a-model-dependent-safety-asymmetry-in-open-weight-language-models",
+      "title": "Romanized Hindi Reveals a Model-Dependent Safety Asymmetry in Open-Weight Language Models",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "不同语言下有害请求拒答存在安全缺口",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2611.38713v1",
+      "route": "202612/07/2611.38713v1-cross-modality-learning-on-heavily-noisy-attributed-graphs",
+      "title": "Cross-Modality Learning on Heavily Noisy Attributed Graphs",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "面向属性图的图表示学习方法",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.03659v1",
+      "route": "202612/07/2612.03659v1-saber-semantics-anchored-prompt-obfuscation-optimizer-toward-practical-llm-privacy-and-ip-protection",
+      "title": "SABER: Semantics-Anchored Prompt Obfuscation Optimizer Toward Practical LLM Privacy and IP Protection",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "通过提示混淆缓解大模型敏感信息泄露",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.05114v1",
+      "route": "202612/07/2612.05114v1-typographic-response-jailbreak-a-safety-blind-spot-in-image-editing-models",
+      "title": "Typographic Response Jailbreak: A Safety Blind Spot in Image Editing Models",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "排版响应越狱揭示图像编辑模型的安全盲点",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.05389v1",
+      "route": "202612/07/2612.05389v1-hgat-addressing-node-integration-skewness-in-graph-neural-networks-using-hop-wise-attention",
+      "title": "HGAT: Addressing Node Integration Skewness in Graph Neural Networks Using Hop-Wise Attention",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "采用跳级注意力的图神经网络节点表示聚合",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2611.40534v1",
+      "route": "202612/07/2611.40534v1-an-enhanced-adaptive-graph-neural-network-agnn-for-hardware-trojan-identification",
+      "title": "An Enhanced Adaptive Graph Neural Network (AGNN) for Hardware Trojan Identification",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "用自适应图神经网络检测恶意硬件修改",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.00300v1",
+      "route": "202612/07/2612.00300v1-cyber-threat-classification-under-non-stationary-environments-an-adapt-in-context-learning-adapt-icl-approach",
+      "title": "Cyber Threat Classification Under Non-Stationary Environments: An Adapt In-Context Learning (Adapt-ICL) Approach",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "基于机器学习的恶意软件分类并在EMBER2024基准上评测",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.04641v1",
+      "route": "202612/07/2612.04641v1-genwebsec-adaptive-web-application-firewall-hardening-with-co-evolving-llm-attack-and-defense-agents",
+      "title": "GenWebSec: Adaptive Web Application Firewall Hardening with Co-Evolving LLM Attack and Defense Agents",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "用于WAF加固的LLM攻防协同进化智能体",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.05593v1",
+      "route": "202612/07/2612.05593v1-pvp-intent-conditioned-anomaly-detection-against-tool-poisoning-attacks-in-agentic-ai",
+      "title": "PvP: Intent-Conditioned Anomaly Detection Against Tool Poisoning Attacks in Agentic AI",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对LLM智能体工具投毒攻击的安全威胁检测",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    },
+    {
+      "paper_id": "2612.06137v1",
+      "route": "202612/07/2612.06137v1-signals-not-verdicts-stateful-runtime-protection-for-tool-using-agents",
+      "title": "Signals, Not Verdicts: Stateful Runtime Protection for Tool-Using Agents",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向工具型智能体的结构化风险信号运行时防护",
+      "first_seen_at": "2026-12-07 01:07:31 UTC",
+      "updated_at": "2026-12-07 01:07:31 UTC"
+    }
+  ]
+}
