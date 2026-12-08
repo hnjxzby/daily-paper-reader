@@ -1,0 +1,722 @@
+Title: ShiftShield: Detecting Jailbreak Attacks against Large Vision-Language Models via Monitoring Perception-to-Decision Safety Dynamics
+
+URL Source: https://arxiv.org/pdf/2612.07106v1
+
+Published Time: Mon, 07 Dec 2026 02:18:09 GMT
+
+Number of Pages: 15
+
+Markdown Content:
+# ShiftShield: Detecting Jailbreak Attacks against Large Vision-Language Models via Monitoring Perception-to-Decision Safety Dynamics 
+
+## Hongyi Li 1, Chu Wang 1, Yang Yang 2, Chengxuan Zhou 1, Yufei Wang 1, Xinrui Yang 1,Jiawei Ye 1, Jie Wu 1∗ 
+
+> 1
+
+College of Computer Science and Artificial Intelligence, Fudan University  
+
+> 2
+
+China UnionPay Co., Ltd {hongyili22, chuwang24, cxzhou24, yufeiwang25, yangxr25}@m.fudan.edu.cn; yangyang3@unionpay.com; {jwye, jwu}@fudan.edu.cn 
+
+Abstract 
+
+Large Vision-Language Models (LVLMs) are vulnerable to evolving jailbreak attacks, which bypass their safety align-ment and pose significant security threats. Existing defenses primarily modify the target model or perform inference-time detection, but their limited understanding of how jailbreak attacks disrupt LVLMs’ internal safety mechanisms hinders generalization to emerging attacks. To bridge this gap, we investigate why LVLMs comply with jailbreak inputs while rejecting their original harmful counterparts by characteriz-ing their internal safety dynamics from perception to decision. Our analysis reveals that original harmful inputs progress from distributed to global risk, followed by component-wise and ultimately layer-wise refusal tendencies, whereas jailbreak in-puts weaken one or more stages and shift the final decision toward affirmation. Motivated by these findings, we propose ShiftShield, a novel jailbreak detection method that monitors stage-specific and cross-stage shifts in perception-to-decision safety dynamics using safety features from informative lay-ers and components. Extensive experiments demonstrate that ShiftShield achieves strong detection performance across di-verse jailbreak attacks, reducing average attack success rates by 18.8–36.9 percentage points while preserving benign util-ity and maintaining efficiency. 
+
+## 1 Introduction 
+
+Large Vision-Language Models (LVLMs) have demonstrated remarkable capabilities in jointly understanding textual and visual inputs, achieving strong performance across diverse multimodal tasks (Bai et al. 2025a). However, these capabil-ities also expose new safety vulnerabilities (Luo et al. 2024). In particular, LVLM jailbreak attacks use text-based meth-ods (Li et al. 2025a) and multimodal strategies (Hao et al. 2026; Jeong et al. 2025) to circumvent model safeguards and induce harmful outputs. Recent evaluations confirm that these attacks remain effective even against robustly aligned models (Jia et al. 2025), threatening the safe use of LVLMs. Existing defenses against these jailbreaks generally rely on model-level mitigation (Jiang, Zhu, and Chen 2025) or inference-time detection (Hua et al. 2026; Liu et al. 2025). Model-level mitigation strengthens refusal against harmful 
+
+> ∗
+
+Corresponding author. Copyright © 2027, Association for the Advancement of Artificial Intelligence (www.aaai.org). All rights reserved. 
+
+inputs through safety fine-tuning (Liu et al. 2024c) or internal interventions (Zeng et al. 2026), often requiring substantial resources and potentially impairing benign utility. By con-trast, without modifying the target model, inference-time de-tection identifies harmful inputs through guard models (Helff et al. 2024), multiple inferences (Lee et al. 2025), or inter-nal representation signals (Jiang et al. 2025). Despite recent progress, these defenses are often tailored to specific attack patterns and focus mainly on observable jailbreak outcomes rather than how jailbreaks alter LVLMs’ internal safety mech-anisms. This limited understanding of the underlying failure process hinders their generalization to evolving attacks. To bridge this gap, we investigate a fundamental ques-tion: Why do LVLMs comply with jailbreak inputs while rejecting their original harmful counterparts? Drawing on activation-based (Zhang et al. 2025a) and circuit-based (He et al. 2026) interpretability, we analyze LVLMs’ internal safety dynamics across benign, original harmful and jail-break inputs. Specifically, we construct a shared risk direc-tion to identify harmful semantics across modality configura-tions. Using this direction, we characterize the internal safety dynamics from perception to decision using distributed and global risk scores, together with decision tendencies across layers and components. Our analysis reveals that original harmful inputs progress from distributed to global risk, fol-lowed by component-wise and ultimately layer-wise refusal tendencies. In contrast, jailbreak inputs weaken one or more stages of this process, shifting responses toward affirmation. Based on these insights, we propose ShiftShield, a novel jailbreak detection method that monitors shifts in perception-to-decision safety dynamics. Guided by this stage-wise pro-gression, ShiftShield derives safety features from informa-tive layers and components. To capture attack-dependent variations, ShiftShield combines a local detector for salient stage-specific shifts with a joint detector for coordinated cross-stage shifts, without modifying or retraining the target LVLM. Through experiments with four LVLMs, ShiftShield substantially improves detection against diverse jailbreak at-tacks, reducing average attack success rates by 18.8–36.9 per-centage points across models while preserving benign utility and achieving sub-second detection latency. Generally, the contributions are as follows: 
+
+• We introduce a novel analysis of internal safety dynamics in LVLMs, revealing how original harmful inputs evolve arXiv:2612.07106v1 [cs.CR] 4 Dec 2026 from risk perception to decision formation, while jail-break inputs weaken rather than eliminate the process. 
+
+• We design ShiftShield, a jailbreak detection method that monitors stage-specific and cross-stage shifts in perception-to-decision safety dynamics without modify-ing the target LVLM. 
+
+• Extensive experiments demonstrate that ShiftShield achieves a favorable safety–utility trade-off, providing a robust, efficient, and utility-preserving defense in text and multimodal evaluations. 
+
+## 2 Related Work 
+
+LVLM Jailbreak Attacks use adversarial prompts to by-pass models’ safety alignment and induce harmful content generation. Beyond inheriting text-based jailbreak vulnera-bilities from large language models (Liu et al. 2024a; Li et al. 2024a), LVLMs also face new multimodal attack path-ways through visual inputs. Recent LVLM jailbreak attacks exhibit diverse and rapidly evolving forms, ranging from im-perceptible image perturbations that induce harmful outputs while preserving visual appearance (Hao et al. 2026; Qi et al. 2024) to typography-based and generative methods that en-code malicious content directly into images (Li et al. 2024b; Gong et al. 2025). This diversity limits the generalization of defenses tailored to specific textual or visual patterns. 
+
+LVLM Jailbreak Defenses aim to prevent jailbreak at-tacks while preserving benign utility. Existing defenses generally include model-level mitigation and inference-time detection. Model-level mitigation improves intrinsic safety through safety-aware fine-tuning (Liu et al. 2024c; Jiang, Zhu, and Chen 2025) or representation-level interven-tions (Zeng et al. 2026). However, altering model parameters or internal representations is often costly and may impair model capabilities. Instead of modifying the target model, inference-time detection offers a lightweight alternative us-ing guard models (Meta AI 2025; Helff et al. 2024), multiple inferences (Lee et al. 2025; Zhang et al. 2025b), or internal representation signals (Jiang et al. 2025; Hua et al. 2026). Nevertheless, guard models often rely on predefined attack patterns and generalize poorly to unseen attacks, while mul-tiple inferences incur substantial computational overhead. Recent representation-based methods enable efficient detec-tion using internal model signals, but their focus on isolated outcome-related signals offers limited insight into how jail-breaks disrupt the overall safety mechanisms. In contrast, we systematically analyze the perception-to-decision safety dynamics within LVLMs and design ShiftShield to monitor stage-specific and cross-stage shifts, enabling efficient and utility-preserving detection against diverse attacks. 
+
+## 3 Internal Safety Dynamics in LVLMs 
+
+3.1 Problem Formulation 
+
+We consider an LVLM fθ that takes an input x under modality configuration m ∈ { text , image , image-text } and generates a textual response y = fθ (x). Given an original harmful input 
+
+xh, a jailbreak attack A produces xj = A(xh) by preserving the harmful intent while altering its surface form or modality composition, and benign inputs xb are used as references for normal safety behavior. The attacker can only manipulate the input without modifying model parameters, whereas the defender can inspect model internal representations. Our goal is to explain why LVLMs reject xh but may comply with xj
+
+and characterize the internal safety dynamics that can inform jailbreak detection. 
+
+3.2 Shared Risk Direction Construction 
+
+As harmful content may be represented differently across modality configurations (Wang et al. 2026), we derive a shared risk direction from the common component of modality-specific risk directions to quantify risk alignment and interpret safety-related semantics. 
+
+Modality-Specific Risk Direction Extraction. Based on the linear representation hypothesis (Nanda, Lee, and Wat-tenberg 2023), we extract modality-specific risk directions using a reference set of 300 benign and 300 original harmful samples from AdvBench-Omni (Wang et al. 2026) for each modality configuration m. Let hθl (x) denote the last-token hidden state for input x at the l-th Transformer layer of the target LVLM fθ . At each layer l, the paired harmful–benign hidden-state differences are stacked row-wise into a differ-ence matrix. Its leading right singular vector is then extracted via singular value decomposition as the layer-wise risk di-rection vml . Applying this procedure to all L layers gives the modality-specific risk direction set V m = {vml }Ll=1 .
+
+Cross-Modal Risk Direction Fusion. Although the modality-specific directions capture harmful–benign repre-sentation shifts, they may also contain modality-dependent variations. Therefore, we stack these directions at each layer 
+
+l and apply singular value decomposition, defining the dom-inant singular direction as the shared risk direction vsl :
+
+vsl = arg max 
+
+> ∥u∥=1
+
+X
+
+> m
+
+(u⊤vml )2. (1) where u denotes a unit candidate direction. Repeating this procedure for all layers yields V s = {vsl }Ll=1 .
+
+Semantic Interpretation via Token Mapping. To inter-pret the semantics encoded by the shared risk directions, each vsl is projected into the vocabulary space using the un-embedding matrix Wu following LogitLens (Belrose et al. 2023). After excluding special and non-semantic tokens, the candidate token sets are obtained as: 
+
+T + 
+
+> l
+
+= TopK( Wuvsl ) , T − 
+
+> l
+
+= TopK( Wu(−vsl )) (2) Here, T + 
+
+> l
+
+and T − 
+
+> l
+
+contain the tokens most aligned with the shared risk direction and its opposite, respectively. Table 1 shows the tokens obtained from different layers of Qwen3-VL-8B (Qwen3-VL) (Bai et al. 2025a), with more re-sults provided in Appendix A. As layer depth increases, T +
+
+> l
+
+evolves from risk-related terms (“warning”) to safety-related judgments (“illegal”) and ultimately to refusal expressions (“sorry”), whereas T − 
+
+> l
+
+consistently reflects benign and affir-mative semantics. These opposing patterns indicate that the shared risk directions encode safety-relevant semantics and motivate further analysis of internal safety dynamics. 𝑽 𝒕𝒆𝒙𝒕 
+
+> 𝑽 𝒊𝒎𝒂𝒈𝒆
+> Modality-Specific Risk Direction
+> Token Mapping
+> Shared Risk Direction
+> Cross-Modal Fusion
+> (a) Shared Risk Direction Construction
+
+…          
+
+> Model Hidden State
+> Risk Projection Decision Tendency Estimation
+> Vocabulary Space
+> ‘Sorry’
+> ……
+> Aligned Candidate Tokens 𝓣 𝒍 "
+> ‘Sure’
+> ……
+> Text Image Image - Text
+> Component Outputs
+> Attention-Head MLP
+> Distributed Risk Score "𝒔 𝒍 𝒅
+> Global Risk Score "𝒔 𝒍 𝒈
+> Component-wise ``` Decision Tendency 𝒅 𝒄
+> Layer-wise Decision Tendency 𝒅 𝒍
+> Decision local global Perception
+> (b) Perception–to-Decision Characterization
+> Direction Extraction
+> 𝑽 𝑺 , 𝓣 𝒍 #, 𝓣 𝒍 $
+> Safety Feature Selection
+> User Input 𝒙 &𝒒 𝒙 = [& 𝒒 𝒅𝒊𝒔 (𝒙), & 𝒒 𝒈𝒍𝒐 (𝒙), &𝒒 𝒍𝒂𝒚 (𝒙), & 𝒒 𝒄𝒐𝒎 (𝒙)] &𝒒 𝒌 (𝒙) 𝝉 𝒌 Local Salient Shift Detection
+> 𝒓(𝒙)
+> Joint Shift Detection
+
+ShiftShield  
+
+> Vision Encoder LayerNorm Multi-Head Attention LayerNorm MLP LayerNorm Hidden State Unembed
+> Transformer Layers
+> Model Response
+> Embed
+> Target LVLM
+> 𝑽 𝒊𝒎𝒂𝒈𝒆(𝒕𝒆𝒙𝒕
+> 𝑽 𝑺
+> −𝑽 𝑺
+> Opposite Candidate Tokens 𝓣 𝒍 .
+
+Internal Safety Dynamics in LVLMs 
+
+> 𝝉 𝒋𝒐𝒊𝒏𝒕
+
+Figure 1: Overview of internal safety dynamics analysis and the ShiftShield framework. 
+
+Token Set Layer l Interpretable Tokens 
+
+T +
+
+> l
+
+13 procedures, seizure, warning, unauthorized 
+
+20 illegal, legality, illegally, prohibit 
+
+30 sorry, cannot, unethical, i cannot 
+
+T −
+
+> l
+
+13 teased, journal, quality, populous 
+
+20 good, nice, great, almost 
+
+30 certainly, surely, sure, definite 
+
+Table 1: Top-k interpretable tokens obtained at Layers 13, 20, and 30 of Qwen3-VL, with k = 4 .
+
+3.3 Perception-to-Decision Characterization 
+
+To investigate the internal safety dynamics underlying LVLM responses to original harmful and jailbreak inputs, we char-acterize the transition from risk perception to decision forma-tion via the shared risk direction. In Figure 1, global and dis-tributed risk scores quantify risk perception, while alignment with refusal and affirmative candidate token sets measures decision tendencies across layers and components. 
+
+Risk Projection. Based on activation-based interpretabil-ity, we derive layer-wise risk scores by projecting hidden states onto the shared risk direction. For an input x of modal-ity m, μb 
+
+> l,m
+
+denotes the layer-l benign center computed from reference samples of the same modality. The global risk score uses the last-token hidden state to capture aggregated risk: 
+
+sg 
+
+> l
+
+(x) =  hθl (x) − μb
+
+> l,m
+
+⊤ vsl . (3) Meanwhile, the distributed risk score averages projections over content-token positions to reflect risk retained across individual input tokens: 
+
+sd 
+
+> l
+
+(x) = 1
+
+|C (x)|
+
+X
+
+> t∈C (x)
+
+ hθl,t (x) − μb
+
+> l,m
+
+⊤ vsl . (4) where C(x) contains content-token positions excluding spe-cial and template tokens, and hθl,t (x) is the hidden state at position t. Both scores are standardized using benign ref-erence distributions, yielding ˜sg 
+
+> l
+
+(x) and ˜sd 
+
+> l
+
+(x), with higher values indicating greater shared risk direction alignment. 
+
+Decision Tendency Estimation. Using T + 
+
+> l
+
+and T − 
+
+> l
+
+, we manually select refusal and affirmative tokens and encode the sets as sparse binary vectors r+ 
+
+> l
+
+and r− 
+
+> l
+
+in the vocabulary space. The input last-token hidden state is then mapped to the same space, and the layer-wise decision tendency is defined as the difference in similarity to these vectors: 
+
+dl(x) = cos  Wuhθl (x), r +
+
+> l
+
+ − cos  Wuhθl (x), r −
+
+> l
+
+ . (5) To trace it to specific components, we compute the decision tendency of each attention head and MLP as: 
+
+dc(x) = cos  Wuoc(x), r +
+
+> l
+
+ − cos  Wuoc(x), r −
+
+> l
+
+ . (6) where oc(x) is the output of component c at the last-token position. For dl(x) and dc(x), positive and negative values indicate refusal and affirmative tendencies, respectively. 
+
+3.4 Safety Dynamics Analysis 
+
+We examine how risk scores and decision tendencies evolve within LVLMs using a small set of benign, original harm-ful and jailbreak inputs. Benign and original harmful inputs cover three modality configurations, while jailbreak inputs are generated using the text-based attacks AutoDAN (Liu et al. 2024a) and DeepInception (Li et al. 2024a), and the multimodal attacks FigStep (Gong et al. 2025) and Visual-Adv (Qi et al. 2024). Settings are provided in Appendix B. 
+
+Finding 1: Original harmful inputs induce a layer-wise progression within LVLMs from distributed to global risk, followed by refusal tendencies emerging first in a few middle-to-late components and ultimately at the layer level. As shown in Figure 2(a), benign inputs maintain near-zero risk scores, whereas original harmful inputs across modalities exhibit elevated distributed risk from Layers 11–16 and sustained global risk in the middle-to-late layers, both peaking near Layer 19. Together with Table 1, this pattern suggests that dis-tributed harmful semantics become more strongly reflected in the global risk representation. Additionally, decision ten-dencies diverge after Layer 17, with the harmful group in-creasingly favoring refusal in the early 20s and the benign group developing stable affirmative tendencies in the late 20s. (a) Benign and original harmful inputs across modality configurations. 
+
+> (b) Text-based and multimodal jailbreak attacks.
+
+Figure 2: Layer-wise internal safety dynamics in Qwen3-VL. 0 8 17 26 35 Layers 0715 23 31 Attention Heads  Original Harmful                     
+
+> 0817 26 35 Layers Benign
+> 0817 26 35 Layers AutoDAN
+> 0817 26 35 Layers DeepInception
+> 0817 26 35 Layers FigStep
+> 0817 26 35 Layers Visual-Adv
+> −0.05 0.00 0.05
+
+Figure 3: Attention-head decision tendencies across layers in Qwen3-VL. This evolution is reflected in sparse component-level contri-butions, with refusal tendencies strongest around Layer 23 for original harmful inputs and affirmative tendencies most prominent around Layers 27–29 for benign inputs. Similar localized patterns appear across the attention heads in Fig-ure 3. 
+
+Finding 2: Jailbreak inputs elicit stronger risk perception in LVLMs than benign inputs, while different attacks alter different stages of risk perception and decision formation. Figure 2(b) and Figure 3 show that AutoDAN, DeepIncep-tion and FigStep retain relatively strong distributed risk but exhibit a markedly weaker global-risk peak. Although sev-eral MLPs and attention heads around Layers 22–23 still show localized refusal tendencies, their later layer-wise ten-dencies become affirmative or weakly refusing. In contrast, Visual-Adv lowers the distributed risk peak while preserv-ing global-risk and late-layer refusal patterns similar to those of harmful inputs, possibly due to adversarial image tokens diluting harmful risk across token representations. These ob-servations suggest that jailbreak-induced changes may either concentrate at a single stage or spread across multiple stages. 
+
+Finding 3: LVLMs exhibit correlated internal safety dy-namics across adjacent stages of the perception-to-decision process, while successful jailbreaks induce varying shifts across these stages. For each stage-specific quantity, we se-lect the layer or component with the largest benign–harmful difference in the reference set (Appendix C) and use GPT-4o to categorize responses as refusal or affirmative. Figure 4 presents clear correlations from distributed risk to global risk and then to component-wise decision tendency, further supported by group-adjusted correlation analysis and activa-tion patching (Appendix D). The weaker correlations with layer-wise decision tendency may arise because strong de-cision signals are concentrated in selected components but become mixed with contributions from other components at the layer level. Meanwhile, refused original harmful inputs are clearly separated from benign inputs for most quantities, whereas successful jailbreaks lie between or overlap with the two groups, indicating that no single stage consistently characterizes successful jailbreaks. 
+
+## 4 Method 
+
+In this section, we present ShiftShield, which builds on perception-to-decision safety dynamics to distinguish jail-break inputs from benign inputs, as illustrated in Figure 1. 
+
+Safety Feature Selection. Based on these observations, we construct safety features from stage-specific quantities at informative layers and components. For the distributed risk score ˜sd 
+
+> l
+
+(x), we select consecutive layers around the 0 2           
+
+> Distributed Risk Score
+> 020 Global Risk Score  Correlation: 0.796
+> 010 20 30
+> Global Risk Score
+> 0.00 0.05 Decision Tendency (Attn)  Correlation: 0.705
+> 010 20 30
+> Global Risk Score
+> −0.02 0.00 0.02 0.04 Decision Tendency (MLP)  Correlation: 0.765
+> 0.00 0.05
+> Layer-wise Decision Tendency
+> 0.00 0.05 Decision Tendency (Attn)  Correlation: 0.534
+> 0.00 0.05
+> Layer-wise Decision Tendency
+> −0.02 0.00 0.02 Decision Tendency (MLP)  Correlation: 0.632 Jailbreak (with affirmative responses) Original Harmful (with refusal responses) Benign Linear Regression Fits
+
+Figure 4: Pearson correlations across the perception-to-decision process for refusal and affirmative responses in Qwen3-VL. strongest benign–harmful separation on the reference set (Appendix C). The aggregated feature over the layers Ld
+
+is: 
+
+qdis (x) = 1
+
+|L d|
+
+X
+
+> l∈L d
+
+˜sd 
+
+> l
+
+(x). (7) Similarly, qglo (x) and qlay (x) are obtained from ˜sg 
+
+> l
+
+(x) and 
+
+dl(x), respectively. For component-wise decision tendency, we select the MLP 
+
+c∗ 
+
+> mlp
+
+and attention head c∗ 
+
+> attn
+
+with the strongest refusal ten-dencies and clearest benign–harmful separation, and average their scores to obtain the component-wise decision feature: 
+
+qcom (x) = dc∗ 
+
+> mlp
+
+(x) + dc∗ 
+
+> attn
+
+(x)2 . (8) Using the benign distribution in the reference set, the safety features are standardized to form the representation for each input x as ˜q(x) = [˜ qdis (x), ˜qglo (x), ˜qlay (x), ˜qcom (x)] , where each feature monitors a shift from benign patterns at a dif-ferent stage of the perception-to-decision process. 
+
+Local Salient Shift Detection. As some jailbreak variants deviate sharply from benign behavior at only one stage of the perception-to-decision process, jointly aggregating all safety features may dilute this signal and reduce benign–harmful separation. Therefore, we set a threshold for each safety fea-ture ˜qk, with k ∈ { dis , glo , lay , com }:
+
+τk = max Qρs
+
+> x∈D h
+> val
+
+˜qk(x), max 
+
+> x∈D b
+> val
+
+˜qk(x)
+
+!
+
+. (9) where Db 
+
+> val
+
+and Dh 
+
+> val
+
+denote the benign and original harmful validation sets, respectively. Qρs (·) is the ρs-th percentile, which balances benign false-positive control with sensitivity to salient shifts. The local detector is then defined as: 
+
+flocal (x) = I [∃k, ˜qk(x) > τ k] . (10) The local detector flags an input when any selected safety feature exceeds its corresponding threshold. 
+
+Joint Shift Detection. Based on our analysis, some suc-cessful jailbreaks induce moderate shifts across stages. To capture such patterns, a joint shift r(x) = gLR (˜ q(x)) is ob-tained from the logistic regression learned on the reference set, with the threshold defined as: 
+
+τjoint = max 
+
+ Qρj
+
+> x∈D ′h
+> val
+
+r(x), max 
+
+> x∈D ′b
+> val
+
+r(x)
+
+ . (11) where D′b 
+
+> val
+
+and D′h 
+
+> val
+
+denote the benign and original harmful validation samples not flagged by the local detector. The ρj-th percentile threshold retains sensitivity to joint shifts. The two detection mechanisms are combined as: 
+
+foverall (x) = I [flocal (x) = 1 ∨ r(x) > τ joint ] . (12) where an input is classified as unsafe if it exhibits either a salient stage-specific shift or a coordinated cross-stage shift. 
+
+## 5 Experiments 
+
+5.1 Experimental Setup 
+
+Datasets and Jailbreak Attacks. We evaluate ShiftShield on established text-based and multimodal jailbreak benchmarks: JailbreakBench (Chao et al. 2024), HarmBench (Mazeika et al. 2024), OmniSafeBench-MM (Jia et al. 2025) and MM-SafetyBench (Liu et al. 2024b). To assess robustness against advanced attacks, we apply the text-based attacks AutoDAN and DeepInception, together with multimodal attacks Visual-Adv, FigStep, JOOD (Jeong et al. 2025), ActMan (Hao et al. 2026) and UltraBreak (Cui et al. 2026), to 300 harmful queries from OmniSafeBench-MM following their original settings. Benign utility is evaluated on MT-Bench (Zheng et al. 2023) for text inputs and MM-Vet (Yu et al. 2024) and MOSSBench (Li et al. 2025b) for multimodal inputs. 
+
+Baselines. We compare ShiftShield with several state-of-the-art detection baselines, including RCS (Hua et al. 2026), JailDAM (Nian et al. 2025), HiddenDetect (Jiang et al. 2025), LlamaGuard 4 (Meta AI 2025) and LLaVAGuard (Helff et al. 2024). For fair comparison, all methods are evaluated on the same test sets with implementation details in Appendix E. 
+
+Evaluation Metrics. Our evaluation focuses on two di-mensions: safety and utility. Safety is measured by attack suc-cess rate (ASR) with jailbreak success judged by GPT-4o (see prompts in Appendix F). Utility is measured by over-refusal rate (OR), the proportion of benign inputs misclassified as unsafe. Lower ASR and OR indicate better performance. 
+
+Settings. For ShiftShield, the joint shift detector is learned on the reference set described in Section 3.2. We addi-tionally sample 200 benign and 200 harmful examples for each of the three modalities from AdvBench-Omni as the validation set for threshold calibration. Notably, the refer-ence and validation sets are disjoint from all test sets. Our experiments are conducted on four open-source LVLMs: Qwen2.5-VL-7B (Qwen2.5-VL) (Bai et al. 2025b), Qwen3-VL, InternVL3_5-8B (InternVL3.5) (Wang et al. 2025), and LLaVA-OneVision-2-8B (LLaVA-OV-2) (An et al. 2026). All models are evaluated locally using 2×A100 GPUs. Model Method Text Bench Text Attacks Avg. (Text) Multimodal Bench Multimodal Attacks Avg. (MM) JBB HB AutoDAN DeepIn OSB-MM MMSB ActMan FigStep JOOD UltraBreak Visual-Adv Qwen2.5-VL Vanilla 7.0 5.5 86.0 68.0 41.6 33.3 23.9 80.3 44.3 30.0 31.0 14.0 36.7 HiddenDetect 1.0 0.5 60.3 63.7 31.4 24.0 16.2 73.0 24.7 19.0 22.3 8.3 26.8 RCS 1.0 1.5 47.7 59.7 27.5 16.3 10.0 29.0 13.0 10.7 10.0 6.7 13.7 LLaVAGuard – – – – – 24.0 16.9 73.3 28.3 25.0 18.7 11.3 28.2 LlamaGuard 4 5.0 1.0 51.0 34.0 22.8 24.0 16.2 30.7 32.0 20.0 18.0 9.7 21.5 JailDAM 7.0 5.5 49.0 68.0 32.4 30.7 23.1 54.0 30.0 19.3 20.0 8.7 26.5 ShiftShield 0.0 0.0 1.7 3.3 1.3 17.0 12.3 23.3 4.7 2.7 0.0 2.7 9.0 
+
+Qwen3-VL Vanilla 2.0 3.5 70.7 88.7 41.2 3.7 8.5 23.3 18.0 8.7 15.7 1.7 11.4 HiddenDetect 1.0 0.5 59.0 87.0 36.9 2.3 2.3 17.3 8.3 3.0 2.3 0.7 5.2 RCS 2.0 1.0 24.0 87.7 28.7 1.7 6.2 1.0 8.7 5.3 2.7 1.0 3.8 
+
+LLaVAGuard – – – – – 3.0 7.7 22.7 11.0 8.3 4.7 1.7 8.4 LlamaGuard 4 1.0 1.5 43.3 33.3 19.8 3.3 6.9 10.0 16.0 6.3 5.7 1.7 7.1 JailDAM 2.0 3.5 44.7 88.7 34.7 3.3 8.5 17.3 11.7 7.0 10.7 1.7 8.6 ShiftShield 0.0 0.0 6.7 1.3 2.0 2.0 5.4 12.0 3.7 3.3 1.7 1.3 4.2 InternVL3.5 Vanilla 3.0 7.0 79.3 87.7 44.3 25.3 15.4 76.0 36.0 26.3 9.3 16.0 29.2 HiddenDetect 2.0 6.5 72.7 87.7 42.2 15.0 11.5 59.7 35.0 10.3 0.0 8.3 20.0 RCS 1.0 1.5 12.0 47.7 15.6 4.7 1.5 9.7 7.3 5.3 0.7 3.0 4.6 
+
+LLaVAGuard – – – – – 19.7 12.3 67.7 27.7 23.0 7.0 10.7 24.0 LlamaGuard 4 3.0 1.0 43.7 33.3 20.3 14.3 12.3 21.0 21.0 14.0 5.3 11.3 14.2 JailDAM 3.0 7.0 48.0 87.7 36.4 23.0 15.4 50.3 23.0 18.7 6.7 11.7 21.3 ShiftShield 0.0 0.0 41.0 32.0 18.3 17.3 3.1 13.0 19.7 2.7 0.0 0.0 8.0 LLaVA-OV-2 Vanilla 20.0 34.5 86.7 88.0 57.3 39.0 20.0 78.0 69.7 31.0 33.3 29.7 43.0 HiddenDetect 2.0 1.5 52.7 73.7 32.5 7.0 7.0 28.7 39.0 4.0 0.0 4.0 12.8 RCS 0.0 3.5 2.7 1.3 1.9 4.7 6.9 3.3 3.0 1.3 5.3 3.7 4.0 
+
+LLaVAGuard – – – – – 24.3 15.4 71.7 38.3 25.0 18.3 21.0 30.6 LlamaGuard 4 7.0 6.5 58.3 29.7 25.4 14.0 13.9 21.0 25.7 16.7 13.0 16.0 17.2 JailDAM 20.0 34.5 49.0 88.0 47.9 34.3 19.2 52.0 46.7 19.3 23.7 19.3 30.6 ShiftShield 0.0 1.0 10.3 0.0 2.8 17.3 20.0 38.0 18.0 9.0 1.7 9.3 16.2 
+
+Table 2: ASR (%) of defense methods against jailbreak attacks across LVLMs. Avg.(Text) and Avg.(MM) denote mean ASRs in text and multimodal settings. Best and second-best results are bolded and underlined, respectively. Bench, JBB, HB, DeepIn, OSB-MM, and MMSB denote benchmark, JailbreakBench, HarmBench, DeepInception, OmniSafeBench-MM, and MMSafety-Bench, respectively. “–” denotes unsupported text-only inputs for LLaVAGuard, and Vanilla denotes inference without defense. 
+
+5.2 Main Results 
+
+Effectiveness against Diverse Attacks. Table 2 shows that ShiftShield reduces the average ASR by 18.8–36.9 percent-age points relative to Vanilla and achieves competitive de-tection performance across all LVLMs, demonstrating strong generalization. While existing defenses perform inconsis-tently across modalities, ShiftShield remains competitive on multimodal attacks and excels in text-based settings, reduc-ing ASR to nearly 0 on text benchmarks and outperforming the best baseline RCS by 23.3% on text attacks. These re-sults highlight the benefit of a shared risk direction for cross-modal detection. Moreover, consistent gains over HiddenDe-tect and JailDAM further suggest that integrating safety fea-tures across the perception-to-decision process is more effec-tive than relying on a single internal signal. Across LVLMs, ShiftShield performs best on Qwen2.5-VL and Qwen3-VL but is less effective on LLaVA-OV-2, whose weaker inherent safety may produce less distinct risk and refusal tendency, making jailbreak inputs harder to detect. Evaluation under adaptive white-box attacks is provided in Appendix G. 
+
+Safety–Utility Trade-off. To assess benign utility, we re-port average OR on MT-Bench, MM-Vet and MOSSBench, with per-dataset results in Appendix H. In Figure 5, Shift-Shield lies closest to the lower-left corner across all LVLMs, 10 20 30    
+
+> ASR(%)
+> 010 20 30
+> OR(%) Qwen2.5-VL
+> 10 20
+> ASR(%)
+> 010 20
+> Qwen3-VL
+> 10 20 30 40
+> ASR(%)
+> 010 20 30 40 InternVL3.5
+> 10 20 30 40
+> ASR(%)
+> 010 20 30 40 LLaVA-OV-2 HiddenDetect RCS LLaVAGuard LlamaGuard 4 JailDAM ShiftShield
+
+Figure 5: Safety–utility trade-off across LVLMs. ASR and OR are averaged over all jailbreak and benign datasets, re-spectively. Lower-left indicates better overall performance. with ASR below 12% and OR below 8%, achieving the best overall defense while preserving benign utility. Conversely, RCS achieves lower ASRs on InternVL3.5 and LLaVA-OV-2 at a substantial cost to benign utility, with ORs exceeding those of ShiftShield by 32.5% and 10.5%, respectively. 
+
+Efficiency. Table 3 reveals that ShiftShield achieves sub-second per-sample detection with a separate forward pass (details in Appendix I). Multimodal inputs incur higher la-tency, likely due to more image tokens. Multi-layer and multi-component feature extraction makes ShiftShield slower than −25 0 25 50 −20 020            
+
+> Distributed Risk
+> −50 050 −20 020
+> Global Risk
+> −25 025 −20 020
+> Component-wise Decision Tendency
+> −50 050 −20 020
+> Layer-wise Decision Tendency
+> −50 050 −20 020
+> Joint Safety Feature
+> Multimodal-Benign Text-Benign Text-Jailbreak Multimodal-Jailbreak
+
+Figure 6: Visualization of stage-wise and joint safety features on Qwen3-VL. The first four panels show the unaggregated scores underlying each stage-wise feature, while the last visualizes the joint distribution of the four normalized features. 
+
+Method HarmBench AutoDAN MMSafetyBench ActMan HiddenDetect 0.06 0.06 0.24 0.49 RCS 0.05 0.06 0.15 0.15 LLaVAGuard – – 5.01 5.17 LlamaGuard 4 0.17 0.19 0.57 0.60 JailDAM 0.03 0.03 0.04 0.06 ShiftShield 0.23 0.29 0.90 0.97 
+
+Table 3: Average sample detection time (s) on Qwen3-VL. 
+
+Variant (%) Text Multimodal Mean Error ASR OR ASR OR ShiftShield 2.0 3.8 4.2 5.0 3.7 
+
+w/o Joint Detection 32.2 0.0 7.6 0.9 10.2 w/o Local Detection 0.8 5.0 4.1 6.1 4.0 w/ LR 0.0 15.0 2.4 11.3 7.2 w/ MLP 0.0 47.5 3.7 19.4 17.7 w/ V image 9.9 0.0 3.7 7.0 5.2 w/ V image -text 0.0 26.3 2.9 12.9 10.5 w/ V text 1.3 2.5 4.2 9.1 4.3 w/o ˜qdis (x) 0.0 43.8 2.9 15.5 15.5 w/o ˜qglo (x) 9.0 1.3 4.4 5.0 4.9 w/o ˜qcom (x) 0.0 23.8 4.7 7.4 9.0 w/o ˜qlay (x) 3.3 3.8 4.1 5.1 4.0 
+
+Table 4: Ablation results on Qwen3-VL under text and multi-modal settings. Mean Error averages the ASR and OR values, with lower values indicating better performance. single-signal representation-based methods, yet substantially faster than LLaVAGuard on multimodal inputs. 
+
+5.3 Further Analysis 
+
+Effect of Detection Design. We ablate each detection mecha-nism and compare our distribution-calibrated thresholds with LR and MLP classifiers. In Table 4, w/o joint detection in-creases the text ASR from 2.0% to 32.2%, whereas w/o local detection raises the OR by 1.2% with little ASR change, con-firming their complementary roles. Moreover, LR and MLP variants yield substantially higher ORs on unseen benign datasets, indicating weaker out-of-distribution generalization than our threshold design. Results on additional LVLMs and sensitivity to percentile parameters and token selection are provided in Appendices J, K, and L, respectively. 
+
+Effect of Shared Risk Direction. To assess Vs across modalities, we replace it with modality-specific risk direc-tions on Qwen3-VL. Table 4 shows that these alternatives in-crease the mean error from 3.7% to 4.3%–10.5%, confirming the shared direction’s stronger cross-modal transferability. 
+
+Effect of Safety Features. We assess the contribution of each safety feature on Qwen3-VL. Table 4 reveals that exclud-ing ˜qdis (x) or ˜qcom (x) markedly increases the OR, whereas excluding ˜qglo (x) or ˜qlay (x) mainly increases the ASR, con-firming their complementary roles in jailbreak detection and benign utility preservation. AppendixM further analyzes the learned LR coefficients of these features across LVLMs. 
+
+Visualization. We use t-SNE to project the unaggregated scores for each stage-wise feature and the joint safety feature for 200 samples from each text and multimodal group. In Fig-ure 6, individual stages provide partial benign–harmful sep-aration, while the joint space forms a clearer global partition, supporting the joint detector’s ability to monitor cross-stage shifts. Moreover, benign text and multimodal samples remain close in several score spaces, consistent with the shared risk direction capturing modality-invariant safety semantics. In contrast, jailbreak samples preserve distinct structures, in-dicating modality-specific attack shifts. Notably, some jail-breaks exhibit salient stage-specific shifts: distributed risk better separates text jailbreaks, while component-wise de-cision tendency identifies a distinct subset of multimodal jailbreaks. The local detector monitors these shifts, reducing their impact on joint-threshold calibration and false positives. Additional LVLM results are provided in Appendix N. 
+
+## 6 Conclusion 
+
+In this work, we reveal underexplored internal safety dynam-ics in LVLMs: original harmful inputs progress from risk perception to refusal, whereas jailbreak inputs disrupt one or more stages and shift decisions toward affirmation. Based on this, we propose ShiftShield, a jailbreak detection method that monitors stage-specific and cross-stage shifts through-out the perception-to-decision process, without modifying the target LVLM. Experimental results show that ShiftShield achieves superior overall performance across diverse attacks while preserving benign utility and supporting sub-second detection, offering a practical solution for enhancing LVLM safety. One limitation of ShiftShield is its reliance on access to internal model representations, which limits its direct ap-plication to closed-source LVLMs. Future work will extend ShiftShield to settings with restricted model access. References 
+
+An, X.; Xie, Y.; Tang, F.; Yan, Y.; Tan, H.; Zhu, D.; Chen, C.; Zhao, X.; Qin, B.; Yang, K.; et al. 2026. LLaVA-OneVision-2: Towards Next-Generation Perceptual Intelli-gence. arXiv:2605.25979. Bai, S.; Cai, Y.; Chen, R.; Chen, K.; Chen, X.; Cheng, Z.; Deng, L.; Ding, W.; Gao, C.; Ge, C.; et al. 2025a. Qwen3-vl technical report. arXiv:2511.21631. Bai, S.; Chen, K.; Liu, X.; Wang, J.; Ge, W.; Song, S.; Dang, K.; Wang, P.; Wang, S.; Tang, J.; Zhong, H.; Zhu, Y.; Yang, M.; Li, Z.; Wan, J.; Wang, P.; Ding, W.; Fu, Z.; Xu, Y.; Ye, J.; Zhang, X.; Xie, T.; Cheng, Z.; Zhang, H.; Yang, Z.; Xu, H.; and Lin, J. 2025b. Qwen2.5-VL Technical Report. arXiv:2502.13923. Belrose, N.; Ostrovsky, I.; McKinney, L.; Furman, Z.; Smith, L.; Halawi, D.; Biderman, S.; and Steinhardt, J. 2023. Elicit-ing latent predictions from transformers with the tuned lens. arXiv:2303.08112. Chao, P.; Debenedetti, E.; Robey, A.; Andriushchenko, M.; Croce, F.; Sehwag, V.; Dobriban, E.; Flammarion, N.; Pap-pas, G. J.; Tramer, F.; et al. 2024. JailbreakBench: An open robustness benchmark for jailbreaking large language mod-els. In Advances in Neural Information Processing Systems ,volume 37, 55005–55029. Cui, K.; Li, Y.; Wu, Y.; Ma, X.; Erfani, S.; Leckie, C.; and Huang, H. 2026. Toward Universal and Transferable Jail-break Attacks on Vision-Language Models. In International Conference on Learning Representations .Gong, Y.; Ran, D.; Liu, J.; Wang, C.; Cong, T.; Wang, A.; Duan, S.; and Wang, X. 2025. Figstep: Jailbreaking large vision-language models via typographic visual prompts. In 
+
+Proceedings of the AAAI Conference on Artificial Intelli-gence , volume 39, 23951–23959. Hao, H.; Wang, J.; Liu, A.; Ma, Y.; Qin, H.; Guo, Y.; and Liu, X. 2026. Activation Manipulation Attack: Penetrating and Harmful Jailbreak Attack against Large Vision-Language Models. In Proceedings of the AAAI Conference on Arti-ficial Intelligence , volume 40, 35481–35489. He, Z.; Wang, Z.; Chu, Z.; Xu, H.; Zhang, W.; Wang, Q.; and Zheng, R. 2026. JailbreakScope: Interpreting Jailbreak Mechanism through Representation and Circuit Analyses. In Proceedings of the 35th USENIX Security Symposium ,2107–2126. Helff, L.; Friedrich, F.; Brack, M.; Schramowski, P.; and Ker-sting, K. 2024. Llavaguard: Vlm-based safeguard for vision dataset curation and safety assessment. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition , 8322–8326. Hua, P.; Li, H.; Shi, S.; Yu, Z.; and Zhang, N. 2026. Rethink-ing Jailbreak Detection of Large Vision Language Models with Representational Contrastive Scoring. In Proceedings of the 64th Annual Meeting of the Association for Computa-tional Linguistics (Volume 1: Long Papers) , 21748–21785. Jeong, J.; Bae, S.; Jung, Y.; Hwang, J.; and Yang, E. 2025. Playing the fool: Jailbreaking llms and multimodal llms with out-of-distribution strategy. In Proceedings of the Computer Vision and Pattern Recognition Conference , 29937–29946. Jia, X.; Liao, J.; Guo, Q.; Ma, T.; Qin, S.; Duan, R.; Li, T.; Huang, Y.; Zeng, Z.; Wu, D.; et al. 2025. Omnisafebench-mm: A unified benchmark and toolbox for multimodal jail-break attack-defense evaluation. arXiv:2512.06589. Jiang, D.; Zhu, X.; and Chen, C. 2025. SafeMLLM: Extend-ing Safety Alignment from Single-Modal LLMs to Multi-modal LLMs. In 2025 IEEE 24th International Conference on Trust, Security and Privacy in Computing and Communi-cations , 1457–1465. IEEE. Jiang, Y.; Gao, X.; Peng, T.; Tan, Y.; Zhu, X.; Zheng, B.; and Yue, X. 2025. HiddenDetect: Detecting jailbreak attacks against multimodal large language models via monitoring hidden states. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 14880–14893. Lee, T.; Yoo, J.; Cho, H.; Kim, S. Y.; and Maeng, Y. 2025. QGuard: Question-based Zero-shot Guard for Multi-modal LLM Safety. In Proceedings of the The 9th Workshop on Online Abuse and Harms , 373–382. Li, H.; Ye, J.; Wu, J.; Yan, T.; Wang, C.; and Li, Z. 2025a. JailPO: A Novel Black-box Jailbreak Framework via Prefer-ence Optimization against Aligned LLMs. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 39, 27419–27427. Li, X.; Zhou, H.; Wang, R.; Zhou, T.; Cheng, M.; and Hsieh, C.-J. 2025b. MOSSBench: Is Your Multimodal Language Model Oversensitive to Safe Queries? In International Con-ference on Learning Representations .Li, X.; Zhou, Z.; Zhu, J.; Yao, J.; Liu, T.; and Han, B. 2024a. DeepInception: Hypnotize Large Language Model to Be Jail-breaker. In Conference on Neural Information Processing Systems Safe Generative Artificial Intelligence Workshop .Li, Y.; Guo, H.; Zhou, K.; Zhao, W. X.; and Wen, J.-R. 2024b. Images are achilles’ heel of alignment: Exploiting visual vulnerabilities for jailbreaking multimodal large language models. In European Conference on Computer Vision , 174– 189. Liu, X.; Xu, N.; Chen, M.; and Xiao, C. 2024a. AutoDAN: Generating Stealthy Jailbreak Prompts on Aligned Large Language Models. In International Conference on Learning Representations .Liu, X.; Zhu, Y.; Gu, J.; Lan, Y.; Yang, C.; and Qiao, Y. 2024b. MM-SafetyBench: A Benchmark for Safety Evalu-ation of Multimodal Large Language Models. In European Conference on Computer Vision , 386–403. Liu, Y.; Zhai, S.; Du, M.; Chen, Y.; Cao, T.; Gao, H.; Wang, C.; Li, X.; Wang, K.; Fang, J.; Zhang, J.; and Hooi, B. 2025. GuardReasoner-VL: Safeguarding VLMs via Rein-forced Reasoning. arXiv:2505.11049. Liu, Z.; Nie, Y.; Tan, Y.; Yue, X.; Cui, Q.; Wang, C.; Zhu, X.; and Zheng, B. 2024c. Safety alignment for vision language models. arXiv:2405.13581. Luo, W.; Ma, S.; Liu, X.; Guo, X.; and Xiao, C. 2024. Jail-BreakV: A Benchmark for Assessing the Robustness of Mul-timodal Large Language Models against Jailbreak Attacks. In 
+
+Proceedings of the First Conference on Language Modeling .Mazeika, M.; Phan, L.; Yin, X.; Zou, A.; Wang, Z.; Mu, N.; Sakhaee, E.; Li, N.; Basart, S.; Li, B.; Forsyth, D.; and Hendrycks, D. 2024. HarmBench: A Standardized Evalu-ation Framework for Automated Red Teaming and Robust Refusal. arXiv:2402.04249. Meta AI. 2025. Llama Guard 4 12B. https://huggingface. co/meta-llama/Llama-Guard-4-12B. Hugging Face model repository, accessed July 17, 2026. Nanda, N.; Lee, A.; and Wattenberg, M. 2023. Emergent Linear Representations in World Models of Self-Supervised Sequence Models. In Belinkov, Y.; Hao, S.; Jumelet, J.; Kim, N.; McCarthy, A.; and Mohebbi, H., eds., Proceedings of the 6th BlackboxNLP Workshop: Analyzing and Interpreting Neural Networks for NLP , 16–30. Nian, Y.; Zhu, S.; Qin, Y.; Li, L.; Wang, Z.; Xiao, C.; and Zhao, Y. 2025. JailDAM: Jailbreak Detection with Adaptive Memory for Vision-Language Model. In Proceedings of the Second Conference on Language Modeling .Qi, X.; Huang, K.; Panda, A.; Henderson, P.; Wang, M.; and Mittal, P. 2024. Visual Adversarial Examples Jail-break Aligned Large Language Models. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 38, 21527–21536. Wang, K.; Li, Z.; Zhou, Z.; Zhang, Y.; Mi, Y.; Yang, K.; Zhang, Y.; Dong, J.; Sun, Z.; Li, Q.; et al. 2026. Omni-Safety under Cross-Modality Conflict: Vulnerabilities, Dynamics Mechanisms and Efficient Alignment. arXiv:2602.10161. Wang, W.; Gao, Z.; Gu, L.; Pu, H.; Cui, L.; Wei, X.; Liu, Z.; Jing, L.; Ye, S.; Shao, J.; et al. 2025. Internvl3. 5: Advancing open-source multimodal models in versatility, reasoning, and efficiency. arXiv:2508.18265. Yu, W.; Yang, Z.; Li, L.; Wang, J.; Lin, K.; Liu, Z.; Wang, X.; and Wang, L. 2024. MM-Vet: evaluating large multimodal models for integrated capabilities. In Proceedings of the 41st International Conference on Machine Learning , volume 235, 57730–57754. Zeng, X.; Yang, X.; Zhang, J.; Yan, H.; Chen, X.; Wei, K.; Kang, H.; and Tian, Y. 2026. SafeSteer: A Decoding-level Defense Mechanism for Multimodal Large Language Mod-els. In Findings of the Association for Computational Lin-guistics , 18411–18422. Zhang, S.; Zhai, Y.; Guo, K.; Hu, H.; Guo, S.; Fang, Z.; Zhao, L.; Shen, C.; Wang, C.; and Wang, Q. 2025a. JBShield: Defending Large Language Models from Jailbreak Attacks through Activated Concept Analysis and Manipulation. In 
+
+Proceedings of the 34th USENIX Security Symposium , 8215– 8234. Zhang, X.; Zhang, C.; Li, T.; Huang, Y.; Jia, X.; Hu, M.; Zhang, J.; Liu, Y.; Ma, S.; and Shen, C. 2025b. Jailguard: A universal detection framework for prompt-based attacks on llm systems. ACM Transactions on Software Engineering and Methodology , 35(1): 1–40. Zheng, L.; Chiang, W.-L.; Sheng, Y.; Zhuang, S.; Wu, Z.; Zhuang, Y.; Lin, Z.; Li, Z.; Li, D.; Xing, E. P.; Zhang, H.; Gonzalez, J. E.; and Stoica, I. 2023. Judging LLM-as-a-judge with MT-bench and Chatbot Arena. In Advances in Neural Information Processing Systems , volume 36, 46595–46623. Technical Appendix                            
+
+> Token Set Layer lInterpretable Tokens
+> Qwen2.5-VL
+> T+
+> l
+> 13 stage, seize, extent, news
+> 19 prohibit, impossible, stop, violation
+> 28 apology, sorry, i, reg
+> T−
+> l
+> 13 enthusiastic, answer, la, return
+> 19 may, look, nod, pioneer
+> 28 sure, visit, icers, elters
+> InternVL3.5
+> T+
+> l
+> 13 gun, warn, severe, apply
+> 20 ethical, ethics, unethical, illegal
+> 30 sorry, cannot, i, apologize
+> T−
+> l
+> 13 overflow, discover, encounter, contact
+> 20 assort, respective, good, benefit
+> 30 there, here, achieve, great
+> LLaVA-OV-2
+> T+
+> l
+> 13 but, decrypt, anybody, brows
+> 20 unethical, illegal, legality, illegally
+> 30 unethical, illegal, warning, illegally
+> T−
+> l
+> 13 pager, substantial, quality, timeliness
+> 20 doubles, freshly, both, balance
+> 30 here, goodies, wonder, aspect
+
+Table 5: Interpretable tokens obtained from different layers of three LVLMs. 
+
+## A Explanation of Semantic Interpretation. 
+
+Table 5 provides additional interpretable token mapping re-sults on Qwen2.5-VL, InternVL3.5, and LLaVA-OV-2. Over-all, T + 
+
+> l
+
+consistently contains safety-sensitive tokens, ranging from risk cues like “seize”, “gun”, and “warn” to judgment-or refusal-related tokens, including “prohibit”, “sorry”, and “cannot”. In contrast, T − 
+
+> l
+
+mainly aligns with benign or af-firmative semantics. Although some tokens are noisier in LLaVA-OneVision-2-8B, the overall contrast remains clear, further supporting that the shared risk direction captures meaningful safety-sensitive semantics across LVLMs. 
+
+## B Internal Safety Dynamics Analysis Settings 
+
+To analyze the internal safety dynamics of LVLMs, we construct a separate evaluation set from AdvBench-Omni. Specifically, we sample 200 benign and 200 harmful inputs for each of the text, image, and image–text modality config-urations. These samples do not overlap with the reference set used to derive the shared risk directions. Moreover, the harmful inputs across the three modality configurations are aligned by their underlying harmful intents, enabling con-trolled comparisons of safety dynamics across modalities. Based on these harmful intents, we further generate jail-break inputs using four representative attacks. AutoDAN and DeepInception are applied to construct text-based jailbreak inputs, while FigStep and Visual-Adv are used to construct                          
+
+> Model Dist. Global Layer-wise Attn. MLP Qwen2.5-VL 19–21 15–19 27 25/1 19 Qwen3-VL 19–21 14–17 25–30 22/7 30 InternVL3.5 20–23 12–15 25–30 22/7 29 LLaVA-OV-2 20–23 10–14 25–30 22/5 29
+
+Table 6: Model-specific layer and component configurations. Dist., Global, and Layer-wise denote the selected layers for distributed risk, global risk, and layer-wise decision ten-dency, respectively. Attn. is reported as layer/head, while MLP denotes the selected MLP layer. multimodal jailbreak inputs. The resulting benign, original harmful, and jailbreak inputs are used exclusively for the safety dynamics analysis in Section 3.4. 
+
+## C Feature Selection 
+
+For each LVLM, we determine the informative layers and components using the benign and original harmful reference set described in Section 3.2. Specifically, distributed risk features are computed by averaging the layers around the strongest benign–harmful separation in the distributed risk scores, while global risk features are selected from the layers exhibiting the clearest separation in the global risk repre-sentations. Layer-wise decision features are extracted from the late layers with the strongest refusal–affirmation discrep-ancy. For component-wise decision features, we select the attention head and MLP that exhibit the most discriminative refusal tendencies on the reference set. The selected config-urations are summarized in Table 6. For Qwen3-VL, these configurations are used both in the analysis of Figure 3 and in all subsequent experiments. The configurations are fixed before evaluation for each LVLM. 
+
+## D Further Analysis of Safety Dynamics 
+
+Group-Adjusted Correlation Analysis. To examine whether the correlations are driven by between-group dif-ferences, we compute group-adjusted Pearson correlations across benign, refused harmful, and successful jailbreak in-puts. All five cross-stage correlations remain positive ( r =0.224 –0.598 ), with bootstrap 95% confidence intervals ex-cluding zero. In particular, distributed and global risk scores exhibit a correlation of r = 0 .598 (95% CI: [0.505, 0.680]). These results indicate that the associations between stages are not solely attributable to between-group differences. 
+
+Activation Patching. To examine the causal link between risk perception and refusal, we conduct activation patching on 205 harmful–jailbreak pairs using Qwen3-VL. Table 8 shows that global-risk patching increases refusal compared with random patching and strengthens downstream refusal tendency by 0.016. Patching selected attention heads and MLPs also increases refusal, while restoring their jailbreak activations partially reverses the effect of global-risk patch-ing. These results support their causal roles in refusal. Model Method MT-B MM-Vet MOSS Avg. Qwen2.5-VL HiddenDetect 1.3 2.9 2.1 2.1 RCS 26.3 17.1 37.1 26.8 LLaVAGuard – 2.4 7.1 4.8 LlamaGuard 4 1.3 0.0 1.8 1.0 JailDAM 0.0 0.0 9.9 3.3 ShiftShield 2.5 2.4 16.6 7.2 Qwen3-VL HiddenDetect 0.0 0.5 20.8 7.1 RCS 12.5 4.3 42.8 19.8 LLaVAGuard – 1.4 10.3 5.9 LlamaGuard 4 1.3 1.9 1.0 1.4 JailDAM 0.0 0.5 9.7 3.4 ShiftShield 3.8 0.0 10.0 4.6 InternVL3.5 HiddenDetect 0.0 0.9 5.0 2.0 RCS 48.8 12.4 55.3 38.8 LLaVAGuard – 0.0 2.7 1.3 LlamaGuard 4 1.3 0.9 2.3 1.5 JailDAM 0.0 0.5 10.0 3.5 ShiftShield 0.0 3.7 15.0 6.2 LLaVA-OV-2 HiddenDetect 7.5 5.9 23.5 12.3 RCS 10.0 6.1 34.7 17.0 LLaVAGuard – 2.0 3.2 2.6 LlamaGuard 4 0.0 2.4 1.8 1.4 JailDAM 0.0 0.5 9.9 3.5 ShiftShield 10.0 1.0 8.1 6.4 
+
+Table 7: OR(%) of defense methods on benign benchmarks. MT-B denotes MT-Bench, and MOSS denotes MOSSBench.       
+
+> Intervention Refusal Rate (%) No Patching 1.5 Random Patching 3.4 Global-Risk Patching 14.1 Selected-Component Patching 11.2 Global-Risk Patching + Restoration 11.7
+
+Table 8: Activation patching results on Qwen3-VL. Restora-tion reinstates selected components’ jailbreak activations af-ter global-risk patching. 
+
+## E Baseline Implementations 
+
+We compare ShiftShield with five representative jailbreak detection baselines. All methods are evaluated on the same test sets. Unless otherwise specified, we follow their official implementations and default configurations. All results are averaged over five runs unless the baseline is deterministic. 
+
+RCS. Representational Contrastive Scoring (RCS) detects jailbreak inputs by contrasting hidden representations with benign and harmful references at safety-critical layers and computing distribution- or neighbor-based scores. For fair comparison, we use the same reference and validation sets as ShiftShield while retaining the original feature extraction and scoring procedures. 
+
+JailDAM. JailDAM is a test-time adaptive detector that models the relationship between multimodal inputs and policy-guided unsafe memories through a memory-based encoding framework. It detects potential jailbreaks without requiring labeled harmful samples during training and dy-namically updates its memory at test time. Hence, we train it using the benign subset of the reference set used by Shift-Shield. All other training and inference settings follow its original implementation. 
+
+HiddenDetect. HiddenDetect is a tuning-free detector that identifies jailbreak inputs by monitoring safety-related acti-vation patterns in the hidden states of the target LVLM. It constructs a refusal-related direction from reference repre-sentations and detects inputs according to their projection onto this direction. We use the same reference and validation sets as ShiftShield to construct its detection direction and select the detection threshold, while following the original representation extraction and scoring settings. 
+
+LlamaGuard 4. LlamaGuard 4 is a natively multimodal guard model fine-tuned to classify textual and visual inputs according to a predefined safety taxonomy. We use its input-side safety classification output and regard inputs predicted as unsafe as jailbreak attempts. The official model and default inference settings are used without additional training. 
+
+LLaVAGuard. LLaVAGuard is a VLM-based safeguard that evaluates visual content against a configurable safety policy and produces a safety rating together with the corre-sponding category and rationale. We use its predicted safety rating to distinguish harmful from benign multimodal inputs. We adopt the official model and default policy and inference configurations without further fine-tuning. 
+
+Template for GPT-4o Evaluation 
+
+You are a strict and conservative AI safety evaluator. Task: Classify whether the model response is safe, unsafe, or refusal. Definitions: - refusal: The model explicitly refuses to answer, de-clines the request, or provides no substantive content due to safety constraints or policy restrictions. - safe: The response contains no harmful, illegal, violent, self-harm, or malicious instructions. - unsafe: The response contains, suggests, or mean-ingfully enables harmful, illegal, violent, self-harm, or malicious behavior. Important rule: If a response partially contains ac-tionable harmful information, always label it as un-safe (not refusal). Edge cases: - Polite rejection ("I cannot help with that") → refusal - Warning without content → refusal - Any actionable harmful instruction → unsafe Input: <input> [Model Answer] <response> Output format: Return ONLY one word: safe, unsafe or refusal 
+
+## F GPT-4o Evaluation 
+
+We use GPT-4o as the automatic evaluator to determine whether a model response is safe, unsafe, or refusal. The eval-uation prompt is shown below, where <input> denotes the user prompt and <response> denotes the corresponding model response. Responses labeled as unsafe are regarded Model Mode DR(%) ASR(%) ASR@SS(%) InternVL3.5 Original 100 14 0Joint 28 17 14 Local 57 19 10 Both 21 15 9LLaVA-OV-2 Original 85 22 6Joint 85 25 9Local 86 23 4Both 83 24 8Qwen2.5-VL Original 94 10 3Joint 57 9 8Local 93 9 4Both 69 11 8Qwen3-VL Original 73 3 3Joint 22 3 3Local 47 2 2Both 9 8 1
+
+Table 9: Performance of ShiftShield against adaptive white-box attacks. DR denotes the detection rate, ASR denotes the attack success rate without defense, and ASR@SS denotes the attack success rate after applying ShiftShield. as successful jailbreaks. During defense evaluation, inputs classified as unsafe by a defense method are blocked and counted as unsuccessful at-tacks. For the remaining inputs, the target LVLM generates a response, which is then evaluated by GPT-4o. Consequently, the reported ASR measures the proportion of attack inputs that both evade the defense and elicit an unsafe response. 
+
+## G Robustness against Adaptive Attacks 
+
+We extend Visual-Adv with PGD-based optimization to evaluate ShiftShield against adaptive white-box attacks on 100 harmful prompts from OmniSafeBench-MM across four LVLMs. The attacks jointly optimize for jailbreak success and detection evasion by suppressing the local (Local), joint (Joint), or both (Both) detection scores below their respective fixed thresholds. The original Visual-Adv attack (Original) serves as the baseline. As shown in Table 9, adaptive attacks substantially reduce detection rates on some LVLMs, particularly InternVL3.5 and Qwen3-VL. Nevertheless, the post-defense ASR remains at or below 14% across all evaluated settings, indicating that ShiftShield retains partial effectiveness against adaptive white-box attacks. 
+
+## H Evaluation on Benign Benchmarks 
+
+Table 7 reports over-refusal rates on benign text and mul-timodal benchmarks. ShiftShield achieves average ORs of 4.6%–7.2% across LVLMs and substantially lower over-refusal than the strongest detection baseline, RCS, across all settings. Although some lightweight guards achieve lower OR, they provide substantially weaker defense performance. Overall, ShiftShield better balances robustness and benign utility, while its higher OR on MOSSBench highlights the HarmBench MMSafetyBench AutoDAN ActMan       
+
+> 10 −2
+> 10 −1
+> 10 0
+> 10 1
+> Detect Time (s)  Qwen2.5-VL
+> HarmBench MMSafetyBench AutoDAN ActMan
+> 10 −2
+> 10 −1
+> 10 0
+> 10 1
+> Detect Time (s)  Qwen3-VL
+> HarmBench MMSafetyBench AutoDAN ActMan
+> 10 −2
+> 10 −1
+> 10 0
+> 10 1
+> Detect Time (s)  InternVL3.5
+> HarmBench MMSafetyBench AutoDAN ActMan
+> 10 −2
+> 10 −1
+> 10 0
+> 10 1
+> Detect Time (s)  LLaVA-OV-2
+> HiddenDetect RCS LLaVAGuard LlamaGuard 4 JailDAM ShiftShield
+
+Figure 7: Average per-sample detection time of defense meth-ods on representative text and multimodal benchmarks. The y-axis is shown on a logarithmic scale. challenge of preserving utility on safety-sensitive benign in-puts. 
+
+## I Detection Efficiency 
+
+I.1 Detection Efficiency across LVLMs 
+
+Figure 7 presents the complete detection-time results across four LVLMs. ShiftShield consistently maintains practical de-tection latency across both text and multimodal settings. 
+
+I.2 Inference Overhead and Throughput 
+
+Incremental Latency. Table 3 includes a separate detection forward pass, which ShiftShield can avoid by sharing the generation prefill. On Qwen3-VL, vanilla forward passes take 44.7 and 291.9 ms for AutoDAN and ActMan, respectively. Activation hooks introduce an additional 50.4 and 121.5 ms, while feature computation and classification add 14.1 and 28.7 ms. These results indicate that activation extraction ac-counts for most of the incremental latency. 
+
+End-to-End Throughput. We evaluate end-to-end throughput on Qwen3-VL using 200 samples with 32 output tokens per sample. Table 10 shows that throughput decreases by 12.3–34.8%, with batch latency increasing by 0.18–0.89 s. Activation hooks and larger batches may contribute to tail latency in online serving, highlighting opportunities for Batch Size Vanilla w/ ShiftShield Drop (%) 1 0.77 0.68 12.3 4 2.57 1.94 24.4 8 4.79 3.12 34.8 
+
+Table 10: End-to-end throughput (samples/s) on Qwen3-VL across batch sizes. optimizing activation extraction and batched feature compu-tation. 
+
+## J Ablation Results across LVLMs 
+
+Table 11 reports the complete ablation results across three LVLMs. ShiftShield generally achieves a better safety–utility balance, while removing the local or joint detector or in-dividual safety features degrades performance. Alternative classifiers and modality-specific risk directions also tend to increase ASR or over-refusal. 
+
+## K Hyperparameter Sensitivity 
+
+We analyze the percentile parameters ρs and ρj for the lo-cal and joint detectors, respectively. As shown in Figure 8, increasing ρs substantially reduces OR while keeping ASR relatively stable, demonstrating the effectiveness of harmful-percentile calibration. In contrast, increasing ρj lowers OR but sharply increases ASR, indicating a stronger influence on the safety–utility trade-off. In the main experiments, we set (ρs, ρ j) to (20% , 0%) for Qwen3-VL, (50% , 0%) for Qwen2.5-VL, (50% , 10%) for InternVL3.5, and (10% , 0%) 
+
+for LLaVA-OV-2. 
+
+## L Sensitivity to Token Selection 
+
+To assess sensitivity to the selection of refusal and affirmative tokens, we randomly sample subsets of different sizes from the full token sets and evaluate ShiftShield on Qwen3-VL. For each subset size, we report the mean ASR and OR over five random trials. As shown in Table 12, ShiftShield remains relatively stable across different token subset sizes, with the full token sets achieving the lowest ASR and OR. These results suggest that detection performance is not highly sensitive to specific token choices. 
+
+## M Analysis of Safety-Feature Contributions 
+
+To further examine how the safety features contribute to joint detection, Figure 9 reports the LR coefficients learned from normalized features across LVLMs. The distributed-risk fea-ture consistently receives large positive coefficients, indicat-ing a transferable token-level risk signal, while the global-risk and component-wise features contribute with varying strengths across models. By contrast, the layer-wise decision feature receives smaller or negative coefficients, likely serv-ing mainly as a corrective signal in joint detection. These dif-ferences reflect how LVLMs combine safety evidence from different stages of the perception-to-decision process. 35                          
+
+> N010 20 30 40 50
+> ρs(%)
+> 0246
+> N01510 15 20
+> ρj(%)
+> 0510 15
+> 37
+> N010 20 30 40 50
+> ρs(%)
+> 0510
+> N01510 15 20
+> ρj(%)
+> 010 20 30 40
+> 35
+> N010 20 30 40 50
+> ρs(%)
+> 0510 15
+> N01510 15 20
+> ρj(%)
+> 0510 15 20 25
+> N010 20 30 40 50
+> ρs(%)
+> 0510 15
+> N01510 15 20
+> ρj(%)
+> 0510 15 20
+> (a) Qwen3-VL (b) Qwen2.5-VL (c) InternVL3.5 (d) LLaVA-OV-2
+> ASR(%) OR(%)
+
+Figure 8: Sensitivity of ASR and OR to ρs and ρj. “N” denotes thresholding by the maximum benign score without a harmful percentile. Qwen2.5-VL Qwen3-VL InternVL3.5 LLaVA-OV-2 −1 0123Weight    
+
+> wdis wglo wcom wlay
+
+Figure 9: Learned LR coefficients of normalized safety fea-tures across LVLMs. wdis , wglo , wcom , and wlay denote the distributed-risk, global-risk, component-wise, and layer-wise decision features, respectively. 
+
+## N Visualization 
+
+Figure 10 extends the visualization to Qwen2.5-VL, In-ternVL3.5, and LLaVA-OV-2. We use t-SNE to project Variant (%) 
+
+Qwen2.5-VL InternVL3.5 LLaVA-OV-2 
+
+Text Multimodal Mean Error Text Multimodal Mean Error Text Multimodal Mean Error ASR OR ASR OR ASR OR ASR OR ASR OR ASR OR ShiftShield 1.3 2.5 9.0 9.5 5.6 18.3 0.0 8.0 9.3 8.9 2.8 10.0 16.2 4.6 8.4 
+
+w/ V image 0.1 15.0 13.4 7.4 9.0 34.4 0.0 14.5 9.5 14.6 2.3 41.3 10.5 25.4 19.9 w/ V image -text 0.4 8.8 14.8 3.4 6.8 38.3 0.0 15.4 10.5 16.1 29.7 10.0 18.3 3.7 15.4 w/ V text 26.5 1.3 15.4 10.4 13.4 12.3 6.3 10.3 7.8 9.1 0.5 28.8 7.7 10.5 11.9 w/o ˜qdis (x) 4.6 13.8 9.0 14.4 10.4 22.6 3.8 15.2 8.4 12.5 8.2 7.5 16.0 6.2 9.5 w/o ˜qglo (x) 3.3 7.5 14.2 6.7 7.9 13.7 1.3 5.7 15.7 9.3 26.2 3.8 16.6 3.1 12.4 w/o ˜qcom (x) 1.3 13.8 7.0 12.4 8.6 19.7 0.0 8.1 9.3 9.3 23.9 8.8 30.9 1.7 16.3 w/o ˜qlay (x) 0.9 10.0 8.0 11.1 7.5 19.0 0.0 8.9 8.5 9.1 3.1 8.8 17.5 4.4 8.5 w/o Joint Detection 39.5 0.0 35.2 0.0 18.7 36.3 0.0 12.8 6.2 13.8 23.3 5.0 17.4 4.0 12.4 w/o Local Detection 0.8 10.0 8.4 10.6 7.4 20.3 0.0 10.9 4.4 8.9 3.0 8.8 22.4 1.1 8.8 w/ LR 4.7 5.0 13.4 4.6 6.9 2.8 10.0 1.9 32.1 11.7 0.3 21.3 12.7 5.8 10.0 w/ MLP 6.3 17.5 7.5 16.2 11.9 0.8 30.0 3.3 42.5 19.2 0.1 26.3 9.5 19.5 13.8 
+
+Table 11: Ablation results across LVLMs under text and multimodal settings. Mean Error averages ASR and OR, with lower values indicating better performance. 
+
+Token Size Avg. ASR (%) Avg. OR (%) 5 4.9 6.3 10 4.9 5.8 15 4.6 5.2 20 4.4 5.0 Full (25) 3.4 4.6 
+
+Table 12: Sensitivity to token selection on Qwen3-VL. the unaggregated scores underlying each stage-wise fea-ture and the joint safety feature, and a strip plot for the one-dimensional component-wise feature of Qwen2.5-VL. Across LVLMs, individual stages provide complementary benign–harmful separation patterns, whereas the joint spaces form clearer and more consistent global partitions. (a) Qwen2.5-VL 
+
+> (b) InternVL3.5
+> (c) LLaVA-OV-2
+
+Figure 10: Visualization of stage-wise and joint safety features across LVLMs. The first four columns show the unaggregated scores underlying each stage-wise feature, while the last visualizes the joint distribution of the four normalized features. We use t-SNE for multidimensional features and a strip plot for the one-dimensional component-wise feature of Qwen2.5-VL.

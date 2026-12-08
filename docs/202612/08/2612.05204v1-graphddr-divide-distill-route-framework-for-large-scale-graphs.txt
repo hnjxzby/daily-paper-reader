@@ -1,0 +1,1245 @@
+Title: GraphDDR: Divide-Distill-Route Framework for Large-Scale Graphs
+
+URL Source: https://arxiv.org/pdf/2612.05204v1
+
+Published Time: Fri, 04 Dec 2026 02:25:57 GMT
+
+Number of Pages: 23
+
+Markdown Content:
+# GraphDDR: Divide-Distill-Route Framework for Large-Scale Graphs 
+
+Mohit Meena ∗ Yash Punjabi ∗
+
+Mahesh Chandran Fujitsu Research of India, Bangalore 
+
+{mohitkumar.meena, yash.punjabi, mahesh.chandran}@fujitsu.com 
+
+Training graph neural networks (GNNs) on web-scale graphs remains challenging due to both the computational demands of message passing and the structural heterogeneity of large graphs. Existing scalable approaches primarily address computational constraints through neighborhood sampling, propagation precomputation, graph partitioning, or distributed train-ing, while typically optimizing a single model uniformly across structurally diverse regions. To address this limitation, we propose GraphDDR , a modular Divide-Distill-Route frame-work that integrates structure-aware partitioning, knowledge distillation, and sparse routing for scalable graph learning. In the Divide stage, GraphDDR introduces Structure-Regime Partitioning (SRP), which groups regions with similar connectivity patterns into balanced, locality-preserving partitions for parallel GNN teacher training. In the Distill stage, teachers within each structural regime are consolidated into a student expert through Upper Confidence Bound (UCB)-guided multi-teacher distillation, which adaptively selects informative supervi-sion at low computational cost. Finally, the Route stage uses a lightweight sparse router to select relevant experts based on node features and connectivity information from a compact inter-partition graph, capturing cross-partition context without full-graph message passing. This decoupled design supports evolving real-world graphs by incorporating new experts while updating only the router and task head. Experiments on large-scale node classification and link prediction benchmarks demonstrate that GraphDDR achieves competitive or superior performance while reducing computational cost and memory consumption. 
+
+## 1 Introduction 
+
+Graph Neural Networks (GNNs) have become fundamental to graph representation learning, yet scaling them to graphs with hundreds of millions of nodes and billions of edges remains challenging. At web scale, storing graph structures and node features strains GPU memory, while repeated message passing incurs substantial computational and communication overhead Zheng et al. [2020], Lerer et al. [2019]. However, computational efficiency addresses only part of the problem. Large graphs also exhibit considerable structural heterogeneity, with neighborhoods differing markedly in connectivity patterns and local organization Xu et al. [2018], Alon and Yahav [2021]. As illustrated in Fig. 1, even ogbn-products ,comprising 2.4 million nodes and 61.8 million edges, exhibits distinct structural archetypes, ranging from densely interconnected regions to hub-adjacent and connector-like neighborhoods. The presence of such diversity at a fraction of web scale underscores the need for approaches that not only make large-scale computation tractable but also capture and exploit the knowledge embedded in structurally distinct graph regions. Prior work on scalable graph learning has mainly focused on making end-to-end training of such monolithic models feasible, e.g., through neighborhood sampling Hamilton et al. [2017], Chen et al. [2018], Zeng et al. [2019], graph partitioning Chiang et al. [2019], propagation precomputation Wu et al. [2019], Rossi et al. [2020] or distributed execution frameworks Zheng et al. [2020]. While these strategies substantially improve scalability, they leave the core modeling issue largely unresolved, namely the   
+
+> ∗Equal Contribution. arXiv:2612.05204v1 [cs.LG] 3 Dec 2026 Figure 1. Structural diversity in ogbn-products. Label-free node-level structural descriptors are clustered over the full graph. A proportional subset is visualized using t-SNE, with colors indicating five structural groups and percentages their prevalence across the full graph.
+
+mismatch between a single global GNN and the multi-regime structure of web-scale graphs, and they come at the cost of increased gradient conflicts, engineering complexity, and resource usage Wu et al. [2020]. A complementary direction is to train specialized models on different graph regions and transfer their knowledge through distillation. Prior work has shown that multi-teacher knowledge distillation (MTKD) can better preserve localized expertise than direct weight merging Dalili and Mahdavi [2025]. However, existing MTKD methods on graphs Zhang et al. [2021, 2022a], Huo et al. [2023], Guo et al. [2023], Tian et al. [2025] typically combine teachers without explicitly considering their structural compatibility. Distilling knowledge from teachers trained on structurally dissimilar regions can therefore introduce conflicting supervision signals and cause negative transfer Liu et al. [2025]. Although, attention-based fusion can reduce such conflicts but its computational cost increases with the number of teachers Zhang et al. [2022a], making it difficult to scale to large teacher ensembles. Beyond knowledge consolidation, the mixture-of-experts (MoE) paradigm offers a complementary approach by routing each input to a sparse subset of specialized experts Shazeer et al. [2017], Wang et al. [2023]. However, existing graph MoE methods may require full-graph expert pretraining Ma et al. [2024], Meena et al. [2026] or expensive structural encodings for routing Meena et al. [2026]. These limitations expose a critical gap between scalable graph computation and effective knowledge specialization. How can structurally coherent local models be learned, their knowledge consolidated without conflicting supervision, and the resulting experts selectively combined without expensive full-graph computation? 
+
+To bridge this gap, we propose GraphDDR , a modular Divide-Distill-Route framework that integrates structural specialization, knowledge consolidation, and sparse expert routing. In the Divide stage, we introduce Structure-Regime Partitioning (SRP), which organizes structurally similar graph regions into balanced, locality-preserving partitions, enabling independent GNN teachers to learn from coherent structural regimes. A compact inter-partition graph also preserves coarse connectivity information across partition boundaries. In the Distill stage, teachers within each regime are consolidated into a single student expert using Upper Confidence Bound (UCB)-guided multi-teacher distillation, which adaptively selects one teacher per update to reduce computational overhead. We further establish a theoretical bound relating teacher predictive disagreement to distillation-gradient conflict, characterizing the conditions for compatible supervision. Finally, the Route stage combines the frozen student experts through a lightweight sparse router conditioned on node features and inter-partition connectivity, enabling adaptive expert selection without full-graph message passing. This decoupled design also supports incremental expert expansion by incorporating new experts while updating only the router and task head. Experiments on large-scale node classification and link prediction benchmarks demonstrate that GraphDDR achieves strong performance with substantially lower computational costs. The main contributions of our work are as follows: 
+
+• We propose a novel Divide-Distill-Route paradigm that decouples structure-aware local learning, efficient knowledge consolidation, and inter-partition-aware sparse routing for scalable learning on structurally diverse graphs. 
+
+• We introduce Structure-Regime Partitioning (SRP), which forms balanced, locality-preserving partitions organized by structural similarity, enabling scalable training of specialized GNN teachers. 
+
+2• We develop multi-teacher distillation with UCB-guided teacher selection, supported by a theoretical analysis relating predictive disagreement to gradient conflict. 
+
+• We design inter-partition-aware sparse routing that combines frozen experts using lightweight connectivity information, enabling adaptive expert selection and incremental expansion without retraining existing experts. 
+
+## 2 Related Work 
+
+2.1 Scalable Graph Learning 
+
+Conventional GNNs like GCN Kipf and Welling [2017], GraphSAGE (or SAGE) Hamilton et al. [2017], GAT Veličković et al. [2018], and GIN Xu et al. [2018], rely on neighborhood aggregation that becomes expensive at scale. Scalable approaches reduce these costs through neighborhood sampling Chen et al. [2018], subgraph-based training Chiang et al. [2019], Zeng et al. [2019], distributed execution Zheng et al. [2020, 2022], and propagation precomputation Wu et al. [2019], Rossi et al. [2020], Zhang et al. [2022b]. More recently, TOP Shi et al. [2025] exploits message invariance to reduce out-of-batch propagation, while ScaleGNN Li et al. [2026] adaptively fuses multi-hop features and masks redundant neighbors. Despite these advances, scalable GNN methods largely optimize information propagation within shared models. Meanwhile, conventional graph partitioning Karypis and Kumar [1998], Tsourakakis et al. [2014] emphasizes locality and workload balance rather than forming structurally coherent training domains for specialized learning. 
+
+2.2 Knowledge Distillation on Graphs 
+
+Knowledge distillation transfers knowledge from a high-capacity teacher to a compact student via soft predictions or intermediate representations Hinton et al. [2015]. Graph KD methods follow offline Wu et al. [2022], Yan et al. [2020], Yang et al. [2021], Zhang et al. [2022c] or online Zhang et al. [2021], Feng et al. [2022] paradigms, predominantly under a single-teacher formulation Tian et al. [2023], Yang et al. [2022], Yu et al. [2022]. Recent extensions explore multi-teacher and adaptive distillation across locality scales Zhang et al. [2021, 2022a], node types Yun et al. [2022], and GNN architectures Liu et al. [2025]. However, as surveyed in Tian et al. [2025], these methods rely on sequential distillation or attention-heavy fusion, limiting scalability to large teacher sets, and critically, none account for structural compatibility between teachers prior to distillation, risking conflicting supervision signals. 
+
+2.3 Mixture-of-Experts for Graphs 
+
+MoE models scale capacity by routing inputs to a sparse expert subset via a learnable gating mech-anism Jacobs et al. [1991], Shazeer et al. [2017], Fedus et al. [2022]. Extensions to graph learning include multi-hop expert aggregation Wang et al. [2023], distribution shift mitigation Wu et al. [2023], depth-sensitivity adaptation Yao et al. [2024], non-Euclidean expert representations Guo et al. [2025], and link-prediction routing Ma et al. [2024]. More closely related, SAGMM Meena et al. [2026] jointly learns topology-aware gating with full-graph pretrained experts, and RbM Rumiantsev and Coates [2024] distills a single pretrained GNN teacher into an MoE student. Despite these advances, many existing graph MoE methods rely on full-graph pretraining, jointly optimize experts-router weights, and depend on computationally expensive global structural features for routing, making them impractical at web scale. In summary, jointly ensuring structural coherence, limiting conflicting supervision, and enabling cross-partition-aware expert routing remains underexplored at web scale. 
+
+## 3 Methodology 
+
+GraphDDR builds on a simple premise: structurally distinct regions of a web-scale graph are better served by specialized models learned locally and consolidated by structural compatibility than by a single global GNN. This raises three questions. (1) How should the graph be partitioned so that each piece fits on one GPU while remaining structurally coherent? (2) How can local models be consolidated without conflicting supervision? (3) How can each node access the appropriate experts after cross-partition edges are removed? 
+
+GraphDDR addresses these important questions through three decoupled stages (Fig. 2, Algorithm 1): 
+
+Divide constructs regime-coherent partitions and trains one teacher per partition (Sec. 3.1), Distill 
+
+compresses the teachers within each regime into a single student expert (Sec. 3.2), and Route combines the frozen experts through sparse routing (Sec. 3.3). Divide also produces two signals that connect the stages: partition regime labels determine which teachers are distilled together, while the inter-partition graph provides Route with the coarse global structure lost during partitioning. No stage performs message passing over the full graph. 
+
+3Frozen  Trainable                      
+
+> Teacher N
+> Teacher 3
+> . . . . . . .
+> S1S2SK
+> Distill Route Divide
+> Input Graph (G)
+> Structure-Regime Partitioning (SRP) Parallel Teacher
+> Pretraining UCB-Guided Multi-Teacher Distillation
+> Teacher 1
+> Teacher 2
+> Teacher N-1
+> . . . .
+> Regime 1
+> Regime 2
+> Regime K
+> . . . .
+> Student S1
+> Student S2
+> Student SK
+> . . . .
+> Student Experts
+> Features x v
+> Router R, β
+> Task head f θ
+> Inter-Partition Aware
+> Sparse Routing
+> Output
+> N partitions
+> Regime labels κi
+> Frozen after
+> pretraining
+> Groups inherited from SRP
+> Ik= {i : κi= k}
+> (Context ξvto router )
+> IP context ξv
+
+∥     
+
+> it= 𝑎𝑟𝑔𝑚𝑎𝑥 𝑖 𝑟 𝑖 ~+2𝑙𝑛 t 𝑐 𝑖
+> IP Graph (𝑮 𝑰𝑷 )
+
+Figure 2. Overview of GraphDDR. Divide constructs structurally coherent partitions, trains local GNN teachers, and builds an inter-partition graph. Distill consolidates regime-wise teachers into student experts through UCB-guided distillation. Route combines frozen experts using inter-partition-aware sparse routing. 
+
+Notation. Let G = ( V, E) denote a graph with node set V, edge set E, and n = |V| nodes. Each node has a d-dimensional feature vector, collected in X ∈ Rn×d, with xv denoting the features of node v. We write N (v) for the neighbors of v and deg( v) = |N (v)| for its degree. For any U ⊆ V , G[U] denotes the subgraph induced by the nodes in U. We consider node classification over C classes and link prediction, and use Q to denote the corresponding training targets, i.e., labeled training nodes or training edges. Finally, [M ] = {1, . . . , M } denotes an index set of size M .
+
+3.1 Divide: Structure-Regime Partitioning and Teacher Pretraining 
+
+In GraphDDR, graph partitioning generates training domains in which independent GNN teachers specialize, and its knowledge is subsequently consolidated into student experts. A structural regime 
+
+denotes a group of graph regions characterized by similar local connectivity patterns. Effective partitioning must therefore satisfy two requirements. Firstly, it must preserve local neighborhoods to provide meaningful message-passing context. Secondly, it must ensure structural coherence so that each teacher learns from a distinct regime rather than a mixture of different structural patterns. Conventional partitioners primarily optimize locality and workload balance. Random partitioning Zhu et al. [2025] disrupts local connectivity, while METIS Karypis and Kumar [1998] and FENNEL Tsourakakis et al. [2014] preserve locality without explicitly considering the structural composition of partitions. Grouping teachers after training cannot fully resolve this limitation, as teachers trained on mixed partitions may already capture conflicting structural patterns (Fig. 1). We therefore identify structural regimes within small, locality-preserving microregions before assembling balanced partitions, each belonging to a single regime. 
+
+3.1.1 Structure-Regime Partitioning (SRP) 
+
+Given the number of partitions N , chosen as the smallest value for which a teacher fits on one available GPU, SRP first runs FENNEL Tsourakakis et al. [2014] with M = ηN parts. The overpartitioning factor 
+
+η > 1 makes the resulting microregions {U μ}Mμ=1 small enough to be structurally uniform yet large enough to yield stable statistics. Each microregion is then summarized by the label-free descriptor 
+
+sμ =  ℓμ, std μ(ℓ), CV μ(deg) , deg int  
+
+> μ
+
+, r bdry 
+
+> μ
+
+⊤ ∈ R5, (1) where ℓ(v) = log(1 + deg( v)) compresses the heavy-tailed node degrees typical of web-scale graphs onto a scale where mean and spread are meaningful. The first two entries of sμ are the mean and standard deviation of ℓ over Uμ, capturing its connectivity scale and spread. The third entry, CV μ(deg) , is a scale-free measure of degree heterogeneity. The remaining two entries, deg int  
+
+> μ
+
+and rbdry  
+
+> μ
+
+, are the mean internal degree and the fraction of edges crossing the boundary. Together they capture the scale and heterogeneity of connectivity, internal cohesion, and exposure to the rest of the graph, using one pass over E and no labels, features, or spectral quantities. Next, SRP standardizes the descriptors and clusters them with k-means McQueen [1967]. The number of regimes K is chosen from the same descriptor space, by the value K′ that maximizes the mean silhouette coefficient Sil( K′) over candidate cluster counts, 
+
+K = arg max   
+
+> K′∈{ 2,...,N }
+
+Sil( K′),
+
+4Table 1. Comparison of partitioning methods. Edge Ret. denotes the percentage of edges retained within partitions, and Peak Mem. (GB) denotes peak CPU memory usage.                       
+
+> Dataset Method Time (s) Peak Mem. (GB) Edge Ret. (%)
+> ogbn-products RP 53.85 9.12 METIS 83 19.27 90.61
+> SRP (Ours) 12 6.58 73.21 ogbn-papers100M RP 199 32.69 4.81 METIS 4837 486.89 77.60
+> SRP (Ours) 478 107.6 62.71
+
+and every microregion receives the regime label of its assigned cluster, a value in [K]. Since K also fixes the number of student experts (Sec. 3.2), the size of the expert pool is determined by the structure of the graph rather than tuned per dataset. Finally, SRP allocates partitions to each regime in proportion to its training workload Wk, defined by the number of labeled training nodes for node classification or training edges for link prediction. 
+
+Nk ≈ N Wk
+
+PKk′=1 Wk′
+
+, Nk ≥ 1,
+
+> K
+
+X
+
+> k=1
+
+Nk = N, (2) and merges the microregions of each regime into Nk partitions of approximately equal workload, preferring to merge microregions that share many edges. Since each partition is assembled from approximately η
+
+microregions, this merge step has enough flexibility to balance workload across partitions while preserving the locality already established among the microregions. The output is N disjoint subgraphs {G i}Ni=1 ,each labeled with its regime κi ∈ [K]. The overall cost of SRP is O(|E| + |V| M ), combining the FENNEL pass with the descriptor computation of Eq. (1). The subsequent clustering, regime allocation, and merge step all operate on the M ≪ |V| microregions rather than on V or E directly, so they add negligible cost and SRP remains lightweight in practice. Table 1 quantifies these trade-offs, showing that SRP substantially improves edge retention over random partitioning (RP) while remaining considerably cheaper than METIS. 
+
+3.1.2 Inter-partition graph. 
+
+Disjoint partitions discard every edge that crosses a boundary, and with it the information of where each region sits in the global graph. GraphDDR records this information in the same pass over E, as a weighted inter-partition graph GIP with one node per partition and edge weights 
+
+wij = {(u, v ) ∈ E : u ∈ V i, v ∈ V j } , i̸ = j, (3) at a cost of O(|E| ) time and O(N + |E IP |) memory, where EIP = {(i, j ) : wij > 0}. To expose this information to the router without using an N -dimensional connectivity vector, we construct a compact structural descriptor for each partition. Let wi = P  
+
+> j̸=i
+
+wij be the number of edges leaving partition i and 
+
+pi = ( wij /w i)j̸ =i their distribution over the other partitions. Every node v ∈ V i receives the context 
+
+ξv = ϕIP 
+
+ pi, w i, Gi
+
+ ∈ Rdξ , (4) where the fixed map ϕIP returns log-normalized connectivity, neighboring partition diversity, cross-partition ratio, connectivity entropy, maximum external connectivity, and weak-connection ratio (more details in Appendix B.2). This descriptor requires no spectral computation and is shared by all nodes of a partition. It plays no role in teacher training, since teachers only ever see Gi, and is reserved instead for the router (Sec. 3.3), which uses it to recover the cross-partition information that no expert was trained on. 
+
+3.1.3 Parallel teacher training 
+
+Each partition now trains its own teacher Ti, with parameters Θi and message passing restricted to Ei,
+
+Θ∗ 
+
+> i
+
+= arg min 
+
+> Θi
+
+Ltask 
+
+ Ti(Gi), Qi
+
+ + γ∥Θi∥22, (5) where Ltask is the task loss on the local targets and γ the weight decay. Teachers exchange neither messages nor parameters, so all N train in parallel with memory bounded by the largest partition rather than by 
+
+G. We use GraphSAGE Hamilton et al. [2017] and GCN Kipf and Welling [2017] as teachers, although GraphDDR is compatible with any message-passing GNN. The trained teachers are then frozen and grouped by the regime labels already assigned during SRP, giving Ik = {i ∈ [N ] : κi = k} with |I k| = Nk
+
+teachers per regime. These regime-wise groups constitute the input to the subsequent distillation stage. 
+
+53.2 Distill: UCB-Guided Multi-Teacher Distillation 
+
+The N partition-local teachers capture complementary knowledge from structurally diverse regions of web-scale graphs, but retaining all of them incurs substantial parameter and memory overhead. Since SRP already organizes these teachers into K ≪ N structural regimes, we distill the teachers {Ti}i∈I k
+
+into a single student expert Sk. This reduces the expert pool from N teachers to K compact students while allowing each student to integrate supervision from structurally related graph regions. The resulting students form the expert pool used by the subsequent routing stage. Given a mini-batch B ⊆ Q i from partition i ∈ I k, both Ti and Sk operate on Gi. The student learns jointly from task supervision and the teacher’s predictions by minimizing 
+
+L(i,k )KD (B) = 1
+
+|B| 
+
+X
+
+> q∈B
+
+KL  πτ (zTi 
+
+> q
+
+) πτ (zSk 
+
+> q
+
+), (6) 
+
+L(i) 
+
+> Sk
+
+(B) = Ltask 
+
+ Sk(Gi), B + λ L(i,k )KD (B), (7) where πτ (z) = softmax( z/τ ) denotes the tempered predictive distribution, zTi 
+
+> q
+
+and zSk 
+
+> q
+
+denote the teacher and student prediction logits for target q, respectively. KL( ·∥· ) denotes the KL divergence, τ > 0 is the temperature, and λ controls the contribution of teacher supervision. This formulation raises two key questions: (1) which teacher should supervise the student at each step , and (2) under what conditions can teachers within a regime provide compatible supervision? We address these questions in turn. 
+
+3.2.1 Adaptive teacher scheduling with UCB 
+
+Although SRP groups structurally related teachers, their supervision may still differ in usefulness and redundancy. Uniform teacher selection overlooks these differences, while aggregating supervision from multiple teachers can increase computational overhead. We instead treat each teacher as an arm of a multi-armed bandit and select one per step using UCB1 Auer et al. [2002], which introduces no learned parameters or validation passes. After one warm-up step with each teacher, step t selects 
+
+it = arg max 
+
+> i∈I k
+
+¯ri +
+
+r 2 ln tci
+
+, (8) where ci denotes the number of selections of teacher i and ¯ri its empirical mean normalized reward. The student is then updated using Eq. (7) on a mini-batch Bt ⊆ Q it . The loss from this update provides the reward without requiring an additional evaluation, rt = −L (it) 
+
+> Sk
+
+(Bt). After normalizing rt within the regime to ˜rt ∈ [0 , 1] , the statistics of the selected teacher are updated as 
+
+¯rit ← ¯rit + ˜rt − ¯rit
+
+cit + 1 , cit ← cit + 1 . (9) The first term in Eq. (8) favors teachers with higher empirical reward, corresponding to supervision that currently yields a lower student loss, while the exploration bonus promotes continued sampling of less frequently selected teachers. Thus, all teachers within a regime can continue contributing supervision during training. Importantly, each update requires a forward pass through only one teacher, so its cost does not grow with Nk. Because the student evolves throughout training, the resulting reward process is non-stationary. We therefore use UCB1 as a lightweight adaptive scheduling mechanism, without invoking its classical regret guarantees under stationary rewards. 
+
+3.2.2 Gradient Compatibility within Structural Regimes 
+
+MTKD can degrade when teachers induce conflicting directions Du et al. [2020]. For the objective in Eq. (6), we show that such conflict can be bounded in terms of disagreement between the teachers’ predictive distributions. Consider a fixed regime k, student parameters ϑk, and a shared probe set Ω
+
+of prediction targets. For each teacher i ∈ I k, let gi = ∇ϑk L(i,k )KD (Ω) denote the distillation gradient it induces. We quantify the predictive disagreement between teachers i and j as 
+
+δij = 1
+
+|Ω|
+
+X
+
+> q∈Ω
+
+πτ (zTi 
+
+> q
+
+) − πτ (zTj 
+
+> q
+
+) 22
+
+!1/2
+
+,
+
+and define the maximum disagreement within regime k as ∆k = max i,j ∈I k δij . To relate this predictive disagreement to gradient conflict, let Jmax denote the largest spectral norm of the student logit Jacobian 
+
+∂zSk 
+
+> q
+
+/∂ϑ k over q ∈ Ω, and let Gmin = min i∈I k ∥gi∥2, assumed strictly positive. 
+
+6Within Regime Across Regime 0.0 0.2 0.4 0.6 
+
+> Mean Gradient Conflict  ρij
+
+0.112 0.431 
+
+(a) 
+
+0.0 0.4 0.8 1.2 1.6 
+
+Predictive Disagreement δ 2 
+
+> ij
+
+(×10 −2 )
+
+0.0 0.2 0.4 0.6 0.8 
+
+> Gradient Conflict  ρij
+
+(b) 
+
+Across-regime Within-regime Figure 3. Gradient compatibility across SRP regimes on ogbn-papers100M. (a) Mean gradient conflict ρij within and across regimes. (b) Relationship between predictive disagreement δ2 
+
+> ij
+
+and gradient conflict ρij , evaluated using a shared probe set ( Ω) and a fixed reference student. 
+
+Theorem 3.1 (Predictive coherence limits gradient conflict) . Let ρij = 1 − cos( gi, gj ) denote pairwise gradient conflict, and let ρk = max i,j ∈I k ρij . Then 
+
+ρk ≤ J2max ∆2
+
+> k
+
+2τ 2G2min 
+
+. (10) 
+
+Moreover, if ρk < 1, then for any weights νi ≥ 0 with P 
+
+> i∈I k
+
+νi = 1 ,
+
+X
+
+> i∈I k
+
+νigi 2
+
+≥ p1 − ρk
+
+X
+
+> i∈I k
+
+νi∥gi∥2. (11) 
+
+Proof sketch. Since ∇zKL  p ∥ πτ (z) = ( πτ (z) − p)/τ , the student-dependent term cancels in gi − gj .Applying the Cauchy–Schwarz inequality then gives ∥gi − gj ∥2 ≤ Jmax δij /τ . Eq. (10) follows from 
+
+1 − cos( a, b) ≤ ∥ a − b∥22/(2 ∥a∥2∥b∥2). Eq. (11) follows by expanding the squared norm and lower-bounding each pairwise cosine by 1 − ρk. The full proof is provided in Appendix A. Theorem 3.1 provides a measurable criterion for within-regime supervision compatibility. Eq. (10) bounds pairwise gradient conflict by predictive disagreement, while Eq. (11) shows that their convex aggregation retains at least a √1 − ρk fraction of the weighted gradient magnitude, limiting cancellation. Taking νi as the normalized selection frequency of teacher i connects this bound, under a first-order approximation with locally fixed student parameters, to the distillation signal accumulated across con-secutive single-teacher updates. A shared probe set Ω isolates teacher disagreement from mini-batch variation. Importantly, the theorem does not assume predictive coherence within SRP regimes. We test this empirically in Fig. 3, where within-regime teacher pairs exhibit substantially lower gradient conflict than cross-regime pairs. 
+
+3.3 Route: Inter-Partition-Aware Sparse Routing 
+
+After Distill , each regime is represented by one frozen expert. Two tasks remain: deciding which expert(s) should process each node, and recovering the coarse global context lost during Divide stage. Route 
+
+addresses both with a sparse MoE router conditioned on the node’s own features and its inter-partition context ξv from Eq. (4). With all experts frozen, Route updates only the router, threshold and task-specific head, keeping the routing stage lightweight. We adopt the learnable-threshold gating of SAGMM Meena et al. [2026], which, unlike fixed top-k
+
+routing Shazeer et al. [2017], allows the number of active experts to adapt to each node. However, SAGMM relies on spectral Laplacian positional encodings (LPE) Grötschla et al. [2024], whose preprocessing becomes prohibitive at web scale. ∗ We therefore replace it with ξv , retaining coarse global connectivity at much lower preprocessing cost. Specifically, the router maps x′ 
+
+> v
+
+= [ xv ∥ ξv ] ∈ Rd+dξ to scores av = R(x′ 
+
+> v
+
+) ∈ RK
+
+and independent gates αv,k = σ(av,k ), where σ denotes the sigmoid. Each expert has a learnable threshold 
+
+βk = σ(bk), and node v activates 
+
+Av = {k : mv,k = 1 }, mv,k = sign  ReLU( αv,k − βk). (12)   
+
+> ∗Constructing the ξvtakes only 2 seconds on ogbn-papers100M, whereas computing the LPE takes close to 5 hours.
+
+7Algorithm 1 GraphDDR Training 
+
+Require: Graph G, features X, training targets Q, partitions N , overpartitioning factor η
+
+Ensure: Student experts {Sk}Kk=1 , router R, {βk}Kk=1 , task head fθ 
+
+> 1:
+
+Divide: Apply SRP to obtain {(Gi, κ i)}Ni=1 and K structural regimes (Eqs. (1) and (2))  
+
+> 2:
+
+Construct GIP and {ξv }v∈V (Eqs. (3), (4))  
+
+> 3:
+
+for all i ∈ [N ] in parallel do  
+
+> 4:
+
+Train Ti on Gi using Eq. (5), then freeze Ti 
+
+> 5:
+
+end for  
+
+> 6:
+
+Distill:  
+
+> 7:
+
+for all k ∈ [K] in parallel do  
+
+> 8:
+
+Initialize Sk with one update from each i ∈ I k 
+
+> 9:
+
+for t = |I k| + 1 to tmax do  
+
+> 10:
+
+Select it by Eq. (8) and sample Bt ⊆ Q it 
+
+> 11:
+
+Update Sk by Eq. (7) and update the UCB statistics by Eq. (9)  
+
+> 12:
+
+end for  
+
+> 13:
+
+Freeze Sk 
+
+> 14:
+
+end for  
+
+> 15:
+
+Route: Train R, threshold {βk}Kk=1 , and fθ on Gr with frozen experts (Eqs. (12), (13))  
+
+> 16:
+
+return {Sk}Kk=1 , R, {βk}Kk=1 , fθ10 3 
+
+> Training time (s, log scale)
+> 50 55 60 65
+> Test accuracy (%)
+> Bubble area ∝ peak GPU memory
+> GraphDDR 2.82 GB
+> SAGE-DDP 15.6 GB SAGE 21.3 GB SIGN 7.8 GB ScaleGNN 4.5 GB TOP 12.2 GB ClusterGCN 32.8 GB GraphSAINT 39.7 GB MSKD 28.2 GB GMoE 34.3 GB DA-MoE 25.6 GB
+
+Figure 4. Accuracy-efficiency trade-off on ogbn-papers100M. 
+
+If Av = ∅, we activate the expert with the largest gate value. The resulting representation is 
+
+hv = X
+
+> k∈A v
+
+αv,k hSk 
+
+> v
+
+, ˆyv = fθ (hv ). (13) For link prediction, nodes u and v in a candidate pair (u, v ) are routed independently and may activate different expert subsets. Their routed representations hu and hv are then jointly processed by the task-specific link decoder. Notably, the mask ( mv,k ) in Eq. (12) is non-differentiable, so we use a straight-through estimator: the forward pass applies the hard mask, and the backward pass differentiates ReLU( αv,k − βk) in its place. The router, the thresholds, and fθ are thus learned end to end from the task loss on a router-training graph Gr = ( Vr , Er ), sampled at random from the training graph with |V r | ≈ |V| /N , on which the frozen experts are evaluated. After training, only the K students, R, and fθ are kept. At inference, the router scores all K experts, but Sk runs only for nodes with k ∈ A v , so expert computation scales with |A v |
+
+rather than K.
+
+## 4 Experiments 
+
+Datasets. We evaluate node classification on ogbn-products, ogbn-papers100M, IGB-Large, and IGB-HOM Hu et al. [2020], Khatua et al. [2023], and link prediction on ogbl-collab, ogbl-ppa, ogbl-vessel, and ogbl-citation2 Hu et al. [2020]. 
+
+8Table 2. Statistics of the node classification and link prediction datasets used in our evaluation. 
+
+Dataset #Nodes #Edges #Feat. #Cls. Train/Val/Test Description 
+
+Node Classification 
+
+ogbn-products 2,449,029 61,859,140 100 47 196,615/39,323/2,213,091 Product co-purchase ogbn-papers100M 111,059,956 1,615,685,872 128 172 1,207,179/125,265/214,338 Citation network IGB-Large 100,000,000 1,223,571,364 1,024 19 60/20/20% Citation network IGB-HOM 269,346,174 3,995,777,033 1,024 19 60/20/20% Citation network 
+
+Link Prediction 
+
+ogbl-collab 235,868 1,285,465 128 – 92/4/4% Author collaboration ogbl-ppa 576,289 30,326,273 58 – 70/20/10% Protein association ogbl-vessel 3,538,495 5,345,897 3 – 80/10/10% Brain vasculature ogbl-citation2 2,927,963 30,561,187 128 – 98/1/1% Citation network 
+
+Table 3. Node classification accuracy (%). OOM indicates out-of-memory. SAGE-DDP uses distributed data parallel training. 
+
+Type Method ogbn-products ogbn-papers100M IGB-Large IGB-HOM 
+
+Standard GNN SAGE 75 .72 ±0.56 61 .62 ±0.51 58 .98 ±0.86 61 .24 ±0.05 
+
+SAGE-DDP 74 .54 ±0.44 60 .65 ±1.02 61 .86 ±0.02 60 .80 ±0.15 
+
+MoE / Distillation 
+
+GMoE 72 .51 ±0.01 50 .89 ±1.84 59 .10 ±0.01 OOM 
+
+DA-MoE 77 .38 ±0.20 52 .37 ±0.15 62 .22 ±0.02 OOM 
+
+MSKD 77 .96 ±0.10 62 .14 ±0.23 59 .93 ±0.87 54 .62 ±1.13 
+
+Scalable GNNs 
+
+ClusterGCN 78 .68 ±0.48 58 .89 ±0.36 OOM OOM 
+
+GraphSAINT 75 .80 ±0.46 55 .84 ±0.45 OOM OOM 
+
+SIGN 80 .65 ±0.10 64 .31 ±0.82 61 .57 ±1.30 OOM 
+
+TOP 76 .24 ±0.39 64 .24 ±0.30 62 .28 ±0.12 58 .42 ±0.86 
+
+ScaleGNN 77 .46 ±0.98 64 .71 ±0.14 61 .81 ±0.28 62 .18 ±0.48 
+
+Ours GraphDDR 79 .14 ±0.22 66 .32 ±0.19 64 .85 ±0.31 63 .95 ±0.11 
+
+Baselines. Baselines include standard GNNs (SAGE and SAGE-DDP), MoE and distillation methods (GMoE Wang et al. [2023], DA-MoE Yao et al. [2024], and MSKD Zhang et al. [2022a]), and scalable GNNs (ClusterGCN Chiang et al. [2019], GraphSAINT Zeng et al. [2019], SIGN Rossi et al. [2020], TOP Shi et al. [2025], and ScaleGNN Li et al. [2026]). GraphDDR uses GraphSAGE for its teachers and student experts. TOP and ScaleGNN are evaluated only on node classification because their released implementations do not support link prediction. 
+
+Experimental Settings. We implement GraphDDR using DGL Wang et al. [2020a] and follow official dataset splits and evaluation protocols. Baselines use recommended configurations where available, with GMoE and DA-MoE matched to GraphDDR in expert count. Results are averaged over 10 independent runs and reported as mean ± standard deviation, with improvements expressed relative to the compared baseline. Experiments are conducted on servers with 512 GB RAM and four NVIDIA A40 GPUs (48 GB each). Efficiency comparisons use matched GPU resources and report end-to-end wall-clock time, including preprocessing and training, and peak per-GPU memory. Parallel teacher training and student distillation are measured by elapsed wall-clock time. Further implementation details and GCN-backbone results are provided in Appendix B. 
+
+4.1 Performance Evaluation 
+
+Node Classification. GraphDDR consistently outperforms on 3 out of 4 datasets, achieving highest accuracy on ogbn-papers100M, IGB-Large, and IGB-HOM, with relative improvements of 2.5% to 4.1% 
+
+over the strongest baselines (Table 3). The leading alternatives on these datasets are TOP and ScaleGNN, so the gains persist against methods designed specifically for scalable graph learning. Despite using the same number of experts, GMoE and DA-MoE consistently underperform GraphDDR, suggesting that effective specialization, knowledge consolidation, and adaptive routing are more consequential than expert 
+
+9Table 4. Link prediction results. Metrics are Hits@50 (collab), Hits@100 (ppa), ROC-AUC (vessel), and MRR (citation2). 
+
+Type Method ogbl-collab ogbl-ppa ogbl-vessel ogbl-citation2 
+
+Standard GNN SAGE 48 .10 ±0.81 16 .55 ±2.40 46 .66 ±0.25 0.81 ±0.02 
+
+SAGE-DDP 44 .08 ±2.19 14 .16 ±2.27 45 .79 ±0.02 0.81 ±0.01 
+
+MoE / Distillation 
+
+GMoE 39 .61 ±2.59 10 .92 ±5.33 44 .92 ±1.33 OOM 
+
+DA-MoE 47 .64 ±3.77 13 .44 ±1.32 49 .44 ±1.02 OOM 
+
+MSKD 46 .79 ±0.76 18 .90 ±2.56 47 .87 ±1.85 0.82 ±0.01 
+
+Scalable GNNs 
+
+ClusterGCN 36 .95 ±1.40 10 .45 ±0.04 46 .68 ±0.05 0.66 ±0.01 
+
+GraphSAINT 45 .02 ±0.48 12 .88 ±0.28 51 .30 ±2.16 0.76 ±0.01 
+
+SIGN 43 .98 ±0.19 21.63 ±0.22 45 .15 ±0.17 0.82 ±0.01 
+
+Ours GraphDDR 50.34 ±0.25 20 .92 ±1.05 67.61 ±1.74 0.85 ±0.01 
+
+Table 5. End-to-end training time and peak per-GPU memory usage, including method-specific preprocessing and all training stages. Parallel teacher training and student distillation are measured using elapsed wall-clock time. 
+
+Dataset Method Time (s) Peak Mem. (GB) 
+
+Node Classification 
+
+ogbn-papers100M SAGE 2103 21.33 ScaleGNN 1072 4.52 
+
+GraphDDR 685 2.82 
+
+IGB-Large SAGE 3084 8.12 ScaleGNN 2655 4.75 
+
+GraphDDR 1794 4.18 
+
+Link Prediction 
+
+ogbl-ppa SAGE 4051 10.16 
+
+GraphDDR 3352 4.97 
+
+ogbl-vessel SAGE 5479 33.23 
+
+GraphDDR 328 9.30 
+
+Table 6. Two-phase incremental expert expansion on ogbn-papers100M, evaluated on a common held-out test set. 
+
+Expert Pool Years # Teachers # Experts Acc. (%) 
+
+Phase 1 ≤2015 16 4 59.45 ±0.74 
+
+Phase 2 2016–17 4 2 57.53 ±0.33 
+
+Phase 1+2 ≤2017 20 6 64.72 ±1.03 
+
+count alone. On IGB-HOM, GraphDDR achieves the highest accuracy while five baselines exhaust memory under the same evaluated configurations. 
+
+Link Prediction. GraphDDR also demonstrates strong performance on link prediction, outperforming the strongest baselines on three of four datasets (Table 4). It achieves relative improvements of 4.7% 
+
+on ogbl-collab and 3.7% on ogbl-citation2, with a particularly substantial gain of 31 .8% on ogbl-vessel. This pronounced improvement suggests that structure-aware specialization can be especially beneficial for graphs with complex local connectivity patterns, highlighting the value of preserving structural information during expert learning. 
+
+4.2 Efficiency and Scalability Analysis 
+
+End-to-End Efficiency. Table 5 shows that GraphDDR simultaneously improves predictive accuracy and computational efficiency. On ogbn-papers100M, GraphDDR outperforms ScaleGNN by 2.5% in accuracy while reducing end-to-end training time by 36 .1% and peak GPU memory by 37 .6% . Compared with SAGE, it achieves a 3.1× speedup with 86 .8% lower memory. To further examine these gains, we profile the complete pipeline with N = 20 teachers and K = 6 distilled experts. Of the total 685 seconds, 
+
+10 Table 7. GraphDDR ablations. (−) removes a component and (+) replaces it with an alternative. 
+
+Variant ogbn-products ogbn-papers100M ogbl-ppa GraphDDR 79 .14 ±0.22 66 .32 ±0.19 20 .92 ±1.05 
+
+Partitioning (RQ1) 
+
+(+) RP 77 .14 ±0.32 62 .10 ±0.16 16 .82 ±0.29 
+
+(+) METIS 68 .91 ±0.22 61 .01 ±0.18 10 .29 ±0.20 
+
+Distillation (RQ2) 
+
+(−) Distillation 75 .67 ±0.26 58 .23 ±0.24 13 .59 ±0.44 
+
+(−) UCB 77 .69 ±0.09 60 .13 ±0.08 15 .55 ±0.80 
+
+(+) MSKD 78 .27 ±0.21 60 .32 ±0.20 16 .07 ±1.86 
+
+Routing (RQ3) 
+
+(−) Routing 75 .61 ±0.01 58 .82 ±0.52 10 .52 ±0.62 
+
+(−) IP Graph 77 .94 ±0.20 59 .82 ±0.21 11 .66 ±1.15 
+
+(+) LPE 78 .66 ±0.35 59 .90 ±0.84 11 .51 ±1.82 
+
+CPU-based SRP requires 478 seconds, while teacher training, distillation, and router training take 81, 95, and 31 seconds, respectively. Thus, all GPU-based learning stages collectively require only 207 seconds, with a peak memory footprint of 2.82 GB. Despite the additional stages, GraphDDR maintains a favorable accuracy-efficiency tradeoff, further illustrated in Figure 4 for ogbn-papers100M. For link prediction, GraphDDR reduces training time by 17 .3% and 94 .0% , and peak memory by 
+
+51 .1% and 72 .0% on ogbl-ppa and ogbl-vessel, respectively, compared with SAGE. These results highlight GraphDDR’s ability to scale specialized graph learning while accounting for the complete training pipeline. 
+
+Incremental Expert Expansion. Real-world graphs continuously evolve, making frequent retraining of large-scale GNNs computationally prohibitive. GraphDDR enables incremental expansion by incorporating new experts without retraining existing ones. On ogbn-papers100M, we initially distill 16 teachers trained on papers through 2015 into four experts, then add two experts trained on papers from 2016 and 2017, keeping the original experts frozen and updating only the router. As shown in Table 6, the expanded pool improves accuracy by 8.9% and 12 .5% over the individual pools, respectively, reaching 64 .72% , within 
+
+2.4% of standard GraphDDR. These results suggest that knowledge learned across different periods can be effectively combined, highlighting the practicality of incremental expert expansion for real-world large graphs. 
+
+4.3 Ablation Studies 
+
+We structure the ablation studies (Table 7) around three key questions to assess the contributions of GraphDDR’s core components. 
+
+(RQ1) Does structure-regime partitioning improve GNN specialization? We replace SRP with random partitioning ( (+) RP) or METIS ( (+) METIS), keeping the remaining pipeline unchanged. (+) RP reduces performance by 6.4% on ogbn-papers100M and 19 .6% on ogbl-ppa, consistent with its substantial edge loss (Table 1) that limits neighborhood information available to teachers. Despite preserving more edges, (+) METIS performs even worse, potentially due to the label-distribution bias associated with graph clustering Chiang et al. [2019]. These results suggest that edge preservation alone is insufficient for effective specialization, highlighting the importance of SRP’s joint consideration of structural homogeneity and locality. 
+
+(RQ2) Does adaptive multi-teacher distillation improve expert learning? We consider three variants. (−)
+
+Distillation uses the original teachers directly as experts, (−) UCB replaces UCB-guided teacher selection with random selection, and (+) MSKD adopts attention-weighted sequential teacher selection Zhang et al. [2022a]. Removing distillation reduces performance by 12 .2% on ogbn-papers100M and 35 .0% on ogbl-ppa, highlighting the importance of knowledge consolidation beyond model compression. Replacing UCB with random selection leads to drops of 9.3% and 25 .7% on the same datasets, while (+) MSKD consistently underperforms GraphDDR. UCB also attains lower cumulative regret than random selection (Appendix B.6), concentrating supervision on informative teachers. These findings suggest that adaptive teacher selection is crucial for consolidating complementary knowledge into effective specialized experts. 
+
+(RQ3) Does inter-partition-aware routing improve expert integration? We examine the contribution of routing by distilling all teachers into a single student ( (−) Routing), removing inter-partition connectivity ((−) IP Graph), or replacing it with Laplacian positional encodings ( (+) LPE) Meena et al. [2026]. On 
+
+11 ogbl-ppa, these variants reduce performance by 49 .7% , 44 .3% , and 45 .0% , respectively, with similar trends on ogbn-papers100M. Notably, removing inter-partition connectivity causes nearly as much degradation as eliminating routing entirely, despite retaining multiple specialized experts. This highlights the importance of global connectivity-aware expert selection rather than merely maintaining an expert pool. 
+
+## 5 Conclusions 
+
+We presented GraphDDR, a scalable graph learning framework that integrates structure-regime partitioning, UCB-guided multi-teacher distillation, and inter-partition-aware sparse routing. Experiments across node classification and link prediction show that GraphDDR achieves superior predictive performance while reducing end-to-end training time and peak GPU memory requirements. Its modular design further supports incremental expert expansion without retraining existing models, offering a practical approach to learning on real-world large-scale graphs. 
+
+## References 
+
+Da Zheng, Chao Ma, Minjie Wang, Jinjing Zhou, Qidong Su, Xiang Song, Quan Gan, Zheng Zhang, and George Karypis. Distdgl: Distributed graph neural network training for billion-scale graphs. In 
+
+Proceedings of the IEEE/ACM 10th Workshop on Irregular Applications: Architectures and Algorithms (IA3) , pages 36–44, New York, NY, USA, 2020. Association for Computing Machinery. Adam Lerer, Ledell Wu, Jiajun Shen, Timothee Lacroix, Luca Wehrstedt, Abhijit Bose, and Alex Peysakhovich. Pytorch-biggraph: A large scale graph embedding system. Proceedings of Machine Learning and Systems , 1:120–131, 2019. Keyulu Xu, Weihua Hu, Jure Leskovec, and Stefanie Jegelka. How powerful are graph neural networks? 
+
+arXiv preprint arXiv:1810.00826 , abs/1810.00826, 2018. Uri Alon and Eran Yahav. On the bottleneck of graph neural networks and its practical implications, 2021. URL https://arxiv.org/abs/2006.05205 .William Hamilton, Rex Ying, and Jure Leskovec. Inductive representation learning on large graphs. In 
+
+NeurIPS , page 1025–1035, Red Hook, NY, USA, 2017. Curran Associates Inc. Jie Chen, Tengfei Ma, and Cao Xiao. Fastgcn: Fast learning with graph convolutional networks via importance sampling. arXiv preprint arXiv:1801.10247 , abs/1801.10247, 2018. Hanqing Zeng, Hongkuan Zhou, Ajitesh Srivastava, Rajgopal Kannan, and Viktor Prasanna. Graphsaint: Graph sampling based inductive learning method. arXiv preprint arXiv:1907.04931 , abs/1907.04931, 2019. Wei-Lin Chiang, Xuanqing Liu, Si Si, Yang Li, Samy Bengio, and Cho-Jui Hsieh. Cluster-gcn: An efficient algorithm for training deep and large graph convolutional networks. In Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery & Data Mining , KDD ’19, page 257–266, New York, NY, USA, 2019. Association for Computing Machinery. ISBN 9781450362016. doi: 10.1145/3292500.3330925. URL https://doi.org/10.1145/3292500.3330925 .Felix Wu, Amauri Souza, Tianyi Zhang, Christopher Fifty, Tao Yu, and Kilian Weinberger. Simplifying graph convolutional networks. In Kamalika Chaudhuri and Ruslan Salakhutdinov, editors, Proceedings of the 36th International Conference on Machine Learning , volume 97 of Proceedings of Machine Learning Research , pages 6861–6871, Long Beach, California, USA, 09–15 Jun 2019. PMLR. URL 
+
+https://proceedings.mlr.press/v97/wu19e.html .Emanuele Rossi, Fabrizio Frasca, Benjamin Paul Chamberlain, Davide Eynard, Michael M. Bronstein, and Federico Monti. Sign: Scalable inception graph neural networks. ArXiv , abs/2004.11198:15, 2020. URL https://api.semanticscholar.org/CorpusID:216080440 .Zonghan Wu, Shirui Pan, Fengwen Chen, Guodong Long, Chengqi Zhang, and Philip S Yu. A comprehensive survey on graph neural networks. IEEE transactions on neural networks and learning systems , 32(1): 4–24, 2020. Seyed Arshan Dalili and Mehrdad Mahdavi. Model merging via multi-teacher knowledge distillation, 2025. URL https://arxiv.org/abs/2512.21288 .Wentao Zhang, Yuezihan Jiang, Yang Li, Zeang Sheng, Yu Shen, Xupeng Miao, Liang Wang, Zhi Yang, and Bin Cui. Rod: Reception-aware online distillation for sparse graphs. In Proceedings of the 27th ACM SIGKDD Conference on Knowledge Discovery and Data Mining , KDD ’21, New York, NY, USA, 2021. Association for Computing Machinery. Chunhai Zhang, Jie Liu, Kai Dang, and Wenzheng Zhang. Multi-scale distillation from multiple graph neural networks. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 36, pages 4337–4344, Virtual, 2022a. AAAI Press. 
+
+12 Cuiying Huo, Di Jin, Yawen Li, Dongxiao He, Yu-Bin Yang, and Lingfei Wu. T2-gnn: Graph neural networks for graphs with incomplete features and structure via teacher-student distillation. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 37, pages 4339–4346, Washington, USA, 2023. AAAI Press. Zhichun Guo, Chunhui Zhang, Yujie Fan, Yijun Tian, Chuxu Zhang, and Nitesh V Chawla. Boosting graph neural networks via adaptive knowledge distillation. In Proceedings of the AAAI conference on artificial intelligence , volume 37, pages 7793–7801, Washington, USA, 2023. AAAI Press. Yijun Tian, Shichao Pei, Xiangliang Zhang, Chuxu Zhang, and Nitesh V Chawla. Knowledge distillation on graphs: A survey. ACM Computing Surveys , 57(8):1–16, 2025. Jing Liu, Tianai Yue, Chuanguang Yang, Yuqi Li, Qinfen Hao, Xiang Li, and Shiping Wen. Distilling multi-teacher knowledge from distinct graph neural networks. SSRN Electronic Journal , 5084903, 2025. Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously large neural networks: The sparsely-gated mixture-of-experts layer. arXiv preprint arXiv:1701.06538 , abs/1701.06538, 2017. Haotao Wang, Ziyu Jiang, Yuning You, Yan Han, Gaowen Liu, Jayanth Srinivasa, Ramana Kompella, and Zhangyang Wang. Graph mixture of experts: Learning on large-scale graphs with explicit diversity modeling. In Advances in Neural Information Processing Systems , pages 50825–50837, Red Hook, NY, USA, 2023. Curran Associates, Inc. Li Ma, Haoyu Han, Juanhui Li, Harry Shomer, Hui Liu, Xiaofeng Gao, and Jiliang Tang. Mixture of link predictors on graphs. Advances in Neural Information Processing Systems , 37:16043–16070, 2024. Mohit Meena, Yash Punjabi, Vishal Sharma, Mahesh Chandran, et al. Self-adaptive graph mixture of models. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 40, pages 24344–24352, Singapore, 2026. AAAI Press. Thomas N. Kipf and Max Welling. Semi-supervised classification with graph convolutional networks, 2017. URL https://arxiv.org/abs/1609.02907 .Petar Veličković, Guillem Cucurull, Arantxa Casanova, Adriana Romero, Pietro Liò, and Yoshua Bengio. Graph attention networks. In International Conference on Learning Representations , Vancouver, BC, Canada, 2018. OpenReview.net. Da Zheng, Xiang Song, Chengru Yang, Dominique LaSalle, and George Karypis. Distributed hybrid cpu and gpu training for graph neural networks on billion-scale heterogeneous graphs. In Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining , KDD ’22, page 4582–4591, New York, NY, USA, 2022. Association for Computing Machinery. ISBN 9781450393850. doi: 10.1145/3534678.3539177. URL https://doi.org/10.1145/3534678.3539177 .Wentao Zhang, Ziqi Yin, Zeang Sheng, Yang Li, Wen Ouyang, Xiaosen Li, Yangyu Tao, Zhi Yang, and Bin Cui. Graph attention multi-layer perceptron. In Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining , KDD ’22, page 4560–4570, New York, NY, USA, 2022b. Association for Computing Machinery. ISBN 9781450393850. doi: 10.1145/3534678.3539121. URL 
+
+https://doi.org/10.1145/3534678.3539121 .Zhihao Shi, Jie Wang, Zhiwei Zhuang, Xize Liang, Bin Li, and Feng Wu. Accurate and scalable graph neural networks via message invariance. In International Conference on Learning Representations ,volume 2025, pages 19920–19951, Singapore, 2025. ICLR. Xiang Li, Jianpeng Qi, Haobing Liu, Yuan Cao, Guoqing Chao, Zhongying Zhao, Junyu Dong, Xinwang Liu, and Yanwei Yu. Scalegnn: Towards scalable graph neural networks via adaptive high-order neighboring feature fusion. In Proceedings of the ACM Web Conference 2026 , WWW ’26, page 980–991, New York, NY, USA, 2026. Association for Computing Machinery. ISBN 9798400723070. doi: 10.1145/3774904.3792347. URL https://doi.org/10.1145/3774904.3792347 .George Karypis and Vipin Kumar. A fast and high quality multilevel scheme for partitioning irregular graphs. SIAM Journal on scientific Computing , 20(1):359–392, 1998. Charalampos Tsourakakis, Christos Gkantsidis, Bozidar Radunovic, and Milan Vojnovic. Fennel: streaming graph partitioning for massive scale graphs. In Proceedings of the 7th ACM International Conference on Web Search and Data Mining , WSDM ’14, page 333–342, New York, NY, USA, 2014. Association for Computing Machinery. ISBN 9781450323512. doi: 10.1145/2556195.2556213. URL https://doi. org/10.1145/2556195.2556213 .Geoffrey Hinton, Oriol Vinyals, and Jeff Dean. Distilling the knowledge in a neural network, 2015. URL 
+
+https://arxiv.org/abs/1503.02531 .Lirong Wu, Haitao Lin, Yufei Huang, and Stan Z. Li. Knowledge distillation improves graph structure augmentation for graph neural networks. In Advances in Neural Information Processing Systems , Red Hook, NY, USA, 2022. Curran Associates, Inc. 
+
+13 Bencheng Yan, Chaokun Wang, Gaoyang Guo, and Yunkai Lou. Tinygnn: Learning efficient graph neural networks. In Proceedings of the 26th ACM SIGKDD Conference on Knowledge Discovery and Data Mining , KDD ’20, New York, NY, USA, 2020. Association for Computing Machinery. Yiding Yang, Jiayan Qiu, Mingli Song, Dacheng Tao, and Xinchao Wang. Distilling knowledge from graph convolutional networks, 2021. URL https://arxiv.org/abs/2003.10477 .Shichang Zhang, Yozen Liu, Yizhou Sun, and Neil Shah. Graph-less neural networks: Teaching old mlps new tricks via distillation. In International Conference on Learning Representations , Virtual, 2022c. OpenReview.net. Kaituo Feng, Changsheng Li, Ye Yuan, and Guoren Wang. Freekd: Free-direction knowledge distillation for graph neural networks. In Proceedings of the ACM SIGKDD Conference on Knowledge Discovery and Data Mining , pages 357–366, Washington,United States, 2022. ACM. Yijun Tian, Chuxu Zhang, Zhichun Guo, Xiangliang Zhang, and Nitesh V. Chawla. Learning mlps on graphs: A unified view of effectiveness, robustness, and efficiency. In International Conference on Learning Representations , Virtual, 2023. ICLR. Chenxiao Yang, Qitian Wu, and Junchi Yan. Geometric knowledge distillation: Topology compression for graph neural networks. In Advances in Neural Information Processing Systems , Virtual, 2022. Curran Associates Inc. Lu Yu, Shichao Pei, Lizhong Ding, Jun Zhou, Longfei Li, Chuxu Zhang, and Xiangliang Zhang. Sail: Self-augmented graph contrastive learning. In Proceedings of the AAAI Conference on Artificial Intelligence ,Virtual, 2022. AAAI Press. Sukwon Yun, Kibum Kim, Kanghoon Yoon, and Chanyoung Park. Lte4g: Long-tail experts for graph neural networks. In Proceedings of the 31st ACM International Conference on Information and Knowledge Management , CIKM ’22, New York, NY, USA, 2022. Association for Computing Machinery. Robert A Jacobs, Michael I Jordan, Steven J Nowlan, and Geoffrey E Hinton. Adaptive mixtures of local experts. Neural computation , 3(1):79–87, 1991. William Fedus, Barret Zoph, and Noam Shazeer. Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity. Journal of Machine Learning Research , 23(120):1–39, 2022. Shirley Wu, Kaidi Cao, Bruno Ribeiro, James Zou, and Jure Leskovec. Graphmetro: Mitigating complex graph distribution shifts via mixture of aligned experts. arXiv preprint arXiv:2312.04693 , abs/2312.04693, 2023. Zelin Yao, Chuang Liu, Xianke Meng, Yibing Zhan, Jia Wu, Shirui Pan, and Wenbin Hu. Da-moe: Addressing depth-sensitivity in graph-level analysis through mixture of experts, 2024. URL https: //arxiv.org/abs/2411.03025 .Zihao Guo, Qingyun Sun, Haonan Yuan, Xingcheng Fu, Min Zhou, Yisen Gao, and Jianxin Li. Graphmore: Mitigating topological heterogeneity via mixture of riemannian experts. In Proceedings of the AAAI Conference on Artificial Intelligence , volume 39, pages 11754–11762, Philadelphia, Pennsylvania, 2025. AAAI Press. Pavel Rumiantsev and Mark Coates. Graph knowledge distillation to mixture of experts, 2024. URL 
+
+https://arxiv.org/abs/2406.11919 .Jiong Zhu, Aishwarya Reganti, Edward W Huang, Charles Dickens, Nikhil Rao, Karthik Subbian, and Danai Koutra. Simplifying distributed neural network training on massive graphs: Randomized partitions improve model aggregation. ACM Transactions on Knowledge Discovery from Data , 19(1):1–26, 2025. James B McQueen. Some methods of classification and analysis of multivariate observations. In Proc. of 5th berkeley symposium on math. stat. and prob. , pages 281–297, California, 1967. University of California Press. Peter Auer, Nicolò Cesa-Bianchi, and Paul Fischer. Finite-time analysis of the multiarmed bandit problem. 
+
+Machine Learning , 47(2-3):235–256, 2002. Shangchen Du, Shan You, Xiaojie Li, Jianlong Wu, Fei Wang, Chen Qian, and Changshui Zhang. Agree to disagree: Adaptive ensemble knowledge distillation in gradient space. advances in neural information processing systems , 33:12345–12355, 2020. Florian Grötschla, Jiaqing Xie, and Roger Wattenhofer. Benchmarking positional encodings for gnns and graph transformers. arXiv preprint arXiv:2411.12732 , abs/2411.12732, 2024. Weihua Hu, Matthias Fey, Marinka Zitnik, Yuxiao Dong, Hongyu Ren, Bowen Liu, Michele Catasta, and Jure Leskovec. Open graph benchmark. In Advances in Neural Information Processing Systems , Red Hook, NY, USA, 2020. Curran Associates, Inc. Arpandeep Khatua, Vikram Sharma Mailthody, Bhagyashree Taleka, Tengfei Ma, Xiang Song, and Wen-mei Hwu. Igb: Addressing the gaps in labeling, features, heterogeneity, and size of public graph datasets for deep learning research. In Proceedings of the 29th ACM SIGKDD Conference on Knowledge 
+
+14 Discovery and Data Mining , KDD ’23, page 4284–4295, New York, NY, USA, August 2023. ACM. doi: 10.1145/3580305.3599843. URL http://dx.doi.org/10.1145/3580305.3599843 .Minjie Wang, Da Zheng, Zihao Ye, Quan Gan, Mufei Li, Xiang Song, Jinjing Zhou, Chao Ma, Lingfan Yu, Yu Gai, Tianjun Xiao, Tong He, George Karypis, Jinyang Li, and Zheng Zhang. Deep graph library: A graph-centric, highly-performant package for graph neural networks, 2020a. URL https: //arxiv.org/abs/1909.01315 .Jie Chen, Shouzhen Chen, Mingyuan Bai, Junbin Gao, Junping Zhang, and Jian Pu. Sa-mlp: Distilling graph knowledge from gnns into structure-aware mlp, 2022. URL https://arxiv.org/abs/2210.09609 .Julian McAuley, Rahul Pandey, and Jure Leskovec. Inferring networks of substitutable and complementary products, 2015. Kuansan Wang, Zhihong Shen, Chiyuan Huang, Chieh-Han Wu, Yuxiao Dong, and Anshul Kanakia. Microsoft academic graph: When experts are not enough. Quantitative Science Studies , 1(1):396–413, 02 2020b. ISSN 2641-3337. doi: 10.1162/qss_a_00021. URL https://doi.org/10.1162/qss_a_00021 .Suprosanna and Jocpae. jocpae/vesselgraph: First public release, 2021. URL https://zenodo.org/ record/5301621 .
+
+15 Appendix 
+
+(1) Proof of Theorem 3.1 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 16 (2) Structural Descriptors for SRP . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17 (3) Inter-Partition Graph Features . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18 (4) Inference Procedure . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18 (5) Experimental Settings . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19 (6) Additional Experiments . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21 (7) UCB Regret Analysis . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22 (8) Dataset Descriptions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 22 
+
+## A Theoretical Justifications 
+
+A.1 Proof of Theorem 3.1 
+
+Setup. Fix a structural regime k with teacher index set Ik, a shared probe set Ω of prediction targets, and the student parameters ϑk at a fixed iterate. The targets are nodes for node classification or edges for link prediction. All frozen teachers and the student are evaluated on the same probe inputs and graph context. For each i ∈ I k and q ∈ Ω, write pi,q = πτ (zTi 
+
+> q
+
+) and sq = πτ (zSk 
+
+> q
+
+(ϑk)) , where πτ (z) = softmax( z/τ ) and 
+
+τ > 0. Following the KD objective in the main text, define 
+
+L(i,k )KD (Ω; ϑk) = 1
+
+|Ω|
+
+X
+
+> q∈Ω
+
+KL( pi,q ∥ sq ),gi = ∇ϑk L(i,k )KD (Ω; ϑk).
+
+The analysis concerns these teacher-induced KD gradients, not the gradient of the combined supervised and KD objective. Let Jq = ∂z Sk 
+
+> q
+
+/∂ϑ k and Jmax = max q∈Ω ∥Jq ∥2, where the matrix norm is spectral. As in Theorem 3.1, set 
+
+δ2 
+
+> ij
+
+= 1
+
+|Ω|
+
+X
+
+> q∈Ω
+
+∥pi,q − pj,q ∥22,
+
+∆k = max 
+
+> i,j ∈I k
+
+δij , Gmin = min 
+
+> i∈I k
+
+∥gi∥2 > 0.
+
+The positivity of Gmin ensures that all gradient cosines are well defined. 
+
+Teacher-induced gradient difference. Because the teachers are frozen, differentiating the KL divergence with respect to the student logits gives 
+
+∇zSkq
+
+KL( pi,q ∥ sq ) = 1
+
+τ (sq − pi,q ).
+
+By the chain rule, 
+
+gi = 1
+
+τ |Ω|
+
+X
+
+> q∈Ω
+
+J⊤ 
+
+> q
+
+(sq − pi,q ).
+
+Since the student parameters, probe inputs, and Jacobians are fixed across teachers, the student-dependent terms cancel upon subtraction: 
+
+gi − gj = 1
+
+τ |Ω|
+
+X
+
+> q∈Ω
+
+J⊤ 
+
+> q
+
+(pj,q − pi,q ). (14) Taking norms, using the spectral-norm bound, and applying Cauchy–Schwarz to the probe-set average yields 
+
+∥gi − gj ∥2 ≤ Jmax 
+
+τ |Ω|
+
+X
+
+> q∈Ω
+
+∥pi,q − pj,q ∥2
+
+≤ Jmax 
+
+τ
+
+ 1
+
+|Ω|
+
+X
+
+> q∈Ω
+
+∥pi,q − pj,q ∥22
+
+
+
+> 1/2
+
+= Jmax 
+
+τ δij . (15) 
+
+16 Pairwise gradient-conflict bound. For any i, j ∈ I k, define ρij = 1 − cos( gi, g j ). The identity 
+
+∥gi − gj ∥22 =  ∥gi∥2 − ∥ gj ∥2
+
+2
+
++ 2 ∥gi∥2∥gj ∥2 ρij 
+
+implies, since its first term is nonnegative, 
+
+ρij ≤ ∥gi − gj ∥22
+
+2∥gi∥2∥gj ∥2
+
+≤ J2max δ2
+
+> ij
+
+2τ 2∥gi∥2∥gj ∥2
+
+≤ J2max ∆2
+
+> k
+
+2τ 2G2min 
+
+.
+
+Taking the maximum over i, j ∈ I k proves 
+
+ρk = max 
+
+> i,j ∈I k
+
+ρij ≤ J2max ∆2
+
+> k
+
+2τ 2G2min 
+
+,
+
+which is the first claim of Theorem 3.1. 
+
+Weighted aggregate-gradient bound. Let νi ≥ 0 satisfy P 
+
+> i∈I k
+
+νi = 1 , and set ¯gν = P 
+
+> i∈I k
+
+νigi. By the definition of ρk, every within-regime pair satisfies cos( gi, g j ) ≥ 1 − ρk. Consequently, 
+
+∥¯gν ∥22 = X
+
+> i,j ∈I k
+
+νiνj ⟨gi, g j ⟩
+
+= X
+
+> i,j ∈I k
+
+νiνj ∥gi∥2∥gj ∥2 cos( gi, g j )
+
+≥ (1 − ρk) X
+
+> i∈I k
+
+νi∥gi∥2
+
+!2
+
+.
+
+If ρk < 1, the right-hand side is nonnegative, and taking square roots establishes 
+
+X
+
+> i∈I k
+
+νigi
+
+> 2
+
+≥ p1 − ρk
+
+X
+
+> i∈I k
+
+νi∥gi∥2.
+
+This proves the second claim of Theorem 3.1. 
+
+Interpretation and scope. For fixed weights {νi}, define the weighted KD objective 
+
+Lν (ϑk) = X
+
+> i∈I k
+
+νiL(i,k )KD (Ω; ϑk).
+
+Its gradient is denoted by ¯gν . Since Gmin > 0 and ρk < 1, the preceding inequality gives ¯gν̸ = 0 ; hence 
+
+ddh Lν (ϑk − h¯gν )
+
+> h=0
+
+= −∥ ¯gν ∥22 < 0.
+
+Thus the weighted KD gradient defines a strict first-order descent direction at the fixed iterate. In particular, Jmax ∆k < √2τ G min is sufficient for ρk < 1. The result is local and conditional: SRP does not, by itself, guarantee small predictive disagreement, and the theorem does not establish convergence of the full training objective. GraphDDR uses UCB to select one teacher per update while the student parameters evolve. Interpreting νi as normalized selection frequencies therefore relates the weighted bound to sequential supervision only under a locally fixed-iterate approximation. 
+
+## B Supplementary Results and Ablations 
+
+B.1 Structural Descriptors for SRP 
+
+As described in Section 3.1, Structure-Regime Partitioning (SRP) first applies FENNEL-based overpar-titioning to obtain M = ηN microregions {Uμ}Mμ=1 . Each microregion is represented by five label-free statistics that characterize its degree distribution, internal connectivity, and boundary exposure. Let 
+
+nμ = |Uμ|, dv = deg( v), and ℓv = log(1 + dv ). Denote by eμν the number of adjacency entries from Uμ to 
+
+Uν , including both directions when the graph is stored as a symmetric adjacency list. Write ein  
+
+> μ
+
+= eμμ 
+
+and eout  
+
+> μ
+
+= P  
+
+> ν̸=μ
+
+eμν . The five components of sμ in Eq. (1) are: 
+
+17 (1) Mean log-degree: ¯ℓμ = n−1
+
+> μ
+
+P 
+
+> v∈Uμ
+
+ℓv , which describes the typical connectivity scale while reducing the influence of hubs. (2) Log-degree dispersion: std μ(ℓ) = n−1
+
+> μ
+
+P 
+
+> v∈Uμ
+
+(ℓv − ¯ℓμ)21/2, which measures variation in the log-degree distribution. (3) Degree coefficient of variation: 
+
+CV μ(deg) = σd,μ 
+
+max( ¯dμ, ε num ) ,
+
+where ¯dμ and σd,μ denote the mean and standard deviation of degree, respectively, and εnum > 0
+
+ensures numerical stability. (4) Mean internal degree: deg int  
+
+> μ
+
+= ein  
+
+> μ
+
+/n μ, which quantifies the connectivity retained within Uμ.(5) Boundary-edge ratio: rbdry  
+
+> μ
+
+= eout  
+
+> μ
+
+/max( ein  
+
+> μ
+
++ eout  
+
+> μ
+
+, 1) , which measures exposure to nodes outside the microregion. These quantities require neither node labels nor spectral computation. SRP standardizes each descriptor across the M microregions, groups the resulting vectors using k-means, and selects the number of structural regimes by the silhouette criterion in Section 3.1. The regimes are assigned before the microregions are packed into workload-balanced partitions, so each final partition inherits a single regime label. 
+
+B.2 Inter-Partition Graph Features 
+
+The inter-partition graph GIP records connectivity removed when graph partitions are made disjoint. Following Eqs. (3)–(4), let wij count edges from partition Vi to Vj , wi = P  
+
+> j̸=i
+
+wij , and pij = wij /w i
+
+when wi > 0 (and zero otherwise). Let ai be the number of adjacency entries with both endpoints in Vi.The router uses the following six fixed, lightweight features of partition i:(1) Log-normalized connectivity: log(1 + wi)/log(1 + wmax ), where wmax = max j wj . This captures the total cross-partition connectivity on a scale robust to large hubs (set to zero when 
+
+wmax = 0 ). (2) Neighboring-partition diversity: (N − 1) −1 P  
+
+> j̸=i
+
+1[pij ≥ 0.01] . This measures the fraction of external partitions receiving a non-negligible share of partition i’s external edges. (3) Cross-partition ratio: wi/max( ai + wi, 1) , the fraction of adjacency entries leaving Vi.(4) Connectivity entropy: − P  
+
+> j̸=i
+
+pij log pij /log( N − 1) , which measures how evenly external connectivity is distributed among other partitions. Terms with pij = 0 contribute zero; when 
+
+N ≤ 2 or wi = 0 , the feature is defined as zero. (5) Maximum external connectivity: max j̸ =i pij , the largest share of external edges reaching any single neighboring partition (zero if wi = 0 ). (6) Weak-connection ratio: (N − 1) −1 P  
+
+> j̸=i
+
+1[0 < p ij < 0.05] , which measures the prevalence of weak, nonzero links to other partitions. The six values form the fixed descriptor ϕIP in Eq. (4). It is computed once per partition, and every node 
+
+v ∈ Vi receives the same context ξv . These features are used only by the router; teachers and student experts perform message passing on their respective local subgraphs without inter-partition edges. Thus, routing recovers coarse global context without full-graph propagation or spectral positional encodings. 
+
+B.3 Inference Procedure 
+
+Algorithm 2 summarizes inference with the trained GraphDDR model. All experts, the router, the thresholds, and the task head are frozen, and the per-partition contexts {ξv } are precomputed during the Divide stage, so inference requires no additional preprocessing. For a query node v, we write i(v) for the index of the partition containing v; the node is evaluated on its own local subgraph Gi(v) only, consistent with training. For each query node, the router scores all K experts from the concatenated node features and inter-partition context, and the learnable thresholds {βk} determine the active set Av . When no expert exceeds its threshold, the single highest-gated expert is activated, so every node receives at least one expert. The node representation is the gate-weighted combination of the active experts’ outputs, which the task head maps to the prediction. Although the router scores all K experts, only the experts in Av are evaluated, so per-node expert computation scales with |A v | rather than K. For link prediction, the two endpoints of a candidate pair are routed independently and their representations are combined by the task-specific decoder. 
+
+18 Algorithm 2 GraphDDR Inference 
+
+Require: Query nodes Vq , partitions {G i}Ni=1 , features X, precomputed contexts {ξv }, frozen experts 
+
+{Sk}Kk=1 , router R, thresholds {βk}Kk=1 , task head fθ
+
+Ensure: Predictions {ˆyv }v∈V q 
+
+> 1:
+
+for all v ∈ V q do  
+
+> 2:
+
+Compute gates αv = σ(R([ xv ∥ξv ]))  
+
+> 3:
+
+Activate Av = {k ∈ [K] : αv,k > β k} 
+
+> 4:
+
+if Av = ∅ then  
+
+> 5:
+
+Av ← { arg max k∈[K] αv,k } 
+
+> 6:
+
+end if  
+
+> 7:
+
+hv ← P 
+
+> k∈A v
+
+αv,k [Sk(Gi(v), Xi(v))] v 
+
+> 8:
+
+ˆyv ← fθ (hv ) 
+
+> 9:
+
+end for  
+
+> 10:
+
+return {ˆyv }v∈V q
+
+B.4 Experimental Settings 
+
+We follow the dataset splits and evaluation metrics reported in the main paper. All results are averaged over ten independent runs and reported as mean ± standard deviation. The baseline configurations and the three GraphDDR training stages are detailed below. Efficiency measurements use end-to-end elapsed time, including method-specific preprocessing, and peak per-GPU memory, as in Table 4 of the main paper. 
+
+B.4.1 System Configuration 
+
+All experiments use a server with two 64-core Intel Xeon Platinum 8562Y+ CPUs, 512 GB of system memory, and four NVIDIA A40 GPUs (48 GB each). The software environment includes Ubuntu 22.04.5 LTS, GCC 10.5.0, CUDA 11.8, PyTorch 2.1.2, and DGL 2.5. 
+
+B.4.2 Multi-GPU Training Implementation Teacher and student execution. The N partition-local teachers are distributed across the available GPUs. Each device processes its assigned teachers sequentially, while different devices train in parallel. The K regime-wise students are likewise assigned across devices; each student learns from the frozen teachers of its own regime. Neither stage requires gradient synchronization between independently trained teachers or students. Because teacher message passing is restricted to a single partition, its working graph need not fit the entire input graph in GPU memory. 
+
+Router execution. After distillation, the students are frozen. We train the router, expert thresholds, and task head using distributed data parallel execution; unlike the independent teacher/student stages, this step synchronizes the trainable parameters across GPUs. Teacher and student stage timings are measured by elapsed wall-clock time, consistent with the main-paper efficiency protocol. 
+
+B.4.3 Standard GNN Baselines 
+
+We use the benchmark recommended configurations for the GraphSAGE and GCN baselines where available Hu et al. [2020], Khatua et al. [2023]. For GraphSAGE on ogbn-papers100M , the learning rate is 0.01 , dropout is 0.3, and weight decay is 0.0005 . For the IGB benchmarks, we perform neighborhood sampling and batched inference on GPU rather than relying on full-neighborhood CPU inference. Such settings are applied consistently to the corresponding backbone comparisons; methods with distinct architectures retain their own recommended implementations. 
+
+B.4.4 ClusterGCN Hyperparameters 
+
+Table 8 shows ClusterGCN settings. The number of clusters is 32 N for the listed datasets except 
+
+ogbl-collab , for which we use 64 clusters with N = 4 . Thus, ClusterGCN uses smaller clusters than GraphDDR’s teacher partitions rather than identically sized partitions. Each training batch samples 32 clusters. Evaluation batch sizes are 8192 for the two OGB node-classification datasets, 32768 for IGB, and 65536 for link prediction. Where neighborhood sampling is used, the fanouts are [15 , 10 , 5] for 
+
+ogbn-papers100M and [5 , 10] for the IGB datasets. 
+
+B.4.5 GraphSAINT Hyperparameters 
+
+We use random-walk-based GraphSAINT sampling with walk lengths of three for node classification and two for link prediction. Table 9 reports the sampling budgets used for each dataset. Sampling budgets are dataset-specific, reflecting different graph sizes and task requirements, and are reported in Table 9. 
+
+19 Table 8. ClusterGCN hyperparameters. Partitions denotes the number of graph clusters. 
+
+Dataset Partitions LR Dropout 
+
+Node classification 
+
+ogbn-products 320 0.01 0.5 ogbn-papers100M 640 0.01 0.0 IGB-Large 640 0.001 0.2 IGB-HOM 640 0.001 0.2 
+
+Link prediction 
+
+ogbl-collab 64 0.001 0.0 ogbl-ppa 256 0.001 0.0 ogbl-vessel 320 0.01 0.0 ogbl-citation2 320 0.0005 0.0  
+
+> Table 9. GraphSAINT hyperparameters. Batch Size denotes the random-walk sampling budget used for training.
+
+Dataset Batch Size LR Dropout 
+
+Node classification 
+
+ogbn-products 70000 0.01 0.5 ogbn-papers100M 1850000 0.01 0.0 IGB-Large 1850000 0.001 0.2 IGB-HOM 4300000 0.001 0.2 
+
+Link prediction 
+
+ogbl-collab 400 0.01 0.0 ogbl-ppa 8000 0.01 0.0 ogbl-vessel 500 0.01 0.0 ogbl-citation2 6000 0.0005 0.0 Evaluation batch sizes are 8192 for ogbn-products and ogbn-papers100M , 32768 for IGB, and 65536 for link prediction. The sampled backbones use fanouts of [15 , 10 , 5] for ogbn-papers100M and [5 , 10] for IGB. 
+
+B.4.6 MoE and Distillation Baselines 
+
+For GMoE and DA-MoE, the number of experts is matched to GraphDDR’s distilled expert count K on each dataset. Other training configurations follow the respective baseline implementations and compatible OGB/IGB task settings. MSKD is included as a multi-teacher distillation baseline in the main experiments and as an alternative teacher-selection mechanism in the ablation of Table 6. 
+
+B.4.7 GraphDDR Hyperparameters Teacher and student training. Table 10 gives the configurations used in all three stages. Node-classification teachers and students use three GNN layers except on IGB-Large and IGB-HOM, where two layers are used; link-prediction GNNs use three layers. The KD coefficient λ in Eq. (7) lies between 0.3 and 0.7
+
+for node classification and is 0.6 for link prediction. The distillation temperature τ lies between 1 and 4.UCB teacher selection follows Eqs. (8)–(9): after one warm-up update per teacher, the student selects teachers using the UCB1 index with normalized rewards. No separate ϵ-greedy exploration probability is part of this formulation. On ogbn-products , teacher and student models are trained in full-batch mode. A batch size of 8192 is used on ogbn-papers100M , 32768 on IGB, and 65536 on the link-prediction datasets. For neighborhood sampling, we use fanouts [15 , 10 , 5] on ogbn-papers100M and [5 , 10] on IGB. Weight decay is 10 −4 for IGB GNNs and zero for link-prediction GNNs. 
+
+Router training. The router receives concatenated node features and the precomputed partition context 
+
+ξv and selects among frozen student experts using the learnable thresholds of Eq. (12). As specified in Section 3.3, training updates the router, thresholds, and task head on a sampled router-training graph 
+
+Gr, leaving the experts fixed. The sampling rule targets |Vr | ≈ | V |/N rather than a separate fixed dataset percentage. The loss and differentiable threshold estimator are those stated in the main-paper Route formulation; no additional auxiliary-loss terms are assumed here. Router batch sizes are 8192 
+
+20 Table 10. GraphDDR hyperparameters for teacher/student and router training. N and K are the number of teachers and distilled experts, respectively. Entries separated by a slash give teacher/student settings; otherwise the values are shared. LR: learning rate; Drop.: dropout; WD: weight decay. 
+
+Teacher / Student Router Dataset N K Epochs LR Drop. Epochs LR Drop. WD 
+
+Node classification 
+
+ogbn-products 10 5 300/600 0.001 0.5 500 0.01 0.5 0.001 ogbn-papers100M 20 6 100/200 0.0005 0.5 200 0.001 0.5 0.0005 IGB-Large 20 3 10 0.005 0.1 10 0.005 0.1 0IGB-HOM 20 3 15 0.005 0.1 15 0.005 0.1 0
+
+Link prediction 
+
+ogbl-collab 4 2 200 0.001 0.0 100 0.001 0.0 0.0 ogbl-ppa 8 3 15 0.002/0.006 0.05 30 0.002 0.2 0.00005 ogbl-vessel 10 4 100 0.005/0.0005 0.1 50 0.005 0.1 0.0 ogbl-citation2 10 3 30 0.001 0.0 30 0.001 0.0 0.0 
+
+Table 11. Node-classification accuracy (%) with GCN aggregation. GraphDDR (GCN) replaces the GraphSAGE teacher/student backbone used in the main experiments. Dataset sizes are shown as (nodes, edges). OOM: out of GPU memory. 
+
+Type Method ogbn-products ogbn-papers100M IGB-Large IGB-HOM 
+
+(2.4M, 61.8M) (111M, 1.6B) (100M, 1.22B) (269M, 3.99B) Standard GNN GCN 76 .05 ±0.01 52 .84 ±1.47 47 .96 ±0.03 59 .37 ±0.04 
+
+GCN-DDP 70 .66 ±0.71 55 .20 ±1.33 37 .30 ±0.01 56 .26 ±0.04 
+
+Partitioning ClusterGCN 77 .52 ±0.61 OOM OOM OOM GraphSAINT 73 .35 ±0.61 14 .91 ±0.86 OOM OOM MoE GMoE 76 .02 ±0.40 52 .32 ±1.69 49 .61 ±0.02 OOM DA-MoE 75 .71 ±0.15 54 .52 ±3.37 47 .90 ±0.01 OOM Ours GraphDDR (GCN) 78 .46 ±0.62 58 .70 ±0.56 51 .75 ±0.05 61 .16 ±0.04 
+
+on the OGB node-classification datasets, 32768 on IGB, and 65536 on link prediction. For the sampled node-classification backbones, fanouts are [15 , 10 , 5] on the two OGB datasets and [5 , 10] on IGB. 
+
+B.5 Additional Experiments 
+
+B.5.1 Node Classification with GCN Aggregation 
+
+To evaluate whether GraphDDR’s effectiveness extends beyond GraphSAGE, we replace its teachers and student experts with GCNs while retaining the Divide–Distill–Route framework. As shown in Table 11, GraphDDR outperforms all baselines across the four datasets, achieving accuracies of 78 .46% on 
+
+ogbn-products , 58 .70% on ogbn-papers100M , 51 .75% on IGB-Large, and 61 .16% on IGB-HOM. Notably, on IGB-Large, it improves upon both standalone GCN ( 47 .96% ) and GMoE ( 49 .61% ). These results demonstrate that GraphDDR’s benefits extend beyond GraphSAGE to GCN-based architectures. The GCN results complement the GraphSAGE-based evaluations in Table 2, while the end-to-end efficiency results in Table 4 correspond to the main-paper configuration. 
+
+B.5.2 Teacher–Student Architecture Configurations GNN-to-GNN distillation. We vary the teacher and student backbones while keeping the remaining GraphDDR stages unchanged. Heterogeneous configurations alternate GCN and GraphSAGE architectures across the corresponding teacher or student pool. The homogeneous configuration uses the same architec-ture throughout, matching the main-paper setting. As shown in Table 12, the homogeneous configuration performs best on all three datasets. For example, heterogeneous teachers reduce ogbn-papers100M accuracy from 66 .32% to 64 .12% ; heterogeneous students reduce it further to 61 .53% . These results suggest that architecture compatibility can facilitate distillation, although they do not preclude benefits from different heterogeneous architecture choices. 
+
+21 Table 12. Impact of teacher–student architecture on GraphDDR. Values are accuracy (%) for node classification and Hits@100 (%) for ogbl-ppa .
+
+Configuration ogbn-products ogbn-papers100M ogbl-ppa 
+
+Same architecture 79 .14 ±0.22 66 .32 ±0.19 20 .92 ±1.05 
+
+Different teacher 77 .62 ±0.23 64 .12 ±0.11 17 .72 ±0.26 
+
+Different student 77 .70 ±0.35 61 .53 ±0.63 15 .94 ±0.64 
+
+Different teacher and student 77 .36 ±0.26 60 .92 ±0.50 15 .43 ±1.13 
+
+GNN teachers, MLP students 57 .89 ±0.11 43 .52 ±0.18 9.61 ±0.55 
+
+GNN-to-MLP distillation. We also replace the student GNNs with MLPs while retaining GNN teachers, motivated by work on graph knowledge distillation Chen et al. [2022]. As shown in The last row of Table 12 shows that predictive performance decreases substantially relative to the homogeneous GNN configuration. For example, performance drops from 66 .32% to 43 .52% on ogbn-papers100M and from 
+
+20 .92% to 9.61% Hits@100 on ogbl-ppa . This suggests that retaining message-passing capacity in the students is important for these graph tasks, even when the teachers provide distilled supervision. 
+
+B.6 UCB Regret Analysis 
+
+To verify that UCB teacher selection concentrates distillation on informative teachers rather than sampling uniformly, we measure the cumulative pseudo regret of the selection policy, i.e. the running sum of the gap between each pulled teacher’s reward and that of the best teacher, aggregated across superclusters and runs. Compared against a random-selection baseline under an identical protocol, UCB attains consistently lower cumulative regret across all five benchmarks (Figure 5), confirming that the exploration bonus reliably identifies and exploits informative teachers.    
+
+> Figure 5. Regret reduction factor at the end of training, across all five benchmarks. Values above 1×indicate UCB outperforms random teacher selection.
+
+B.7 Dataset Descriptions 
+
+We use the eight benchmarks listed in the dataset table of the main paper. Below we summarize their graph semantics and tasks; all reported results use the splits and metrics specified in the main experiments. 
+
+Node classification. 
+
+• ogbn-products. An Amazon co-purchasing network McAuley et al. [2015] whose nodes represent products and whose edges reflect frequent co-purchases. Bag-of-words product features are used to predict 47 product categories, following the OGB split. 
+
+• ogbn-papers100M. A directed citation network containing approximately 111 million papers indexed by the Microsoft Academic Graph (MAG) Wang et al. [2020b]. Paper embeddings are used to predict subject categories for the labeled arXiv subset, following the official OGB split. 
+
+22 • IGB-Large. A homogeneous citation graph with 100 million papers and approximately 1.22 billion edges Khatua et al. [2023]. We use the 1024-dimensional text-derived node features and the 19-class task specified in the main paper, with the official 60/20/20 split. The raw features alone occupy hundreds of gigabytes, motivating memory-efficient computation. 
+
+• IGB-HOM. The homogeneous full-scale IGB citation graph, containing approximately 269 million papers and 4 billion edges Khatua et al. [2023]. We use 1024-dimensional paper features, the 19-class node classification task, and the official 60/20/20 split. The larger graph further stresses end-to-end computation and memory usage. 
+
+Link prediction. 
+
+• ogbl-collab. A MAG-derived author collaboration graph with 128-dimensional author features and temporal, weighted collaboration edges. The task predicts future collaborations, evaluated by Hits@50. 
+
+• ogbl-ppa. An undirected protein association graph whose nodes represent proteins from 58 species and carry species-indicator features. The task predicts unobserved associations, evaluated by Hits@100. 
+
+• ogbl-vessel. A spatial vessel network of the mouse brain Suprosanna and Jocpae [2021]. Nodes are vessel bifurcation points with 3-dimensional spatial features; edges indicate vessel segments. The task is missing-link prediction, evaluated by ROC-AUC, using the benchmark’s 80/10/10 split. 
+
+• ogbl-citation2. A directed MAG citation graph Wang et al. [2020b] with textual paper features and temporal citation information. The task ranks held-out references against negative candidates, evaluated using mean reciprocal rank (MRR), following the official temporal split. 
+
+23

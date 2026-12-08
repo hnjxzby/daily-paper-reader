@@ -1,0 +1,2139 @@
+Title: Where Modal Logic Meets Machine Learning: Graph Neural Networks
+
+URL Source: https://arxiv.org/pdf/2612.02011v1
+
+Published Time: Wed, 02 Dec 2026 04:21:18 GMT
+
+Number of Pages: 54
+
+Markdown Content:
+# Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+# Antti Kuusisto #
+
+University of Tampere, Finland 
+
+# Carsten Lutz #
+
+Leipzig University and the ScaDS.AI Center Dresden/Leipzig, Germany 
+
+Abstract 
+
+Graph neural networks (GNNs) are a popular graph learning model whose expressive power is closely linked to that of modal logic. In this survey, we provide an overview of the known connections between GNNs and modal logic. We cover expressive power, static analysis, verification, explanation, graph transformers, as well as expressive extensions that take GNNs beyond the Weisfeiler-Leman barrier. 
+
+2012 ACM Subject Classification Theory of computation → Modal and temporal logics; Computing methodologies → Neural networks 
+
+Keywords and phrases Graph Neural Networks, Modal Logic, Expressive Power, Verification, Explanation, Graph Transformers 
+
+Digital Object Identifier 10.4230/LIPIcs.CML.2027.1 
+
+Funding Antti Kuusisto : Supported by the Research Council of Finland project number 369424. 
+
+Carsten Lutz : Supported by DFG project LU1417/4-1 and by the SECAI graduate school. 
+
+# 1 Introduction 
+
+Introduced by Gori et al. [46] and described in greater detail by Scarselli et al. [99], graph neural networks (GNNs) are a family of learning models for graph-structured data. They are now used in diverse application areas including chemistry [91], bioinformatics [119], recommender systems [111], and social-network analysis [69], see [112] for further applications. A central advantage of GNNs over earlier approaches such as kernel methods [83] is that message passing between vertices and their neighbors closely integrates the learning model with the graph structure. This architecture is one of the main reasons for the success of GNNs, but it also limits their expressive power. A landmark result shows that message-passing GNNs are at most as expressive as the one-dimensional Weisfeiler–Leman graph isomorphism test (1-WL) and the closely related color refinement algorithm [79, 113]. Consequently, GNNs cannot express graph and vertex properties that those tests cannot detect. For instance, they cannot distinguish a graph containing a six-cycle from one containing two disjoint triangles. These observations have sparked interest in determining the exact expressive power of GNNs and in finding principled ways to design more expressive graph learning architectures. Barceló et al. [13] first realized that modal logic can play an important role in these endeavors. A key observation is that color refinement and graded bisimulation, a central tool in modal logic [32], are equivalent notions. Moreover, the message-passing mechanism of GNNs closely resembles the way modal operators propagate information along graph edges [20]. Since the publication of [13], modal logic has been used to characterize the expressive power of GNNs, to support the analysis of GNN static analysis problems, to explain GNN models and predictions, and as a yardstick for developing more expressive GNN models. The aim of the survey article is to give an overview of the known connections between GNNs and modal logic. GNNs can be applied to directed or undirected graphs, whose  
+
+> ©;licensed under Creative Commons License CC-BY 4.0 Contemporary Modal Logic. Editors: Johan van Benthem and Balder ten Cate and Frank Wolter; Article No. 1; pp. 1:1–1:54 Leibniz International Proceedings in Informatics
+> Schloss Dagstuhl – Leibniz-Zentrum für Informatik, Dagstuhl Publishing, Germany arXiv:2612.02011v1 [cs.AI] 1 Dec 2026
+
+1:2 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+vertices and edges may carry features such as rational numbers or vectors thereof. We focus on the setting closest to modal logic, namely directed graphs with Boolean vertex features, which are precisely Kripke structures. GNNs are also used for various purposes, including vertex and graph classification, link prediction, and regression. We concentrate on vertex classification because it aligns most closely with the concerns of modal logic. Given this focus, we have to leave out a lot of interesting work on GNNs that is not directly related to modal logic. To provide a few pointers, this includes results about GNN expressive power [71, 43, 82, 94], generalization guarantees [42, 70, 77, 107], and computational aspects [41]. There is also an earlier survey on GNNs and logic [65]. We start in Section 3 with the connection between GNNs and the Weisfeiler-Leman test, and how this relates to graded bisimulation and graded modal logic. In Section 4, we characterize the expressive power of GNN models in terms of modal logic. We organize the discussion by aggregation function (max, sum, mean), also taking into account the activation function (such as ReLU and sigmoid) and the arithmetic system (reals, rationals, floating point numbers). We additionally pay attention to aggregation over predecessors and to global aggregation. Our main focus is uniform expressive power. We turn to the non-uniform setting, where a separate GNN or logical formula may be used for each graph size, only when needed. We next discuss recurrent GNNs in Section 5 and then turn to static analysis in Section 6, covering the connection between GNN emptiness and logical (un)satisfiability, and certain verification problems. Section 7 discusses how modal logic formulas can explain GNN classifiers as well as individual GNN predictions. It also covers monotonic GNNs and their expressive power. We then turn to extensions of the basic GNN model. In Section 8, we briefly review results on transformers over words before discussing graph transformers. In Section 9, we discuss three extensions of the GNN model that go beyond 1-WL: higher-order GNNs, hierarchical ego-GNNs, and deep homomorphism networks. The latter two are related to hybrid logic and certain homomorphism modal logics, respectively. Section 10 briefly discusses further connections between GNNs and modal logic. This article will appear as a chapter in the book Contemporary Modal Logic [16]. 
+
+# 2 Preliminaries 
+
+GNNs may be used on undirected or on directed (finite) graphs. In this article, we concentrate on directed graphs G = ( V G, E G). In machine learning, the vertices of a graph are often annotated with features, which can take various forms. To facilitate comparison with modal logic, it is useful to fix a finite set of vertex labels Π = {P1, . . . , P n} and to run GNNs on Π-labeled graphs (V G, E G, π G) where πG : V G → 2Π. These labels may be viewed as Boolean features or, from the perspective of modal logic, as propositional letters. Of course, a Π-labeled graph is nothing else than a Kripke structure. The out-neighborhood of a vertex v ∈ V G is N out  
+
+> G
+
+(v) = {u | (v, u ) ∈ EG} and its 
+
+in-neighborhood is N in  
+
+> G
+
+(v) = {u | (u, v ) ∈ EG}. An embedding of dimension d of a graph G, with d ∈ N, is a map λ: V G → Rd. For brevity, we also speak of a d-embedding .Note that a Π-labeling πG of a graph G can be viewed as the n-embedding λπ defined by setting λπ (v) = ( x1, . . . , x n) with xi = 1 if Pi ∈ πG(v) and xi = 0 otherwise. We begin with a very general definition of GNNs: a graph neural network (GNN) is a tuple G = (L, (δℓ)0≤ℓ≤L, (tr ℓ)1≤ℓ≤L
+
+) where L ≥ 1 is the number of layers , δ0 is the input dimension of G, δℓ ∈ N, for 1 ≤ ℓ ≤ L, is the output dimension of layer ℓ, and each 
+
+tr i : Rδi−1 × M (Rδi−1 ) → Rδi is a transition function where M(Rδi−1 ) denotes the set of finite multisets over Rδi−1 .1:3 
+
+A GNN computes a sequence of embeddings of the Π-labeled input graph G. The Π-labeling πG determines the initial embedding λ0 = λπG , and we require that δ0 = n. The embedding λℓ computed by the ℓ-th layer is defined by 
+
+λℓ(v) = tr ℓ(λℓ−1(v), {{ λℓ−1(u) | u ∈ N out  
+
+> G
+
+(v)}} ).
+
+A GNN thus transforms the initial embedding λ0 of the input graph G into the embedding λL.Emphasizing this view, we write G(G, v ) to denote λL(v). In this article, however, we shall often use GNNs as vertex classifiers. For this purpose, we add a classification function 
+
+cls : RδL → { 0, 1} as an additional component. A pointed graph is a pair ( G, v ) with G agraph and v ∈ V G. Pointed Π-labeled graphs are defined likewise. The vertex property defined by a GNN G is then the set of pointed Π-labeled graphs {(G, v ) | cls (λL(v)) = 1 }.If a pointed graph ( G, v ) is in this set, we also say that the GNN accepts it. Otherwise, it 
+
+rejects the graph. We point out that this general definition of GNNs is very close in spirit to paradigms from distributed computing, which are known to have tight connections to modal logic [56, 66, 71]. There are some natural variations of GNNs that we shall discuss in this article. Instead of considering only the out-neighbors in the transition function, we can also consider the in-neighbors, separately. Transition functions then have the form tr i : Rδi−1 × M (Rδi−1 ) ×M(Rδi−1 ) → Rδi and the semantics is defined in the expected way, in particular 
+
+λℓ(v) = tr ℓ(λℓ−1(v), {{ λℓ−1(u) | u ∈ N out  
+
+> G
+
+(v)}} , {{ λℓ−1(u) | u ∈ N in  
+
+> G
+
+(v)}} ).
+
+We refer to such a GNN as a GNN in . Another common extension of GNNs is with global aggregation where the transition function additionally (and separately) considers the embeddings of all vertices in the graph, in this way reaching beyond the depth L of the GNN and even to disconnected graph components. Transition functions again take the form 
+
+tr i : Rδi−1 × M (Rδi−1 ) × M (Rδi−1 ) → Rδi and the semantics is now defined by 
+
+λℓ(v) = tr ℓ(λℓ−1(v), {{ λℓ−1(u) | u ∈ N out  
+
+> G
+
+(v)}} , {{ λℓ−1(u) | u ∈ V G}} ).
+
+We refer to such a GNN as a GNN g. The combination of these two extensions, GNN in +g,is defined in the expected way. We note that there is a connection to graph classification: when GNNs are used for this task, a final global aggregation-only layer is used to produce a single embedding for the entire graph. The above definition of a GNN is very general and needs to be refined for the purposes of training and deployment. The transition functions tr ℓ are often decomposed into the form 
+
+tr ℓ(x, Y ) = com ℓ(x, agg ℓ(Y )) where agg ℓ : M(Rδℓ−1 ) → Rδℓ−1 is an aggregation function 
+
+and com ℓ : Rδℓ−1 × Rδℓ−1 → Rδℓ a combination function . Typical aggregation functions include sum, mean, and max, applied component-wise. We define the sum, mean, and max of the empty multiset to be 0. GNNs of this form are called Aggregate-Combine GNNs (AC-GNNs) . To highlight the aggregation function, then to be used in all layers, we may speak of a sum-AC-GNN, a mean-AC-GNN, or a max-AC-GNN. Variants such as 
+
+sum-AC-GNN g are defined as expected, with both in and g increasing the arity of the combination function by one. To keep things simple, we generally assume that the same aggregation function is used for aggregation over the successors and predecessors, and in global aggregation. While the aggregation function is typically fixed in advance, the combination functions of a GNN are determined during a training phase, using standard machine learning methods such as gradient descent and backpropagation. They are often represented by a feedforward neural 
+
+C M L 1:4 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+network (FNN), that is, a directed acyclic network arranged in layers where each unit computes an affine combination of all values from the preceding layer and then applies a nonlinear activation function. Relevant choices for the activation function include the truncated ReLU defined by tReLU (x) = min(max(0 , x ), 1), the ReLU defined by ReLU (x) = max(0 , x )and the sigmoid function σ(x) = 11+ e−x . We also discuss the Heaviside step function ,which returns 1 for all x > 0 and 0 for all x ≤ 0, and piecewise linear activation functions , for which we generally assume finitely many pieces. We remark that tReLU (x) = 
+
+ReLU (x) − ReLU (x − 1) for all x ∈ R, implying that everything that can be computed by an FNN with tReLU activation can also be computed by an FNN with ReLU activation. 
+
+Throughout this article, we generally assume AC-GNNs to use this architecture. 
+
+We remark that instead of representing combination functions by FNNs, one can equivalently represent them as FNNs without hidden layers, that is, as activations of affine functions 
+
+com i(¯ x, ¯y) = f (¯ xC i + ¯ yA i + ¯b)where f is an activation function, Ci and Ai are matrices, and ¯b is a bias vector, of appropriate dimension. This is at the expense of increasing the number of layers and the embedding dimension of the GNN, distributing each FNN computation across different GNN layers. When AC-GNNs are used as vertex classifiers, we generally assume that the classification function is a threshold function of the form cls (¯ x) = xi ∼ c, where i ∈ [δL], c ∈ R, and 
+
+∼ ∈ { <, ≤, >, ≥} .In the definitions above, we follow the convention commonly adopted in theoretical research on GNNs of allowing embeddings and all relevant parameters to take real values. From a practical perspective, this is unrealistic since real numbers can, in general, not be finitely represented. Researchers have thus also considered GNNs based on more practical systems of arithmetic, in particular floating point arithmetic [4] and, more generally, 
+
+quantized number systems that apart from floating point arithmetic also encompass the more efficient fixed-point arithmetic/integer quantization [98]. In this article, we also discuss floating point arithmetic. Importantly, the precision of floating point systems is not fixed up-front, but every GNN is equipped with its own floating point system. We generally assume saturating overflow and rounding underflow, that is, values whose magnitude exceeds the representable range are capped at the largest representable value of the same sign, while sufficiently small nonzero values are rounded to zero. Since floating point addition is not associative, we make the additional assumption that multisets are summed in increasing order. For formal definitions, see e.g. [4]. Other number systems of interest include the rational numbers Q [18, 93], the dyadic rationals [49], and the algebraic reals. When using systems of arithmetic other than the reals, we take explicit note, writing for instance sum-AC-GNN g[Q] to indicate rational arithmetic and Mean-AC-GNN in [F] to indicate floating point arithmetic. 
+
+# 3 WL, Bisimulation, Modal Logic 
+
+A fundamental observation made independently in [79] and [113] is that the expressive power of GNNs is bounded from above by the Weisfeiler-Leman (WL) algorithm, a widely known incomplete test for graph isomorphism. 
+
+# 3.1 GNNs and Weisfeiler-Leman 
+
+The original WL algorithm has later been extended to a hierarchy of increasingly powerful tests indexed by dimension, see [48] for an in-depth discussion in a GNN context. We introduce 1:5 
+
+a minor variation of the one-dimensional variant (1-WL) known as color refinement . Let 
+
+G be a Π-labeled graph. Color refinement determines and iteratively refines a ‘color’ for every vertex v ∈ V G:
+
+col 0
+
+> G
+
+(v) = πG(v)
+
+col i+1  
+
+> G
+
+(v) = (col iG(v), {{ col iG(u) | u ∈ N out  
+
+> G
+
+(v)}} ) for all i ≥ 0.
+
+This is essentially the same as 1-WL, except that the latter considers successors as well as non-successors, separately, in correspondence with adding global aggregation to a GNN. Color refinement stabilizes after finite time, meaning that for all v1, v 2 ∈ V G, col iG(v1) = col iG(v2) if and only if col i+1  
+
+> G
+
+(v1) = col i+1  
+
+> G
+
+(v2). When used as a graph isomorphism test, two graphs G1
+
+and G2 are identified as non-isomorphic if there is a color that, after stabilization, is realized a different number of times in the coloring of G1 than in the coloring of G2. In this article, however, we are more interested in using color refinement on the level of vertices. Then, two pointed graphs ( G1, v 1) and ( G2, v 2) are identified as non-isomorphic if the color assigned to v1 when color refinement is run on G1 is different to the color assigned to v2 when color refinement is run on G2. Note that, because color refinement disregards non-successors, this may be viewed as an incomplete isomorphism test for rooted connected graph components. The following is the announced upper bound on the expressive power of GNNs, viewing them as transformers of embedding rather than as vertex classifiers. 
+
+▶ Theorem 1 ([79, 113]) . Let G be a GNN with L layers. Then for all Π-labeled graphs 
+
+G1, G 2 and v1 ∈ V G1 , v 2 ∈ V G2 : col LG1 (v1) = col LG2 (v2) implies G(G1, v 1) = G(G2, v 2).1
+
+This is a very general result as it applies to our most abstract GNN model, not only to AC-GNNs or specific forms thereof. The result adapts to GNN g when color refinement is replaced with 1-WL. Further, both versions can be adapted to additionally cover ·in by modifying color refinement and 1-WL to additionally (and separately) record in-neighbors in colors. There is also a converse to Theorem 1. This was first observed in [79, 113] where, however, it was only proved that the expressive power of color refinement can be matched using a family of GNNs, one for each graph size, rather than a single GNN that works for graphs of any size. This setting is often referred to as non-uniform expressive power , whereas the current article concentrates on uniform expressive power. It was proved in [25] that color refinement can even be matched uniformly by a single GNN. The construction uses an initial embedding different from the one introduced above. This is the only reason why the theorem below refers to L + 1 layers rather than L layers: we need one layer to transform our initial embeddings into the required form. 
+
+▶ Theorem 2. For all L ≥ 1, there exists an L + 1 -layer sum-AC-GNN GL such that for all Π-labeled graphs G1, G 2, v1 ∈ V G1 , and v2 ∈ V G2 : GL(G1, v 1) = GL(G2, v 2) implies 
+
+col LG1 (v1) = col LG2 (v2).
+
+The GNN constructed in the proof of Theorem 2 may use any non-polynomial analytic activation function, such as sigmoid. It is proved in [61] that an analogous result cannot be attained with (t)ReLU activation. Theorem 2 and its proof in [25] leave open whether or not infinite precision real numbers are needed as weights in FNNs to construct a GNN that  
+
+> 1This result was originally proved for undirected graphs, but the proof adapts seamlessly to directed graphs as assumed in this article. The same is true for Theorem 2.
+
+C M L 1:6 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+matches the expressive power of color refinement. In [64], it is shown that rational numbers suffice if Schanuel’s conjecture from transcendental number theory is true, and a limited form of converse is also established. Another result in this direction that uses rather different proof techniques is in [93]: recurrent GNNs can (uniformly) match the distinguishing power of color refinement. More precisely, there is a recurrent sum-AC-GNN G with ReLU activation and rational FNN weights such that for all Π-labeled graphs G1, G 2, v1 ∈ V G1 , and v2 ∈ V G2 ,
+
+G(G1, v 1) = G(G2, v 2) if and only if col iG1 (v1) = col iG2 (v2) for all i ≥ 0. With a recurrent GNN, we mean a GNN that iterates a single layer an input-dependent number of times, see Section 5 for details. The output at a vertex is read when a distinguished halting indicator component becomes 1. This is under the assumption that the graph size is provided as part of the initial embedding at every vertex. Theorem 1 also provides a link to logic. A classical result states that two graphs G1, G 2
+
+can be distinguished by the k-dimensional Weisfeiler–Leman algorithm if and only if there is a sentence ϕ in the logic Ck+1 that is satisfied by G1 but not by G2 [26]. Here, Cm denotes the m-variable fragment of FO with counting quantifiers. Note that this result is non-uniform, in the sense that the sentence ϕ may depend on G1 and G2. There is an analogous statement at the level of vertices: vertices v1, v 2 in graphs G1, G 2 can be distinguished by k-dimensional Weisfeiler–Leman if and only if they can be distinguished by a unary Ck+1 -formula. For color refinement, viewed as a variant of one-dimensional WL, the corresponding statement with 
+
+C2 fails. The reason is that C2 can speak, for instance, about predecessors, non-successors, and even successors that are also predecessors, while color refinement, and likewise GNNs, cannot in general detect such information. To match color refinement and GNNs, we thus need a logic that is weaker than C2. It is folklore, and easy to see, that two vertices can be distinguished by color refinement if and only if they can be distinguished by graded bisimulation. This identifies graded modal logic as a natural candidate. 
+
+# 3.2 Graded Bisimulations and Modal Logic 
+
+We introduce graded bisimulations in their presentation as a game. The graded bisimulation game is played between two players, I and II, over two Π-labeled graphs G1 and G2. Positions are pairs ( v1, v 2) ∈ V G1 × V G2 and a single round played from this position allows I to challenge II in the following exchange of moves: 
+
+1. I chooses i ∈ { 1, 2} and a non-empty set SI ⊆ N out  
+
+> Gi
+
+(vi); II must respond with a set 
+
+SII ⊆ N out  
+
+> G3−i
+
+(v3−i) of the same size; 
+
+2. I chooses a vertex from SII ; II must respond with a vertex from SI.If v1 ∈ V G1 and v2 ∈ V G2 are the chosen vertices, then the new position in the game is (v1, v 2). Either player loses in this round if stuck (no response possible), and Player II also loses as soon as a position ( v1, v 2) is reached such that πG1 (v1)̸ = πG2 (v2). He wins if the game continues indefinitely. We say that ( G1, v 1) and ( G2, v 2) are graded bisimilar if Player II has a winning strategy for the graded bisimulation game played on G1, G 2 from position (v1, v 2). We then write (G1, v 1) ≈♯ (G2, v 2). There are two natural ways to parameterize graded bisimulations. We may limit the number of rounds to some finite ℓ ∈ N called a depth bound and let Player II win if he survives ℓ rounds without losing. And we may impose a 
+
+counting bound c ∈ N and require that the sets SI and SII chosen during the game must be of cardinality at most c. We write (G1, v 1) ≈ℓ♯c (G2, v 2) if Player II has a winning strategy in the parameterized game; we may also adopt only one of the two parameters. Note that 
+
+≈♯1 corresponds to classical (non-graded) bisimulations , and we thus also denote it 1:7 
+
+≈, and likewise for ≈ℓ♯1 and ≈ℓ. The following, which can be proved by a straightforward induction, states that color refinement and graded bisimulation are equivalent notions. 
+
+▶ Lemma 3. Let G1, G 2 be Π-labeled graphs, v1 ∈ V G1 , and v2 ∈ V G2 . Then for all ℓ ≥ 0:
+
+col ℓG1 (v1) = col ℓG2 (v2) if and only if (G1, v 1) ≈ℓ♯ (G2, v 2).
+
+By Theorem 1 and Lemma 3, every GNN N with L layers is invariant under L-depth-bounded graded bisimulation, meaning that if ( G1, v 1) ≈L♯ (G2, v 2), then N accepts ( G1, v 1)if and only if it accepts ( G2, v 2). We next recall the connection between graded bisimulation and modal logic. A formula of graded modal logic (GML) is defined according to the syntax rule 
+
+φ, ψ ::= p | ¬ φ | φ ∧ ψ | ♢≥nφ, 
+
+where p ranges over Π and n ∈ N \ { 0}. We may use φ ∨ ψ as an abbreviation for ¬(¬φ ∧ ¬ ψ)and ♢≤nφ for ¬♢≥n+1 φ. The modal depth of φ is the nesting depth of ♢≥n operators in it. A formula of modal logic (ML) is restricted to diamonds of the form ♢≥1φ, then simply written as ♢φ. The semantics of (G)ML is defined as usual based on Π-labeled pointed graphs ( G, v ), we only recall that 
+
+G, v |= ♢≥nφ if |{ u ∈ V G | (v, u ) ∈ EG and G, u |= φ}| ≥ n. 
+
+It is well known and easy to prove by induction on the modal depth that GML formulas φ
+
+are invariant under graded bisimulation, in this case meaning that if ( G1, v 1) ≈♯ (G2, v 2), then G1, v 1 |= φ if and only if G2, v 2 |= φ. Similarly, ML formulas are invariant under (non-graded) bisimulation. In relation to first-order logic (FO), a much stronger statement can be made. 
+
+▶ Theorem 4. An FO formula φ(x) is invariant under ≈♯ if and only if it is equivalent to a GML formula. The same is true for ≈ and ML formulas. 
+
+These are variants on finite graphs of the classical van Benthem theorem [106], proved by Rosen for ML [92] and by Otto for GML [85]. These and related results are discussed in much more detail in Martin Otto’s chapter of this book. Theorem 4 is relevant for GNNs because they are invariant under graded bisimulation. In fact, this type of result is stronger than needed because GNNs are even invariant under depth-bounded graded bisimulation, and therefore this stronger assumption suffices as a precondition. Under this stronger precondition, FO in Theorem 4 can be replaced with MSO. In fact, the following is a straightforward consequence of Theorem 4 and the result from [36] that on every class of graphs of bounded treedepth, MSO and FO have the same expressive power. Intuitively, one transitions from unrestricted pointed graphs to their depth-ℓ unraveling, applies the result to obtain an FO formula, and uses the fact that the unraveling is FO-interpretable in the original graph to transition back. 
+
+▶ Theorem 5. Let ℓ ∈ N. An MSO formula φ(x) is invariant under ≈ℓ♯ if and only if it is equivalent to a GML formula of modal depth at most ℓ. The same is true for ≈ℓ and ML formulas. 
+
+By Theorem 1, every GNN G is invariant under graded bisimulation. If G has L layers, then clearly it must also be invariant under L-depth-bounded graded bisimulations. This yields the following. The key observation is that, for fixed ℓ, the depth-ℓ unraveling of a pointed graph is FO-interpretable in the original graph, is ℓ-depth-bounded graded bisimilar to it, and has treedepth at most ℓ + 1. 
+
+C M L 1:8 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+▶ Corollary 6. Any MSO-vertex property expressible by a GNN is expressible in FO. 
+
+In analogy with the ·in and ·g variations of GNNs, graded bisimulations can be varied in a natural way to take into account in-neighbors or all vertices in the graph. For the former, Player I may alternatively choose as the set SI a subset of N in  
+
+> Gi
+
+(vi), and Player II must then answer with a set SII ⊆ N in  
+
+> G3−i
+
+(v3−i) of the same size. For the latter, Player I may alternatively choose SI as a subset of V Gi , and Player II must answer with a subset of V G3−i .We refer to these variations as ≈in  
+
+> ♯
+
+and ≈g 
+
+> ♯
+
+, and likewise for their versions parameterized by depth and counting bounds ℓ, c ∈ N. Analogous variations of non-graded bisimulation ≈in 
+
+and ≈g are defined as expected. In particular, the incoming and global game moves are then also non-graded. There are also corresponding extensions of the logics GML and ML. With GML in , we mean the extension of GML with an additional backward counting modality ♢in 
+
+> ≥n
+
+φ and the semantics 
+
+G, v |= ♢in 
+
+> ≥n
+
+φ if |{ u ∈ V G | (u, v ) ∈ EG and G, u |= φ}| ≥ n. 
+
+GML g is the extension of GML with the global counting modality ♢g
+
+> ≥n
+
+φ with the semantics 
+
+G, v |= ♢g
+
+> ≥n
+
+φ if |{ u ∈ V G | G, u |= φ}| ≥ n. 
+
+The combination GML in +g is defined as expected, and so are non-graded logics such as ML in 
+
+and ML g. In the latter, also the incoming and global modalities are non-graded, that is, of the form ♢in φ and ♢gφ. The following is from Martin Otto’s chapter of this book. 
+
+▶ Theorem 7. An FO formula φ(x) is invariant under ≈in  
+
+> ♯
+
+if and only if it is equivalent to a GML in formula. The same is true for ≈in and ML in formulas. 
+
+For ≈g 
+
+> ♯
+
+, it is tempting to expect an analogue of Theorem 7 where ≈in  
+
+> ♯
+
+is replaced with ≈g 
+
+> ♯
+
+and GML in with GML g. But such a result does not hold, see Section 4.4 for further discussion. 
+
+# 4 GNNs and Modal Logic: Expressive Power 
+
+We survey the basic connections between GNNs and modal logic, focusing on expressive power. We identify the names of GNN formalisms and logics with the classes of vertex properties they can define, for instance writing Max-AC-GNN to mean {{ (G, v ) | G accepts ( G, v )} | G a Max-AC-GNN }. This section is organized according to the aggregation function. 
+
+# 4.1 Drosophila: Max Aggregation 
+
+We start with max aggregation. While not too popular in practice, it is particularly well-behaved from a logical perspective and may be viewed as providing baseline results. The following was observed in [100] and [55], the latter considering undirected graphs. 
+
+▶ Theorem 8. ML = Max-AC-GNN with (t)ReLU activation. 
+
+Here and in what follows, “with (t)ReLU activation” means that the statement applies to both ReLU and tReLU activation. The “ ⊇” direction of this proof is in fact independent of the activation function used, and even independent of the form of the combination and classification function, that is, of whether these are represented by FNNs / thresholds, or are even computable. We sketch the proof of Theorem 8, as we consider it instructive. The proof of the “ ⊇” direction relies on the observation that every max-AC-GNN G
+
+with L layers is invariant under (non-graded) L-depth-bounded bisimulation ≈L. There 1:9 
+
+are only finitely many equivalence classes C for ≈L (over the finite vocabulary Π), and each is definable by a characteristic ML formula χC [45]. We may therefore obtain an ML formula equivalent to G by taking the disjunction of all χC such that G accepts all pointed graphs in C. An alternative view is based on the observation that for every max-AC-GNN G
+
+and every layer ℓ of G, there are only finitely many embedding vectors λℓ(v) that are ever encountered, across all graphs. Each such vector is associated with a union of ≈L-equivalence classes and from here we can again construct a disjunction of characteristic formulas. To translate an ML formula φ into an equivalent GNN in the “ ⊆” direction, one chooses both the dimension of the embedding vectors and the number of GNN layers to be the number n of subformulas of φ. The GNN then proceeds from less complex to more complex subformulas, computing their truth values in parallel at all vertices and storing a 1 or 0 in the corresponding component of the embedding vector. Let us make this more precise. The combination function is identical in each layer, of the simple form com (¯ x1, ¯x2) = 
+
+ReLU (¯ x1C + ¯ x2A +¯b) where C and A are n × n-matrices and ¯b is a bias vector of dimension n.An easy inspection of vector-matrix multiplication reveals that the ℓ-th entry of com (¯ x1, ¯x2)only depends on the ℓ-th column of C and A and the ℓ-th entry of ¯b. If the ℓ-th subformula of φ is a negation or conjunction, we use only the C matrix, that is, all entries in the ℓ-th column of the A-matrix are zero. A concrete implementation is easily derived from the observations that V (¬ψ) = V (ψ) · (−1) + 1 = ReLU (V (ψ) · (−1) + 1) where V (·) denotes the truth value of a formula, and that V (ψ1 ∧ ψ2) = ReLU (V (ψ1) + V (ψ2) − 1). For negation, for instance, we would set the k-th entry of the ℓ-th column of C to -1 if ψ is the k-th subformula of φ, all other entries to 0, and the ℓ-th entry of ¯b to 1. If the ℓ-th subformula is of the form 
+
+♢ψ, we use only the A matrix. If ψ is the k-th subformula, then because of max aggregation the k-th entry of ¯ x2 contains a 1 if some successor satisfies ψ, and 0 otherwise. This only needs to be passed through to the ℓ-th entry of com (¯ x1, ¯x2). Theorem 8 turns out to be very robust, in the following sense. 
+
+▶ Theorem 9. Let x ∈ { in , g, in +g}. Then ML x = Max-AC-GNN x = Max-AC-GNN x[F], both with (t)ReLU activation. 
+
+The result ML g = Max-AC-GNN g, where global aggregation also uses max, is proved in [55] on undirected graphs, but the proof adapts to the directed case. That proof, as well as the one given above, also extends in a straightforward way to the extension with ·in . The transition from reals to floats only affects the “ ⊆” direction and it suffices to observe that all parameters and all values encountered during computations are from the range {− 1, 0, 1, 2}. Theorem 9 is also robust regarding the activation function. Examples for continuous non-polynomial functions include sigmoid, hyperbolic tangent, and others. 
+
+▶ Theorem 10. ML = Max-AC-GNN with any activation function that is continuous and non-polynomial. 
+
+The proof of Theorem 10, which is in Appendix A, uses a universal approximation theorem for FNNs. It exploits that max aggregation does not interfere with approximation guarantees, unlike sum and mean aggregation. All results in this section also hold for minimum aggregation, the proofs adapt in a straightforward way. In the logic-to-GNN direction, the representation of truth values is inverted and an additional constant-one embedding component is needed to deal with vertices without successors. 
+
+C M L 1:10 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+# 4.2 Sum Aggregation 
+
+Sum aggregation is a much more popular choice in practice. Independently of logic, it is known to be rather powerful regarding its expressive power [94]. 
+
+# 4.2.1 Basic Results 
+
+To get a first idea about the logical expressive power of sum-AC-GNNs, consider again the proof of Theorem 8. In the “ ⊆” direction, we now have the ability to sum the truth values of some formula at all successors, and thus count the number of successors at which the formula is true. Sum-AC-GNNs can therefore accommodate GML rather than only ML. The proof of the “ ⊇” direction, however, now has to use graded bisimulations. But this means that there are infinitely many equivalence classes, even with a depth bound L, and thus we cannot use the same proof. One way to remove this problem is to restrict attention to graphs of some bounded out-degree d. Then, graded bisimulations can be replaced by their 
+
+L-depth-bounded and d-counting-bounded version, which brings us back to finitely many equivalence classes. Point 1 of the following theorem is from [13] and Point 2 is folklore. 
+
+▶ Theorem 11. 1. GML ⊆ sum-AC-GNN with (t)ReLU activation; 
+
+2. GML ⊇ GNN on graphs of bounded out-degree. 
+
+The inclusion in Point 1 of the theorem is strict on graphs of unbounded out-degree. Aseparating property is there are more successors satisfying P1 than successors satisfying P2
+
+[18]. Note that this property is neither expressible in FO nor in MSO, we shall return to this later. On graphs of bounded degree, it can be expressed in GML by a disjunction over all possible numbers of successors that satisfy P1 and P2, respectively. It is intentional that Point 2 speaks neither about the aggregation function nor about AC-GNNs as every GNN, even under our most general definition, is invariant under graded bisimulation. Apart from graphs of bounded out-degree, there are some other settings in which sum-AC-GNNs and GML turn out to have the same expressive power. One is GNNs with floating point arithmetic. The reason is that GNN[F]s with L layers are invariant under L-depth-bounded and c-counting-bounded graded bisimulation for some suitable c that can be derived from the concrete floating point system used. In fact, because a fixed floating-point system has only finitely many values, starting from any value w1 and then repeatedly adding the same value w2 eventually stabilizes because of rounding or overflow, and c may be chosen as the largest number of repetitions needed for this to happen, over all w1 and w2. The following is Theorem 15 in [3]. 
+
+▶ Theorem 12. GML = sum-AC-GNN [F] with (t)ReLU activation. 
+
+Another setting in which sum-AC-GNNs and GML have the same expressive power is studied in [47]. An aggregation function is called k-bounded if its value is unchanged when every multiplicity larger than k in the input multiset is reduced to k. One example is capped sum aggregation, which first caps all multiplicities in the input multiset at some integer 
+
+k and then takes the component-wise sum. An L-layer GNN with k-bounded aggregation is invariant under L-depth-bounded and k-counting-bounded graded bisimulation. As a consequence, GML = cap-sum-AC-GNN with (t)ReLU activation. Recall that the mentioned property witnessing the strictness of the inclusion in Point 1 of Theorem 11 is not expressible in FO. This is necessarily so. In fact, when we restrict our attention to FO-definable properties, then invariance under graded bisimulation implies invariance under graded bisimulation with some suitable counting bound c [85]. This has 1:11 
+
+been used in [13] to show the following with MSO replaced by FO. By Corollary 6, this implies the same result for MSO. 
+
+▶ Theorem 13. GML = MSO ∩ sum-AC-GNN with (t)ReLU activation = MSO ∩ GNN. 
+
+We now discuss the case where incoming edges are also considered, observing the following. 
+
+▶ Theorem 14. Theorems 11, 12, and 13 also hold when GML is replaced by GML in , all GNN models are replaced by the corresponding ·in -variants, and bounded out-degree is replaced with bounded out- and in-degree. 
+
+In fact, it is straightforward to adapt the proofs of Theorems 11 and 12 to the case with incoming edges. To adapt the proof of Theorem 13, the central ingredient is to replace Theorem 4 with Theorem 7. Moreover, one needs to show that Theorem 5 and Corollary 6 also extend to incoming edges, which is not too difficult. Regarding activation functions other than (t)ReLU, it is proved in [62] that the GML-expressible property all neighbors have degree at least 2 is not expressible by any sum-AC-GNN that uses a bounded superpolynomial Pfaffian activation function such as sigmoid or tanh .This, however, depends on a stricter definition of expressing a vertex property Q: the output embedding λL of the GNN must be one-dimensional and there must be an ϵ ∈ [0 , 12 ) such that for all graphs G and v ∈ V G, λL(G, v ) ≥ 1 − ϵ if ( G, v ) satisfies Q and λL(G, v ) ≤ ϵ
+
+if ( G, v ) does not satisfy Q. Thus, intuitively, acceptance and non-acceptance must be separated by a gap. The constructions behind all results given above, including Theorems 8 and 11, in fact achieve such a gap. It is an open problem whether, when the gap is not required, sum-AC-GNNs based on e.g. sigmoid activation functions can express all of GML. Another related result is from [100]: in the non-uniform setting and for every continuous non-polynomial activation function such as sigmoid and tanh , every GML formula can be expressed as a sum-AC-GNN. The proof can easily be modified to replace non-uniformity with bounded out-degree. 
+
+# 4.2.2 Unconditional Characterizations 
+
+We consider unconditional logical characterizations of sum-AC-GNNs in the style of Theorem 8. With Presburger-ML , we mean the variation of GML in which graded modalities are generalized to Presburger formulas over successor counts. These take the form 
+
+> m
+
+∑
+
+> j=1
+
+aj #φj > b, 
+
+where aj , b ∈ R. The truth value of such a formula at a vertex v of a graph G is defined in the obvious way, with # φ interpreted as ∣∣{u ∈ N out  
+
+> G
+
+(v) | G, u |= φ}∣∣. The comparison operators ≤, <, =, ≥ are definable using > and the Boolean operators. For instance, the Presburger-ML formula # P1 − #P2 > 0 expresses that there are more successors satisfying 
+
+P1 than successors satisfying P2. We also consider a version where all constants must be rational, denoted Presburger-ML[ Q]. We may then write Presburger-ML[ R] for the real-based version. A function f : R → R is eventually constant if there are b1, b 2 with b1 < b 2 such that f (x1) = f (x2) for all x1, x 2 ≤ b1 and also for all x1, x 2 ≥ b2. Truncated ReLU and Heaviside are eventually constant. The following was proved in [18]. 
+
+▶ Theorem 15. Presburger-ML [Q] = sum-AC-GNN [Q] with eventually constant activation functions. 
+
+C M L 1:12 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+The proof of the “ ⊆” direction uses truncated ReLU. A central ingredient of the proof of “ ⊇”is to show that for each layer of the GNN, the number of embedding vectors ever produced is finite, across all graphs. While each vector may be obtained from an infinite set of subgraphs, these sets are sufficiently ‘regular’ so that they can be described in Presburger-ML[ Q]. A result closely related to Theorem 15 was shown in [84]: Presburger-ML = sum-AC-GNN[ Z]with truncated ReLU activation. In fact, the logic K# used in that article can be seen to have the same expressive power as Presburger-ML[ Q]. A version of this result with global aggregation can also be found in [18]. The restriction to eventually constant activation functions cannot be dropped. With ReLU activation, for instance, the expressive power increases beyond Presburger-ML, with properties such as the number of length 2 paths to a vertex that satisfies P1 equals the number of such paths to a vertex that satisfies P2 becoming expressible [18]. We next consider sum-AC-GNNs with ReLU activation. A natural generalization of Presburger-ML that can express the property just mentioned is to replace the counting expressions # φ by expressions # iφ, with i ∈ N, counting the number of outgoing paths of length i to a vertex that satisfies φ. Note that every path contributes separately, even when different paths reach the same vertex. We refer to this as Presburger path-ML . The case where i ∈ { 1, 2} was discussed as two-hop Presburger-ML in [18]. We also introduce a more compositional presentation of Presburger path-ML that we call modal sum logic (MSL) .The formulas φ and numerical terms t of MSL are generated by the grammar 
+
+φ ::= P | ¬ φ | φ ∧ φ | t > 0 t ::= c | ct | t + t | χ(φ) | Σt, 
+
+where P ranges over Π and c over R. Every numerical term t assigns a real value t(G, v ) to each vertex v of a graph G. The non-obvious part of the semantics is 
+
+χ(φ)( G, v ) = 
+
+{1 if G, v |= φ
+
+0 otherwise , and (Σ t)( G, v ) = ∑  
+
+> u∈Nout
+> G(v)
+
+t(G, u ).
+
+As in Presburger-ML, the comparisons ≤, <, ≥ can be defined. For example, (ΣΣ χ(P1) −
+
+ΣΣ χ(P2) ≥ 0) ∧ (ΣΣ χ(P2) − ΣΣ χ(P1) ≥ 0) expresses the above property regarding length 2 paths to vertices satisfying P1 and P2. Like Presburger-ML, also MSL may be restricted to rational constants. 
+
+▶ Proposition 16. Presburger path-ML [X] = MSL [X] for X ∈ { Q, R}.
+
+A proof is in Appendix B. It also shows that both logics have the same expressive power as the language bool -MPLang of [11, 10], introduced in detail in the same appendix. While the main purpose of the MPLang languages is to transform graph embeddings rather than to classify vertices, they can also be turned into classification languages. In fact, MSL may be viewed as a ‘more modal’ presentation of bool -MPLang. How do these logics relate to sum-AC-GNNs with ReLU activation? The answer is somewhat subtle. 
+
+▶ Theorem 17. 1. MSL [Q] ⊆ sum-AC-GNN with ReLU activation; 
+
+2. MSL [R]̸ ⊆ sum-AC-GNN with ReLU activation; 
+
+3. MSL [R]̸ ⊇ sum-AC-GNN with ReLU activation. 
+
+Point 1 is a consequence of the results in [11], there proved for bool -MPLang, and likewise for Point 3 and the results in [10]. The separating property is somewhat technical and not reported here. Both articles consider undirected graphs, but the relevant constructions also 1:13 
+
+apply to directed graphs. The separating property for Point 2 is for at least two successors, the number of successors satisfying P1 is no smaller than √2 times the number of successors that do not satisfy P1, a proof is in Appendix C. Theorem 17 shows that a logic that has the same expressive power as sum-AC-GNNs with ReLU activation has to restrict and extend MSL[ R] at the same time. A suitable extension is Modal Sum-Max Logic (MSML) that adds to MSL terms max( t, t ′) interpreted as expected, locally at a vertex. With MSML −, we denote the restriction of MSML that disallows the Boolean operators and in addition restricts the operator χ(φ) to atomic formulas 
+
+φ = P ∈ Π. More precisely, the defining grammar is 
+
+t ::= c | χ(P ) | c t | t + t | Σt | max( t, t ) φ ::= t > c. 
+
+It turns out that MSML − has the same expressive power as the ReLU-MPLang version of MPLang [44]. In fact, it is easy to adapt the translation between MSL and bool -MPLang provided in Appendix B. The main additional observation needed is that max, as used by MSML −, and ReLU, as used by ReLU-MPLang, are interdefinable as per ReLU( x) = max(0 , x ) and max( x, y ) = y + ReLU( x − y). Details are in Appendix B. Now the following is a consequence of the fact that, by Proposition 3.1 and Remark 3.2 of [11], ReLU-MPLang has the same expressive power as sum-AC-GNNs with ReLU activation as vertex classifiers. While [11] uses undirected graphs, includes identity layers in GNNs, and only admits classification thresholds of the form xi > 0, it is not hard to see that the proofs also apply in our setting, yielding the following. 
+
+▶ Theorem 18. MSML − = sum-AC-GNN with ReLU activation and threshold classification of the form xi > c .
+
+It is not hard to vary the involved arguments to prove that Theorem 18 extends to GNNs with threshold classifications based on any of the comparisons <, ≤, ≥, > , as mainly considered in this survey, if MSML − is extended with negation. Likewise, extending MSML − with all Boolean operators corresponds to admitting as the GNN classification function Boolean combinations of thresholds, on different components of the embedding vector. This can be pushed a bit further. The following is well-known for feedforward neural networks [7], but also applies to GNNs. 
+
+▶ Lemma 19. For every sum-AC-GNN with continuous piecewise linear activation, there is an equivalent sum-AC-GNN with ReLU activation. 
+
+The essential observation underlying Lemma 19 is that if G is a sum-AC-GNN with continuous piecewise linear activation σ and breakpoints r1 < · · · < r m, then 
+
+σ(x) = ax + b +
+
+> m
+
+∑
+
+> j=1
+
+dj ReLU (x − rj ),
+
+where ax + b is its leftmost affine piece and dj is the change of slope at rj . One can now rewrite the original GNN into one with ReLU activation by introducing additional GNN layers. This yields the following. 
+
+▶ Theorem 20. MSML − = sum-AC-GNNs with continuous piecewise linear activation and threshold classification of the form xi > c .
+
+The “continuous” qualifier in Theorem 20 cannot be dropped. Indeed, the separating property underlying Point 2 of Theorem 17 is expressible by a sum-AC-GNN with Heaviside activation, 
+
+C M L 1:14 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+but not by a sum-AC-GNN with ReLU activation, thus not in MSML −. When GNNs are only allowed to use rational weights, however, then the “continuous” can be dropped. We next discuss modal logics that strictly generalize the expressive power of sum-AC-GNNs with ReLU activation. One is depth-bounded ω-GML . The formulas of ω-GML are infinite disjunctions of GML formulas and depth-boundedness means that the disjuncts are of uniformly bounded modal depth. This is, however, not too informative as ω-GML formulas of modal depth ℓ can express precisely the vertex properties that are invariant under graded bisimulation up to depth ℓ. This of course also means that the result is not specific to sum-AC-GNNs. The following was probably first pointed out in [4]. 
+
+▶ Theorem 21. Depth-bounded ω-GML ⊇ GNN. 
+
+Related results are in [55], where, in the presence of global aggregation, also an infinitary version of C2 is considered. A more informative upper bound can be provided by a suitable extension of Presburger path-ML. With Presburger path-test-ML (PT-ML) , we mean the logic obtained from Presburger path-ML by replacing counting expressions # iφ with expressions # ⟨φ0, . . . , φ i⟩.The latter count the number of outgoing paths v0, . . . , v i such that G, v j |= φj for 0 ≤ j ≤ i.For i = 0, the count is 1 if G, v |= φ0 and 0 otherwise. The corresponding extension guarded MSL (GMSL) of MSL replaces terms of the form χ(ϕ) with terms of the form χ(ϕ) · t.That is, a test χ(ϕ) may now act as a guard for other terms. Clearly, the original terms χ(ϕ)can be expressed as χ(ϕ) · 1. 
+
+▶ Theorem 22. Presburger PT-ML = GMSL ⊇ Sum-AC-GNN with continuous piecewise linear activation. 
+
+The equality is made precise in Appendix B. For the containment, by Theorem 20 it suffices to observe that max( x, y ) can be expressed in GMSL as y + χ(x − y ≥ 0) · (x − y).
+
+Another upper bound is modal logic extended with expressive counting features as known from descriptive complexity, introduced in [57]. MFO+C is a two-sorted logic that is modal in the object sort and full FO with addition, multiplication, and bounded quantification in the numerical sort. The two sorts are linked by certain counting terms over successors. Details are in Appendix D. Recall that a dyadic rational takes the form z 
+
+> 2s
+
+with z ∈ Z and 
+
+s ∈ N. An activation function is dyadic rational piecewise-linear if it is piecewise-linear and all slopes, intercepts, and breakpoints are dyadic rationals. The following is from [49]. 
+
+▶ Theorem 23. Every sum-AC-GNN that uses dyadic rational coefficients, an activation function that is Lipschitz continuous and dyadic rational piecewise-linear, and a rational classification threshold is equivalent to an MFO+C formula. 
+
+It is also observed in [49] that, as a consequence of the results in [94], MFO+C is strictly more expressive than sum-AC-GNNs. A separating property is vertices of even degree . We show in Appendix D that Presburger PT-ML[ Q] can be translated into MFO+C. As a consequence, the ‘dyadic’ can be dropped from Theorem 23. 
+
+# 4.3 Mean Aggregation 
+
+We now consider mean-AC-GNNs, which are important in practice because, in contrast to sum and max, mean aggregation enables the sampling of large sets of successors with guarantees. It was already observed in [113] that mean-AC-GNNs cannot count in an absolute way, as in there are at least three successors , but they can count in a relative way, as in at 1:15 
+
+least half of the successors satisfy P1. The former is because mean aggregation is invariant under uniform duplication of successor vertices. This scales all multiplicities in the multiset being aggregated by the same factor, leaving the computed mean unchanged. With this in mind, it is natural to relate mean-AC-GNNs to a version of modal logic that has ratio modalities ♢· ∼r φ with ∼ ∈ {≥ , > } and r ∈ [0 , 1], expressing that the fraction of successors that satisfy φ is ∼r [100]. If a vertex v has no successors, then G, v |= ♢· ≥r φ
+
+and G, v ̸ |= ♢· >r φ for all φ. This ratio modal logic (RML) clearly generalizes ML. The following is proved in [100]; the results in Points 2 and 3 are actually stated there for bounded graph size, but the proof also applies to bounded out-degree. 
+
+▶ Theorem 24. 1. RML ⊆ mean-AC-GNN with Heaviside activation; 
+
+2. RML ⊇ mean-AC-GNN on graphs of bounded out-degree; 
+
+3. RML = mean-AC-GNN with (t)ReLU activation on graphs of bounded out-degree. 
+
+As for Theorem 11, the inclusion in Point 1 is strict with separating property there are more successors satisfying P1 than successors satisfying P2. In contrast to Theorem 11, Heaviside cannot be replaced with (t)ReLU in Point 1, the intuitive reason being as follows. When logical truth is represented as 1 in the components of embedding vectors, applying mean aggregation may result in a value that is arbitrarily small, yet positive. Heaviside is used to normalize this back to 1, and there is no way to achieve this with (t)ReLU. In fact, there is a concrete counterexample: the RML formula ♢· >0.5 ♢· >0.5 P cannot be expressed by a mean-AC-GNN with a continuous activation function, such as (t)ReLU [100]. Since the modality ♢· ∼r φ is in general not expressible in FO, the following result from [100] might not come as a complete surprise. 
+
+▶ Theorem 25. ML = MSO ∩ mean-AC-GNN with Heaviside activation. 
+
+A tension emerges from the fact that Heaviside activation is discontinuous while, in machine learning, one usually wants to work with continuous functions, and even with differentiable ones since standard algorithms such as gradient descent and backpropagation rely on the existence of informative gradients. What, then, is the expressive power of mean-AC-GNNs when activation functions must be continuous? The formulas of alternation-free modal logic (AFML) are formed using either of the grammar rules 
+
+ψ ::= P | ¬ P | □⊥ | ψ ∧ ψ | ψ ∨ ψ | ♢ψϑ ::= P | ¬ P | ♢⊤ | ϑ ∧ ϑ | ϑ ∨ ϑ | □ϑ. 
+
+The following was proved in [100]. 
+
+▶ Theorem 26. AFML = MSO ∩ mean-AC-GNN with (t)ReLU or sigmoid activation. 
+
+The proof relies on both strict and non-strict comparisons being available to define the classification function. In fact, with only “ <” or “ >” we get a version of Theorem 26 where AFML is replaced with formulas formed according to the upper syntax rule, and likewise for “≤” or “ ≥” and the lower syntax rule. It is interesting to note that, in contrast to the mean case, for max-AC-GNNs and sum-AC-GNNs, the expressive power relative to FO does not change when activation functions must be continuous, as Theorems 8 and 13 use (t)ReLU. We now turn towards extensions of mean-AC-GNNs with incoming and global aggregation. The proofs in [100] can be adapted to yield the following. 
+
+▶ Theorem 27. Theorems 24, 25, and 26 also hold when RML is replaced by RML in , ML with ML in , AFML with AFML in , all GNN models are replaced by the corresponding ·in -variants, and bounded out-degree is replaced with bounded out- and in-degree. 
+
+C M L 1:16 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+Regarding the concrete changes necessary to the proofs of [100], we only remark that the original proof of Theorem 26 involves the application of the GML part of Theorem 5, which needs to be replaced by the GML in part of Theorem 7. Regarding global aggregation, it is proved in Appendix B.3 of [2] that, relative to FO-definable properties, sum-AC-GNNs with global mean aggregation have exactly the same expressive power as GML with a non-counting global modality. Using results from that article and techniques from [100], it is not hard to prove the following, details are in Appendix E. 
+
+▶ Theorem 28. ML g = FO ∩ mean-AC-GNN g with Heaviside activation. 
+
+An interesting aspect of the expressive power of mean-AC-GNNs that is related (but not restricted) to global aggregation is treated in [96], see also the related [97]. Let AC-GNN G
+
+denote the global-only version of AC-GNN g, that is, global aggregation is available, but the GNN has no access to the successors (or predecessors) of a vertex. Along the lines of the proof of Proposition 11 in [40], one can show that PL cg = FO ∩ sum-AC-GNN G with ReLU activation, where PL cg denotes the modal logic that has the counting global modality as its only modality. It was shown in [96] that mean aggregation is not as well-behaved: a mean-AC-GNN G with ReLU activation can express non-linear vertex properties such as #P 31 ≤ #P 22 #P3 where each # Pi stands for the number of vertices in the graph that satisfy 
+
+Pi. Note that this property is either satisfied for all vertices in a graph or for none of them. It is also shown in [96] that the local version of this property, where now # Pi stands for the number of successors of the current vertex that satisfy Pi, can be expressed by a mean-AC-GNN in ,g with ReLU activation under the additional assumptions that every vertex has the same number of predecessors in the graph, and likewise for successors, and under the provision that we want to express the property only at a single vertex that is uniquely marked by an additional label. Whether these assumptions can be dropped remains open. We remark that [96] also relates mean-AC-GNNs to Peano modal logic , which uses polynomial inequalities on local and global counts, analogous to the linear counting inequalities of Presburger-ML. Also for mean-AC-GNNs it is relevant to have an unconditional logical characteriza-tion. For Heaviside activation, such a characterization indeed exists. Let homogeneous Presburger-ML be the variant of Presburger-ML in which the Presburger operators are restricted to the form ∑mj=1 aj #φj ≥ 0, that is, only the comparison ≥ 0 is permitted. Without global aggregation and aggregation over predecessors, we have the following. 
+
+▶ Theorem 29. Homogeneous Presburger-ML = mean-AC-GNNs with Heaviside activation. 
+
+A proof is in Appendix F. As for strictly more expressive logics, MFO+C provides an upper bound also for mean-AC-GNNs that satisfy the conditions given in Theorem 23. This follows from Theorem 5.1 and Remark 5.6 of [49], despite the fact that, in contrast to the case of sum aggregation, Grohe’s constructions for mean aggregation only approximately recover GNN embeddings in MFO+C. 
+
+# 4.4 Global Aggregation 
+
+We next consider AC-GNNs with global aggregation, also called ACR-GNNs [13]. 2 The cases of max and mean aggregation have already been discussed in Section 4. Here, we consider  
+
+> 2This is because global aggregation is sometimes referred to as global readout. Another tradition, though, reserves the term global readout for a penultimate global aggregation that is applied when GNNs are used for classifying entire graphs.
+
+1:17 
+
+unrestricted aggregation and sum aggregation, where unrestricted aggregation means that any aggregation function is admitted. The relevance of unrestricted aggregation derives from the fact that Point 2 of Theorem 11 and Theorem 13 refer to unrestricted GNNs. In the seminal article [13], the question was posed whether, on unrestricted graphs, the FO-properties expressible by GNN gs and sum-AC-GNN gs are exactly those expressible in C2,which would yield a counterpart of Theorem 13 for global aggregation. On directed graphs, it is more natural to consider GML g in place of C2, see the final paragraph of Section 3.1. The answer to both questions turns out to be negative. While it is straightforward to translate every GML g formula into a sum-AC-GNN g that defines the same vertex property, slightly varying the proof of Theorem 11, the converse direction fails. The separating property is the graph is a linear order , or just linear order for short. We view this graph-level property as a vertex property, that is, all vertices in a graph satisfy the property if the graph is a linear order and none does otherwise. While linear order is obviously expressible in FO, it was shown in [54] that it is not expressible in C2, and thus also not in GML g. To disprove the requested counterpart of Theorem 13, it thus remains to show that there is a sum-AC-GNN g
+
+that can express linear order. Note that since such GNNs are invariant under ≈g 
+
+> ♯
+
+, this also disproves a natural counterpart for ≈g 
+
+> ♯
+
+and GML g of the van Benthem-style results in Theorems 4 and 7. To express linear order as a sum-AC-GNN g, it is helpful to first rephrase this property accordingly. The following was observed in [54]. 
+
+▶ Lemma 30. A graph G is a strict linear order if and only if EG is irreflexive, total, and each element has a different number of successors. 
+
+The GNN construction implementing the lemma uses three layers with different aggregation functions. The first two layers use only successor aggregation and the third layer only global aggregation. By restricting the input graphs to not have self-loops, the authors avoid having to deal with irreflexivity. In the first layer, the aggregation function maps every multiset of 
+
+n successor embeddings to 10 n so that a vertex with n successors receives the embedding 10 n. In the second layer, sum aggregation adds the embeddings of all successors, and the combination function pairs this sum with the old embedding, resulting in the embedding 
+
+(
+
+10 |N out  
+
+> G(v)|
+
+, ∑  
+
+> u∈N out
+> G(v)
+
+10 |N out  
+
+> G(u)|
+
+)
+
+.
+
+Finally, a global aggregation function inspects the multiset of all such pairs and returns 1 precisely if all first components are distinct and, whenever the first component is 10 n, the second is 1 + 10 + · · · + 10 n−1. The first condition ensures that the numbers of successors are exactly 0 , . . . , |V | − 1, while the second ensures that every vertex has as successors exactly the vertices with a smaller number of successors. This implies that for any two distinct vertices, the one with the larger number of successors has as a successor the one with the smaller number of successors, and therefore the edge relation is total and Lemma 30 applies. 
+
+▶ Theorem 31. There is an AC-GNN g that expresses linear order on directed graphs without self-loops. 3
+
+In [54], a related result is shown for undirected graphs, by suitably encoding directed ones.  
+
+> 3Apart from global aggregation, the GNN constructed in [54] actually uses aggregation over predecessors, but not over successors. It is, however, easy to see that the roles of predecessors and successors in the construction can be switched, because a binary relation is a linear order if and only if its converse is.
+
+C M L 1:18 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+Clearly, the construction sketched above uses unusual aggregation functions. It is proved in [40] that linear order can also be expressed using only sum aggregation, and that it is not necessary to assume that input graphs have no self-loops. This is based on the following characterization of linear order, where hom (G1, G 2) denotes the set of all homomorphisms from graph G1 to graph G2 and P2 is the path of length 2. 
+
+▶ Lemma 32. A graph G with |V G| = n is a strict linear order if and only if |EG| = (n
+
+> 2
+
+)
+
+and |hom (P2, G )| = (n
+
+> 3
+
+).
+
+The construction in [40] uses six layers and exploits the interaction between successor and global sum aggregation. It computes, in parallel, the four quantities occurring in the lemma. Starting from the constant embedding 1, one successor sum yields the out-degree of every vertex and a subsequent global sum therefore yields |EG|. Two successive successor sums yield at every vertex the number of directed paths of length 2 starting there, and a global sum then yields |hom (P2, G )|. Global sums are also used to compute (n
+
+> 2
+
+) and (n
+
+> 3
+
+): a first global sum yields n, and summing this constant value globally once more yields n2, and once more yields n3; the required binomial coefficients are then obtained by affine combinations of n, n 2, n 3. Finally, two further layers use ReLU to test the equalities |EG| = (n
+
+> 2
+
+) and 
+
+|hom (P2, G )| = (n
+
+> 3
+
+).
+
+▶ Theorem 33. There is a sum-AC-GNN g with ReLU activation that expresses linear order. 
+
+In view of Theorem 11, it is also interesting to consider the case of graphs of bounded out-degree. Then, the expressive power of sum-AC-GNN gs is more well-behaved [40]. 
+
+▶ Theorem 34. GML g = sum-AC-GNN g ∩ FO with (t)ReLU activation on graphs of bounded out-degree. 
+
+An interesting aspect of this result is that while the assumption of graphs to have bounded out-degree effectively imposes a counting bound on successor aggregation, it does not impose such a bound on global aggregation. When the intersection with FO is dropped from Theorem 34, the equality no longer holds. For instance at least half of the vertices in the graph satisfy P1 is expressible by a sum-AC-GNN g, but not in GML g.
+
+# 5 Recurrence 
+
+In a recurrent GNN the number of message passing rounds is not predetermined by the model, but may depend on the input graph. This model appeared already in the pioneering GNN papers [46] and [99]. Clearly, recurrence is needed to capture non-local graph properties such as reachability. However, even with a recurrent model such properties can be hard to learn in practice due to problems such as over-squashing [6] and over-smoothing [68]. In particular, the contribution to embedding vectors of far away vertices diminishes extremely quickly. For this reason, GNNs with a fixed number of layers are currently the predominant model. A recurrent GNN (rec-GNN) repeatedly applies a single GNN layer of the same input and output dimension δ ≥ | Π|. Each vertex’s initial embedding is padded with zeros to dimension δ. One challenge of recurrent GNNs is that one needs to choose a termination condition and, more generally, decide how acceptance should be defined. Some form of fixed-point semantics is a natural choice, but without additional mechanisms, the computed embeddings are clearly not guaranteed to ever reach a fixed point. The early GNN models in [46, 99] require the update map of the embeddings to be a contraction. The Banach 1:19 
+
+fixed-point theorem then guarantees that repeated updates converge to a unique fixed point. They also propose methods for enforcing the contraction condition during training. To our knowledge, however, the expressive power of these original models has not yet been studied from a logical perspective. The first logical characterization of a recurrent GNN model is given in [87], where acceptance is defined via a very general notion of fixed point: a recurrent GNN is equipped with a distinguished set S ⊆ Rδ of embeddings and a vertex is accepted if from some message passing round on, its embedding is always in S. We refer to this as general fixed-point acceptance . The expressive power of such GNNs is studied relative to a logic LocMMFP, introduced in the same article, that extends a certain local fragment of first-order logic with a unary fixed-point operator over semantically, but not necessarily syntactically monotone formulas. In addition, the authors admit aggregation over predecessors. The characterization is then in terms of a logic MMFP(GML −) related to the two-way graded modal μ-calculus , the extension of the modal μ-calculus with the forward and backward counting modalities [23]. A main difference is that MMFP(GML −) uses a semantic monotonicity condition, whereas μ-calculi use a syntactic one. We do not know whether the two logics have the same expressive power. For the case without backward modalities and over potentially infinite but finitely branching models, it follows from results in [37] that they do. The following is the main result of [87]. Note that the aggregation, combination, and classification functions of GNNs are unrestricted, even admitting noncomputable functions. 
+
+▶ Theorem 35. MMFP(GML −) = LocMMFP ∩ rec-GNN in with general fixed-point accept-ance. 
+
+We remark that [87] also studies an additional acceptance condition where the number of message-passing rounds is determined by a function of the graph size. A different acceptance condition is adopted in [4]. Again a set S ⊆ Rδ is distinguished, but here a vertex is accepted if it receives an embedding from S in any message passing round. We refer to this as reachability acceptance . The characterizations from [4] involve the 
+
+graded modal substitution calculus (GMSC) , which extends the modal substitution calculus, introduced in [66] to characterize finite message-passing automata, with counting modalities. Let B = {X1, . . . , X n} be a set of Boolean variable symbols. A (Π , B)-program 
+
+of GMSC consists of two lists 
+
+X1(0) : − φ1, . . . , X n(0) : − φn X1 :− ψ1, . . . , X n :− ψn
+
+where φ1, . . . , φ n and ψ1, . . . , ψ n are GML formulas over Π and Π ∪B , respectively. That is, the formulas ψi can use the variables from B as additional propositional letters. The expressions 
+
+Xi(0) : − φi are called base clauses while the expressions Xi :− ψi are induction clauses .The program is equipped with a set of appointed predicates A ⊆ B . The semantics of GMSC can be defined compactly by translating programs to GML formulas. For each variable Xi and n ∈ N, we define an nth iteration formula Xni , as follows: X0 
+
+> i
+
+= φi and 
+
+Xn+1  
+
+> i
+
+is obtained by simultaneously replacing each variable Xj appearing in ψi by Xnj . For a GMSC-program π with appointed predicates A, a Π-labeled graph G and v ∈ V G, one then defines G, v |= π if G, v |= Xℓk for some appointed predicate Xk ∈ A and some ℓ ∈ N.We remark that GMSC is orthogonal in expressive power to the graded modal μ-calculus. It is argued in [4] that GMSC can express the center-point property: there exists an n ∈ N
+
+such that every maximal directed path from v is finite and has length n, whereas this property is not definable in the graded modal μ-calculus, and in fact not even in monadic second-order logic (MSO). Conversely, GMSC can express the μ-fragment of the graded modal μ-calculus, 
+
+C M L 1:20 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+but fails to express the ν-fragment, and in fact even simple properties such as no vertex labeled P is reachable are not definable, see [4, 66]. We first report the characterizations from [4] that are unconditional, that is, not relative to some logic such as FO or LocMMFP. Recall that ω-GML was introduced in Section 4.2.2, there in a depth-bounded version. 
+
+▶ Theorem 36. With reachability acceptance, 
+
+1. ω-GML = rec-GNN; 
+
+2. GMSC = rec-GNN [F ] = sum-AC-rec-GNN [F ] with (t)ReLU activation. 
+
+The formalisms in Point 1 are, in general, strictly more expressive than those in Point 2. For instance, they can define the vertices with an even number of successors . Another contribution of [4] consists in characterizations that are relative to MSO. Note that characterizations relative to FO make little sense in the recursive case as they exclude all non-local properties, leaving MSO as the natural candidate. Relative to MSO, the difference between the formalisms in Points 1 and 2 of Theorem 36 vanishes. 
+
+▶ Theorem 37. With reachability acceptance and relative to MSO-definable vertex properties, GMSC = ω-GML = rec-GNN [R] = rec-GNN [F ] = sum-AC-rec-GNN [F ] = sum-AC-rec-GNN [R], the latter two with (t)ReLU activation. 
+
+We remark that [4] also discusses further acceptance conditions, among them the general fixed-point acceptance of [87], see also the appendix of the technical report [5]. Bollen et al. [21] study recurrent GNNs equipped with a Boolean-valued halting function on vertex embeddings. Computation terminates at the first round in which this function returns true at every vertex, and then a classification function is applied. We refer to this as 
+
+global halting acceptance .
+
+▶ Theorem 38. Graded modal μ-calculus ⊆ sum-AC-rec-GNN with ReLU activation and global halting acceptance where halting and classification functions are simple thresholds. 
+
+With simple thresholds, we mean the same thresholds that we commonly assume for GNN classification functions in this survey, as discussed in Section 2. Notably, the GNNs constructed in the proof of Theorem 38 are guaranteed to halt on every input graph. In [22], it is proved that Theorem 38 also applies to two other acceptance conditions, on undirected graphs. In the first condition, one simply admits only rec-GNNs that, on every input graph, compute a sequence of embeddings that stabilizes after finitely many steps, without specifying a mechanism that achieves this. The second condition is similar, but requires the classification to stabilize in place of the embedding. It is also proved that rec-GNNs that use the first acceptance condition have exactly the same expressive power as rec-GNNs with global halting acceptance that are invariant under graded bisimulation. 
+
+# 6 Static Analysis: Emptiness and Verification 
+
+With a static analysis problem , we mean a decision problem that receives as an input a GNN and analyzes its behaviour. From an application perspective, verification of safety properties is perhaps the most important such problem. From a logic perspective and as a foundational case, emptiness and related problems such as containment and equivalence also suggest themselves. In this section, we survey known results on GNN static analysis. We start with emptiness and return to verification in Section 6.4. The emptiness problem for GNNs is to decide, given a GNN G, whether G accepts no pointed graph at all. One approach to emptiness and other static analysis problems is via 1:21 
+
+logic. If, in particular, we are working with a class of GNNs that can be effectively translated into equivalent formulas of some logic L, then emptiness of a GNN N can in principle be decided by constructing the associated L-formula ϕN and deciding its unsatisfiability in finite models. As we had seen in previous sections, however, for many important GNN classes it is difficult to find a corresponding logic, so this route is not always available. Moreover, the translation of a GNN into a logical formula often incurs a significant blowup and thus decidability via logic might not yield tight complexity bounds. If a GNN is used as an input to an algorithm, it needs to be finitely presented. We thus tacitly assume throughout this section that the weights in feedforward neural networks that represent combination functions are rational numbers. We also assume w.l.o.g. that FNNs that represent combination functions do not have hidden layers, cf. Section 2. 
+
+# 6.1 Drosophila: Max Aggregation 
+
+We start with max aggregation as a particularly well-behaved case and show that it admits a straightforward algorithm for deciding emptiness in the style of the widely known K-worlds algorithm for satisfiability in modal logic. We start with two fundamental observations. With ||G|| , we mean the size of a suitable representation of the GNN G, measured in bits. In particular, the numerator and denominator of each weight and bias are encoded in binary. 
+
+▶ Lemma 39. Let G be a max-AC-GNN with (t)ReLU activation. Then every component of every embedding vector computed by G, across all input graphs, is a rational number of binary length O(||G|| 2).
+
+To see this, observe first that affine transformations with rational coefficients and applica-tions of (t)ReLU preserve rationality. For each layer i, let di be the product of the denomin-ators of all its weights and biases. Put D0 = 1 and Di = ∏ij=1 dj . An induction on i shows that all values computed at layer i belong to 1 
+
+> Di
+
+Z. We have log DL = ∑Li=1 log di ∈ O(||G|| ), and thus all relevant denominators have linear bit length. For the numerators, we determine an upper bound Mi on the absolute values computed up to layer i, with M0 = 1. Since max aggregation does not increase absolute values and every affine transformation involves at most 
+
+||G|| coefficients, each of absolute value at most 2 ||G|| , we may take Mi = ( ||G|| + 1)2 ||G|| Mi−1.
+
+Thus log ML ∈ O(||G|| 2). Writing each computed value as a/D L gives |a| ≤ MLDL, and hence also the numerators have polynomial binary length. 
+
+▶ Lemma 40. Let G be a max-AC-GNN with L layers, with embedding dimensions δ0, . . . , δ L.Then G is empty or it accepts a pointed tree of depth at most L and out-degree at most 
+
+B = ∑L−1 
+
+> i=0
+
+δi.
+
+Indeed, unraveling a pointed graph ( G, v ) into a tree of depth L and with root v preserves the embeddings computed at v. We can then reduce the out-degree by retaining, for each layer i and each component of the max aggregate in that layer, one successor at which the maximum is attained. This requires at most B successors per vertex. Note that every layer is relevant for every vertex since the embedding from the previous layer is fed directly into the combination function. Lemmas 39 and 40 enable a non-deterministic polynomial space algorithm for the non-emptiness of max-AC-GNNs with (t)ReLU activation in the style of the K-worlds algorithm. The algorithm guesses a sequence of vectors ¯ x0, . . . , ¯xL of rational numbers, each component of bit length O(||G|| 2), representing the embeddings of the root of a pointed tree at all layers. It then checks that the last vector is accepted by the classification function and 
+
+C M L 1:22 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+invokes a recursive procedure Check (¯ x0, . . . , ¯xk), with k = L, which verifies that the vectors given as arguments can be realized at a vertex up to layer k. Check first verifies that ¯x0 ∈ { 0, 1}δ0 . If k = 0, it accepts. Otherwise, it guesses b ≤ B sequences of vectors ¯x0 
+
+> j
+
+, . . . , ¯xk−1 
+
+> j
+
+, 1 ≤ j ≤ b, each component of bit length O(||G|| 2). For 1 ≤ i ≤ k, it verifies that ¯xi = com i
+
+(¯xi−1, max 1≤j≤b ¯xi−1
+
+> j
+
+). It then recursively calls Check (¯ x0 
+
+> j
+
+, . . . , ¯xk−1 
+
+> j
+
+) for 1 ≤ j ≤ b.By the observations above, the algorithm accepts exactly when G is nonempty. It clearly needs only polynomial space and, by Savitch’s theorem, yields a PSpace upper bound. A corresponding lower bound is obtained from Theorem 8 and the fact that satisfiability in ML is PSpace -complete [20]. In particular, the translation from ML to max-AC-GNNs in the proof of Theorem 8 uses only rational weights and biases and is polynomial. 
+
+▶ Theorem 41. Emptiness of max-AC-GNNs with (t)ReLU activation is PSpace -complete. 
+
+We remark that there is no obvious way to obtain the upper bound in Theorem 41 from (the proof of) Theorem 8 because the translation from max-AC-GNNs to ML in the proof of the latter is not polynomial. We are not aware that the succinctness has been analyzed in the literature, but we conjecture that a translation with a single exponential blowup is possible based on Lemma 39, and that such a blowup cannot be avoided even when the size of a formula is taken to mean the number of its subformulas. 
+
+# 6.2 Sum Aggregation 
+
+The situation becomes more involved when max aggregation is replaced with sum aggregation. Nevertheless, a result of Benedikt et al. [18] shows that the PSpace upper bound can be retained for truncated ReLU activation. The result also encompasses incoming aggregation. For the special case without incoming aggregation and with integer parameters, the same was shown in [84]. We remark that it is easy to see that also Theorem 41 can be extended to incoming aggregation. In contrast, some of the results discussed later in this section cannot. 
+
+▶ Theorem 42. Emptiness of sum-AC-GNN in s with tReLU activation is PSpace -complete. 
+
+To prove this, one first observes that for tReLU activation, Lemma 39 still applies, with essentially the same proof. In particular, sum aggregation and tReLU introduce no new denominators beyond those arising from the rational parameters. One can also prove a single exponential bound on the degree of witnessing trees, replacing Lemma 40. In fact, it is shown in [18] that for tReLU activation, the constraints that a particular sequence of embedding vectors ¯ x0, . . . , ¯xk at a vertex v imposes on the successors of v can be expressed by a system of linear inequalities whose variables represent the number of times a sequence of 
+
+k embeddings is realized at a successor or predecessor. A small solution theorem for integer linear constraints then implies that, whenever the system has a solution, it also has one in which only polynomially many variables are nonzero and their values have polynomial bit length. These observations make it possible to adapt the algorithm for max aggregation presented in Section 6.1, which gives the PSpace upper bound. The PSpace lower bound is again by reduction from satisfiability in ML. It is also observed in [18] that if the number of layers is bounded by a constant, then the PSpace upper bound reduces to a coNP -one, and in fact emptiness is coNP -complete. The lower bound is proved by a reduction from 3SAT to nonemptiness, requires only two layers, and is essentially independent of the aggregation function. The same applies to Theorem 41, and also to Theorem 44 below. The authors of [18] also prove decidability for the class of eventually constant activation functions. 1:23 
+
+▶ Theorem 43. For sum-AC-GNN in s with activation functions that are eventually constant and computable, emptiness is decidable. 
+
+This is proved by a (non-polynomial) reduction to satisfiability in the logic Presburger-ML, discussed in Section 4.2.2, extended with backward modalities. The decidability of finite satisfiability in this logic was proved in [15], and it follows from the results in [18] that this problem is PSpace -complete. To enable the reduction, one first shows that with eventually constant activation, on every layer of a sum-AC-GNN only finitely many embedding vectors can be computed, across all input graphs. This is called a finite spectrum in [18], and one may think of it as a (weak) replacement of Lemma 39. The picture changes significantly when we replace truncated ReLU with standard ReLU or other piecewise linear, but unbounded activation functions. Due to the unboundedness, the finite spectrum property fails: already a one-layer sum-AC-GNN can compute the out-degree of a vertex, and thus produce arbitrarily large values. Nevertheless, Benedikt et al. [18] obtain another decidability result. Note that incoming aggregation is not supported. 
+
+▶ Theorem 44. For sum-AC-GNNs with a piecewise linear activation function with rational coefficients, emptiness is coNExpTime -complete. 
+
+The proof again exploits a connection with Presburger arithmetic, but in a rather different way than Theorem 43. Instead of enumerating finitely many possible embedding vectors, the authors describe all possible sequences of embeddings at a vertex by formulas of existential Presburger arithmetic with stars . The star operator describes the closure of a set of integer vectors under finite sums, and can thus be used to capture sum aggregation over arbitrarily many successors. The required formulas can be constructed in polynomial time from the GNN and the nesting depth of stars is bounded by the number of GNN layers. Finite satisfiability of existential Presburger arithmetic with stars is NExpTime -complete, and 
+
+NP -complete if the nesting depth of stars is bounded by a constant [18]. This yields the upper bound in Theorem 44. The lower bound is established by a reduction from finite satisfiability of existential Presburger arithmetic with stars. Extending the GNN model in Theorem 44 with either incoming aggregation or global aggregation leads to undecidability of emptiness. If both are present, then undecidability already arises for truncated ReLU [18]. 
+
+▶ Theorem 45. Emptiness is undecidable for the following classes of GNNs: 
+
+1. sum-AC-GNN in s with ReLU activation; 
+
+2. sum-AC-GNN gs with ReLU activation; 
+
+3. sum-AC-GNN in +gs with truncated ReLU activation. 
+
+The proofs are by reductions from Hilbert’s tenth problem. The basic approach is to represent natural numbers by cardinalities of suitable sets of vertices and to express addition through counting. Multiplication is expressed by enforcing that each of a certain number of vertices has a prescribed number of neighbors, thereby representing a product of two cardinalities. Incoming aggregation and global aggregation provide different ways of checking the conditions needed for such constructions. The recent [17] complements Point 3 by showing that decidability is regained with tReLU activation when every GNN layer aggregates either locally (over successors and possibly predecessors) or globally, but not both. We finally mention that [18] also considers a universal form of emptiness, asking whether there is a finite input graph on which every vertex is accepted. This problem is undecidable in all three settings listed in Theorem 45, while it remains decidable for sum-AC-GNN in swith eventually constant activation functions. 
+
+C M L 1:24 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+# 6.3 Mean Aggregation 
+
+We are not aware of any articles that study emptiness or other static analysis problems for GNNs with mean aggregation. However, the following is a consequence of Theorem 29 and the fact that finite satisfiability for Presburger-ML is PSpace -complete [33]. 
+
+▶ Theorem 46. Emptiness of mean-AC-GNNs with Heaviside activation is decidable. 
+
+# 6.4 Verification 
+
+Verification of GNNs is important for ensuring that their predictions satisfy desired safety and robustness guarantees, see e.g. [120] and the survey [51]. In connection with modal logic, GNN verification has been studied in [98, 27]. We discuss the verification problems considered in those articles and state the obtained results. We follow [98, 27] in defining verification problems for GNNs that deviate from the main model considered in this survey in the following way. Instead of a Π-labeled graph, the input is a pointed directed graph endowed with an embedding λ0 : V G → Qm. The embedding, which should be thought of as a richer set of vertex features than the Boolean features provided by a Π-labeling, is used directly as the initial embedding of the GNN. Let L be a language for defining vertex properties over embedded graphs , that is, directed graphs with an embedding λ : V G → Rm. Further, let G be a class of GNNs. For an L-expression φ, write JφK for the class of pointed embedded graphs that satisfy φ and 
+
+JGK for the class accepted by a GNN G ∈ G. Three natural verification problems, studied in [27], are as follows. 
+
+L-Sufficiency for G. Given a GNN G ∈ G and an L-formula φ, decide whether JφK ⊆ JGK.
+
+L-Necessity for G. Given a GNN G ∈ G and an L-formula φ, decide whether JGK ⊆ JφK.
+
+L-Consistency for G. Given a GNN G ∈ G and an L-formula φ, decide whether JGK ∩ JφK̸ = ∅.We refer to the input φ of the above problems as a specification . These problems are equally meaningful on Π-labeled graphs, and in this case logics such as GML and Presburger-ML are natural choices for L.An additional verification problem is considered in [98]. It relates to the view of a GNN G as transforming an embedded graph G = ( V, E, λ 0) into an embedded graph G(G) = ( V, E, λ L).
+
+Note that this is the setting of the results in Section 3.1. 
+
+L-Verification for G. Given a GNN G ∈ G and L-expressions φ, ψ (the pre- and postcon-dition), decide whether ( G, v ) ∈ JφK implies ( G(G), v ) ∈ JψK for all pointed embedded graphs G and v ∈ V G.The last problem generalizes the first three for many choices of L. Indeed, sufficiency is verification with the specification as precondition and the GNN’s classification condition as postcondition. Necessity is obtained by taking the negations of both conditions, and consistency is the complement of verification with the given specification as precondition and the negation of the classification condition as postcondition. We turn to the results of [98, 27]. They concern quantized GNNs , which use finite arithmetic, such as floating-point and fixed-point arithmetic as discussed in Section 2. In particular, the initial embeddings, the parameters of the GNN, and all intermediate embedding vectors take their values in the finite number system. Their specification languages are closely related to the MPLang family [11] and may be viewed as variants of modal sum logic (MSL) from Section 4.2.2. For an activation function act , we use MSL act to denote the variant of MSL in which formulas and numerical terms are constructed by the grammar 
+
+φ ::= ¬φ | φ ∧ φ | t > c t ::= c | xi | ct | t + t | Σt | act (t),1:25 
+
+where xi denotes the i-th component of the embedding vector at the current vertex. The extension MSL g 
+
+> act
+
+of MSL act additionally has global sum terms Σ g t that correspond to global aggregation in GNNs, interpreted as ∑  
+
+> u∈VG
+
+t(G, u ). If constants in numerical terms are restricted to be from some finite number system and all arithmetic is carried out in that system, we speak of quantized MSL act and MSL g
+
+> act
+
+. We state the following results from [98] and [27] somewhat informally. 
+
+▶ Theorem 47. 1. For quantized sum-AC-GNNs with (t)ReLU activation and for specifications in quantized 
+
+MSL (t)ReLU , sufficiency, necessity, consistency, and verification are PSpace -complete. 
+
+2. For quantized sum-AC-GNN gs with ReLU activation and for specifications in quant-ized MSL g
+
+> ReLU
+
+, sufficiency and necessity are coNExpTime -complete and consistency is 
+
+NExpTime -complete. All upper bounds in fact apply to all activation functions that can be computed in PSpace .
+
+In [98, 27], there is actually a fixed sequence K1, K 2, . . . of finite number systems of bit width 1, 2, . . . , and the bit width is given as an additional input in unary. While the lower bound in Point 1 of Theorem 47 also holds for many fixed finite number systems, the lower bound in Point 2 relies on varying bit width. The proof of the upper bound in Point 2 requires additional assumptions on the finite number system and, notably, does not apply to floating point arithmetic as discussed in Section 2. All upper bounds are proved by translating into the specification logic and solving its finite satisfiability problem. We also remark that, in the general form stated above, the verification problem is in fact considered neither in [98] nor in [27]. Nevertheless, the described results are consequences of the results in these articles. It is interesting to contrast the decidability result in Point 2 of Theorem 47 with the undecidability in the non-quantized setting, as stated by Point 2 of Theorem 45. 
+
+# 7 Explanation and Monotonic GNNs 
+
+As in other areas of machine learning, explaining the predictions of a GNN is an important topic, and several forms of explanation have been proposed. These include small subgraphs that account for a GNN inference, as in GNNExplainer [115], and counterfactual explana-tion, as in CF-GNNExplainer [72]. Given the characterizations of GNNs in terms of logic highlighted in the previous sections, another natural approach is to use logical formulas as explanations. There are at least two natural variants. At the level of an individual inference, suppose that a GNN G accepts a pointed graph ( G, v ). A logical explanation may then be a formula φ that is satisfied at ( G, v ) and provides a sufficient condition for acceptance, in the sense that every pointed graph satisfying φ is also accepted by G. At the level of the entire classifier, one may instead ask for a formula φ that is equivalent to G on all pointed graphs. We refer to these as instance-level and model-level logical explanations , respectively. A potential obstacle to model-level explanations is that, as we have seen, for many GNN variants no logic of the same expressive power is known. One could resort to a strictly more expressive logic. One can also be more modest and only seek sound explanations , meaning a logical formula φ, or a set thereof, such that whenever G, v |= φ, then the GNN accepts (G, v ); cf. the sufficiency problem in Section 6.4. Needless to say, one would then nevertheless want φ to be as informative as possible. A considerable part of the literature on explaining GNNs with logic has concentrated on explanations that take the form of non-recursive Datalog programs, restricted to be tree-shaped [29, 30, 80, 110]. The main reason for this choice appears to be that such 
+
+C M L 1:26 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+programs are considered to be easily comprehensible by a user. Their expressive power is exactly identical to that of the existential fragment ML ∃ of ML in which formulas are formed according to the rule φ, ψ ::= P | φ ∧ ψ | φ ∨ ψ | ♢φ. In this survey, we shall present all results in terms of ML ∃ rather than Datalog. It follows from the results in the previous sections that the expressive power of ML ∃ is much lower than that of standard GNN variants. However, one may still hope that they are useful for sound explanations. This is explored in [80], where sound logical explanations for sum-AC-GNNs with ReLU activation are studied. The GNNs considered have multiple output components, called 
+
+channels , each of which defines a vertex classifier by thresholding. The authors identify a sufficient condition, called unboundedness , for an output channel to admit no satisfiable sound ML ∃ explanation. Remarkably, their experiments show that conventionally trained GNNs often have only unbounded output channels and thus admit no sound ML ∃ explanations whatsoever, even when achieving almost perfect accuracy on data that has been generated so that it is possible to achieve perfect accuracy by an ML ∃ classifier. On the positive side, the authors also identify conditions under which sound explanations can be extracted and demonstrate that modifications to the training procedure can increase their number, albeit at the expense of prediction accuracy. Another approach to guarantee the existence of model-level logical explanations is to restrict the architecture of GNNs. 4 This has motivated the study of monotonic GNNs. Intuitively, monotonicity means that a positive prediction cannot become negative when edges or vertex labels are added to the input graph, possibly together with new vertices. In other words, the predictions of monontonic GNNs should be preserved under injective homomorphisms. The injectivity requirement is needed for sum aggregation, which can distinguish the number of successors. For max aggregation, preservation holds even under arbitrary homomorphisms. A natural way to ensure this behaviour is as follows [29, 30, 31]. A monotonic GNN is a GNN that uses max or sum aggregation, nonnegative weights in the FNNs representing combination functions, nondecreasing activation functions with nonnegative range, such as (t)ReLU, and a nondecreasing threshold classifier. Note that all embeddings computed by such a GNN are nonnegative, so adding neighbors cannot decrease the result of sum and max aggregation. Let GML ∃ denote the extension of ML ∃ with graded modalities ♢≥k. The following summarizes results from [29, 30, 110]. 
+
+▶ Theorem 48. 1. ML ∃ = monotonic max-AC-GNNs with (t)ReLU activation. 
+
+2. GML ∃ = monotonic sum-AC-GNNs with (t)ReLU activation. 
+
+Thus, every monotonic GNN admits a model-level logical explanation that is not only sound, but also complete. There is a small caveat regarding Point 2 of Theorem 48: with ReLU activation, the “ ⊆” direction fails for the threshold classifiers assumed in this survey and instead requires a classifier that may test a conjunction of thresholds on different components of the final embedding [110]. The correspondence with logic is constructive: given a monotonic GNN, an equivalent logical explanation can be effectively extracted [29, 30, 31]. The basic approach is to enumerate candidate formulas and test whether they are sound explanations. For max aggregation, soundness can be checked by evaluating the GNN on a small graph representing the candidate formula, exploiting preservation under homomorphisms [29]. The situation is  
+
+> 4Much of the literature surveyed below is concerned with link prediction in knowledge graphs. However, the results also apply to vertex classification, and we focus on this task for uniformity.
+
+1:27 
+
+considerably more complicated for sum aggregation since arbitrarily many neighbors may contribute to the computation. It is shown in [30], however, that there is a computable bound on the number of neighbors that need to be considered. For obtaining a complete model-level explanation, a sufficiently rich collection of sound explanations may be combined by disjunction. In fact, the theoretical constructions establish bounds on the size and shape of the sound explanations to be considered. In practice, however, this is hardly feasible and working with sound but incomplete explanations is more realistic. Indeed, experiments show that restricting extraction to short sound explanations can account for a large proportion of predictions on benchmark datasets, in particular for max aggregation [29, 31]. An approach to instance-level explanation for monotonic max- and sum-AC-GNNs (and a combination of max and sum) was developed in [31]. The basic idea is to identify a small part of the input graph that suffices for acceptance, working backwards through the GNN computation, and to describe this part using a logical formula. For max aggregation, it suffices to retain successors that attain the relevant maxima in components of embedding vectors. For sum aggregation, sufficiently many contributing successors must be retained. The approach can be adapted to non-monotonic GNNs in the case of max aggregation [28]. It is shown experimentally in [28] that instance-level explanations for non-monotonic max-GNNs are practically more feasible than model-level explanations. The authors of [81] study explanation for mean-AC-GNNs with nonnegative weights, both on the model- and on the instance-level. Such GNNs are not monotonic: for instance, the non-monotonic (and non-first-order) property there is at least one successor and at least half of the successors satisfy P is still expressible. For model-level explanations, they observe that GML ∃-explanations are nearly trivialized: for every sound GML ∃-explanation φ of a mean-AC-GNN with non-negative weights, there is a finite set S of GML ∃-formulas of the simple form ψ ∧ P1 ∧ · · · ∧ Pk with ψ ∈ { true , ♢true } such that φ implies ∨ S and every formula in S is a sound explanation. They also show that, on the instance level, explanations are always possible in terms of GML-formulas. More precisely, they use formulas built according to the rule φ, ψ ::= true | Pi | φ ∧ ψ | ♢(ψ1, . . . , ψ n) ∧ ♢≤mtrue where m ≥ n and 
+
+G, v |= ♢(ψ1, . . . , ψ n) if there are distinct ( v, u 1), . . . , (v, u n) ∈ EG such that G, u i |= ψi for 1 ≤ i ≤ n. The operator ♢(ψ1, . . . , ψ n) is expressible in GML [8]. We also mention here the results in [109, 110] which, while not directly concerned with explanation, are partly inspired by the work discussed above. The authors show that for vertex properties definable by a (not necessarily monotonic) GNN, of the very general form introduced in Section 2, preservation under embeddings, injective homomorphisms, and homomorphisms corresponds precisely to definability in GML ∃,¬, GML ∃, and ML ∃,respectively, where GML ∃,¬ extends GML ∃ with negated propositional letters. This provides a semantic counterpart to Theorem 48. An approach to obtaining explainable logical classifiers in the context of GNNs is pursued in [88]. The authors consider graph classification rather than vertex classification, and work on undirected graphs. They use a GNN G trained on a set E of example graphs to guide the learning of an interpretable logical classifier from E. The classifier is not required to be equivalent to G, or even sound for G. They consider two GNN architectures, GINs and GCNs [113, 63]. The article introduces iterated decision trees (IDTs), which represent formulas in a modal counting logic EMLC that has the same expressive power as C2,restricted to unary formulas. For GCNs, EMLC is further extended with relative counting modalities. Every learned IDT can be translated into an equivalent formula of extended EMLC. Experiments show that the resulting logical classifiers can achieve comparable or even higher prediction accuracy than the original GNN while remaining relatively succinct. 
+
+C M L 1:28 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+Another approach is pursued by Ragno et al. [89]. The authors introduce a GNN architecture designed so that a model-level logical explanation in the form of a GML formula can be read off from the weights learned during training. Their GNNs use sum aggregation and combination functions with nonnegative weights. A central idea is to apply a threshold at every layer, much like the classification function in the GNN model considered in this survey, so that each component of a vertex embedding can be interpreted as the truth value of a GML formula. To preserve differentiability during training, however, these thresholds are implemented only approximately. 
+
+# 8 Transformers 
+
+Since Vaswani et al. [108] have demonstrated the effectiveness of attention for capturing long-range dependencies in sequential data, transformers have emerged as one of the most influential architectures in modern artificial intelligence. Similarly to graph neural networks, their expressive power has been analyzed via logical characterizations. In this section, we survey the related literature. We begin with transformers as recognizers of languages over strings and review their connections to first-order and temporal logic. Then, we move from strings to graphs and consider graph transformers and their logical characterizations. 
+
+# 8.1 The Transformer Architecture 
+
+We define transformers in the way commonly used when studying logical characterizations. With S+, we denote the set of nonempty sequences of elements of the set S. We write 
+
+f : S+ →sq T + to indicate that f is a function from S+ to T + that preserves the length of sequences. If ¯ x is an embedding vector, then ¯ xi denotes its ith entry. Similarly, Mij denotes the element on the ith row and jth column of a matrix M .Let d, dk and dv be positive integers. A self-attention head H is a tuple ( α, W Q, W K , W V )where α : R+ →sq R+ is an attention function and WQ, WK and WV are the query , key 
+
+and value matrices with dimensions d × dk for the former two and d × dv for the third. The attention head takes as input an n × d-matrix X, for any n, and outputs the n × dv -matrix 
+
+α
+
+( (XW Q)( XW K )T
+
+√dk
+
+)
+
+(XW V ),
+
+where α is applied to each row separately. Several variants of the self-attention head exist, mainly relating to the choice of α:
+
+Soft attention means 
+
+α(¯ x) := softmax(¯ x) = exi−b¯x
+
+∑|¯x| 
+
+> j=1
+
+exj −b¯x
+
+where b¯x := max {x1, . . . , x |¯x|}.
+
+Unique-hard attention , in the leftmost version, means 
+
+α(¯ x)i := UH(¯ x)i =
+
+{1 if i = min( I¯x)0 otherwise where I¯x = { i | ¯xi = max(¯ x) }.
+
+The rightmost version uses max instead of min .
+
+Average-hard attention means 
+
+α(¯ x)i := AH(¯ x)i =
+
+
+
+1
+
+| I ¯x | if i ∈ I ¯x
+
+0 otherwise .1:29 
+
+Future masked soft attention means 
+
+α(¯ x) := softmax 
+
+(
+
+mask 
+
+( (XW Q)( XW K )T
+
+√dk
+
+)) 
+
+(XW V ),
+
+where softmax is applied row-wise and mask( S)ij = −∞ if j ≥ i and mask( S)) ij = Sij 
+
+otherwise. If softmax is applied to a vector with all entries being −∞ , then the output is defined as the corresponding vector of zeros. The same convention applies to UH. An attention block is an ordered collection of attention heads. An input to an attention block is an n×d-matrix. This input is given to all the attention heads in the block (substituted for X in the above formulas), and each of them outputs an n × dv -matrix. The output is an 
+
+n × d-matrix M , defined as the product U · V where U is the horizontal concatenation of the output matrices of the ℓ attention heads, thus of dimension n × (ℓd v ), and V is a matrix of dimension ( ℓd v ) × d.A decoder transformer is built from the following components. The input is a sequence of embedding vectors of dimension d. Computation can be started from a sequence of symbols (or “tokens”) as well, but these are only used in the beginning to obtain embedding vectors. These are passed through an alternating sequence of attention blocks and feedforward neural networks, beginning with an attention block and ending with a feedforward neural network. FNNs map matrices to matrices as they are applied row-wise. Each attention block and each FNN has a so-called residual connection which means that its input and output are added together, producing the actual output. The final output is a matrix which is then multiplied by a fixed weight matrix. The last row of the resulting matrix is fed to softmax, which outputs a probability distribution over output tokens. 
+
+# 8.2 Hard-Attention Transformers and LTL 
+
+To enable comparison to logic, we assume the input to a transformer to be a word graph ,i.e., a Π-labeled graph that takes the form of a directed path and in which every vertex is labeled by precisely one symbol from Π. To compare transformers and logic, one has to decide how transformers should be used as acceptors. One approach is to let H ∈ Rn×d be the output of its last layer and fix a vector ¯ a ∈ Rd. We compute z = H¯a and accept the input word if and only if zn ≥ 0. The final softmax used to produce a probability distribution over output tokens is omitted. This approach is adopted in [114] by Yang, Chiang and Angluin who prove the following theorem. Here, LTL refers to the version of linear temporal logic in which the temporal operators are strict until and since, and formulas are evaluated at the last position of the input word. 
+
+▶ Theorem 49 (Yang–Chiang–Angluin [114]) . Future-masked rightmost unique-hard attention transformers recognize exactly the same languages as linear temporal logic LTL. 
+
+The above theorem implies that future-masked rightmost unique-hard attention trans-formers have exactly the expressive power of first-order logic, and therefore recognize precisely the star-free languages. This follows essentially from the classical results from [76] and [60]. For further results on the expressive power of transformers as formal-language recognizers, including connections to logic, see [14, 52, 53, 59]. A survey is provided in [104]. The preceding characterization concerns transformers with a fixed number of layers, evaluated once on the input word. Pérez, Marinković, and Barceló [86] study a different computation model in which an encoder first processes the input word and then a decoder is applied repeatedly. Each time, it receives the growing sequence of previously generated 
+
+C M L 1:30 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+vectors and produces one additional vector. The number of decoding steps is unbounded, and the input is accepted if a generated vector reaches a designated accepting set. With average-hard attention and a certain kind of positional encoding, this model can simulate Turing machines. Note that recurrence enters through repeated decoding, while the decoder itself has a fixed finite number of layers. 
+
+# 8.3 Graph Transformers 
+
+We next consider graph transformers, that is, transformer architectures that run on Π-labeled graphs rather than on strings. In their most basic form, graph transformers (GTs) completely ignore the edges of the graph and only attend globally to vertices. Since this is a rather restricted model, it is usually complemented with positional encodings. This means that structural information is added to the input graph before running the GT, typically as additional features on vertices or on pairs of vertices [19, 38]. Among others, popular forms of positional encoding include Laplacian eigenvector coordinates and random-walk return probabilities for different walk lengths [34, 35]. It is also possible to combine graph transformers with message passing in the style of GNNs, arriving at so-called GPS-networks [90, 95]. 5 We are not aware that the expressive power of GTs or GPS-networks with positional encodings has been analyzed in terms of logic and therefore concentrate on the pure case without such encodings. Recall that, throughout this survey, GML g denotes GML with global counting modalities. In this section, we slightly deviate from this convention, referring to the same logic as GML gc 
+
+and writing GML gnc for GML with non-counting global modalities. Likewise, PL gc and PL gnc 
+
+denote the modal logics whose only modalities are the counting global modality and the non-counting global modality, respectively. PL gc is also known as counting propositional logic in [58], where it is considered on the level of graphs rather than vertices. A graph transformer (GT) of dimension d is a tuple T = ( P, L 1, . . . , L k, C ), where 
+
+P is an FNN of type R|Π| → Rd, each Li is a GT-layer consisting of an attention block with unmasked soft attention or average hard attention followed by an FNN, with residual connections as described above, and C is a function Rd → { 0, 1} represented by an FNN whose final classification function is Heaviside. Let G be a Π-labeled graph given as an input to T . Starting from the initial embedding λπ defined in the preliminaries, we obtain a matrix H(0) by setting H(0)  
+
+> v
+
+= P (λπ (v)) for every vertex v ∈ V G. We then successively apply the GT-layers, defining H(i) = Li(H(i−1) ) for 1 ≤ i ≤ k. Each matrix H(i) has dimension 
+
+|V G| × d, with one row per vertex. The GT assigns to each vertex v ∈ V G the Boolean value 
+
+T (G, v ) = C(H(k) 
+
+> v
+
+). We say that T accepts (G, v ) if T (G, v ) = 1, and rejects it otherwise. A GPS-network of dimension d is defined like a GT, except that each Li is now a 
+
+GPS-layer that combines an attention block with the aggregation and combination functions of an AC-GNN. Unless stated otherwise, we assume that GPS-networks use sum aggregation in their AC-GNN components. More precisely, let G be a Π-labeled graph and let H be a |V G| × d matrix with rows Hv , for v ∈ V G. A GPS-layer processes H in two parallel branches. The first applies an attention block to H, while the second computes, for each vertex v, the vector com (Hv , agg ({{ Hu | u ∈ N out  
+
+> G
+
+(v)}} )). The two branches produce matrices of the same dimension as H, which are added and then passed through an FNN, applied row-wise. Residual connections are used as described above. The output is again a |V G| × d
+
+matrix. The semantics of GPS-networks is defined as for GTs, except that the GPS-layers  
+
+> 5GPS stands for general, powerful, and scalable.
+
+1:31 
+
+additionally depend on the edge relation of the input graph. The following results from [3] characterize graph transformers and GPS-networks relative to first-order logic. 
+
+▶ Theorem 50. With Heaviside activation, 
+
+1. PL gnc = FO ∩ GT with soft-attention or average hard-attention; 
+
+2. GML gnc = FO ∩ GPS-networks with soft-attention or average hard-attention. 
+
+We remark that, technically, there is a strong connection to mean aggregation, which can be expressed by an attention block with soft-attention or average hard-attention. Conversely, such blocks are invariant under uniform duplication of the vertices in the input graph, cf. the discussion of uniform duplication in Section 4.3. Similarly to GNNs, also GTs and GPS-networks can be defined based on floating point numbers. The definitions remain unchanged, except that the numbers and all arithmetic operations are now taken from the chosen floating-point system. As for GNNs, we indicate floating-point arithmetic with [ F ]. We remark that the following results use a floating-point system that differs slightly from the one introduced in Section 2. In particular, it includes the special values + ∞, −∞ , and NaN (“not a number”). Moreover, arithmetic results are rounded to the nearest representable value. If two representable values are equally close, the one whose binary representation has an even significand is chosen. 
+
+▶ Theorem 51. With ReLU activation, 
+
+1. PL gc = GT[F] with soft-attention or average hard-attention; 
+
+2. GML gc = GPS-networks[F] with soft-attention or average hard-attention. 
+
+The transition from reals to floating point numbers thus has a remarkable effect on expressive power, only partially visible in Theorems 50 and 51 because the former is relative to FO. Over the reals, GTs and GPS-networks can express relative counting properties, such as at least half of all vertices are labeled P , but cannot express absolute global counting. With floating point numbers, the situation is reversed: absolute global counting becomes possible, exploiting underflow effects, while relative counting is lost. Consequently, the expressive power of the two models is incomparable. 
+
+# 9 Beyond One-Dimensional Weisfeiler–Leman 
+
+Theorem 1 reveals a fundamental limitation of GNNs: they only see the tree-like unfolding of a graph around a vertex, but cannot detect cyclic subgraphs. As a simple example, let G1
+
+and G2 be directed cycles of different lengths, and let vi be any vertex of Gi, for i ∈ { 1, 2}.Assuming that all vertices carry the same labels, color refinement assigns the same color to 
+
+v1 and v2 in every round, and consequently no GNN can distinguish ( G1, v 1) from ( G2, v 2). Thus, GNNs cannot express, for instance, the vertex lies on a directed triangle .This striking limitation has motivated an extensive literature on more powerful GNN variants that go beyond the expressive power of 1-WL. Prominent approaches include higher-order GNNs, which lift message passing from individual vertices to sets of vertices [79]; subgraph GNNs, which apply message passing to suitably chosen subgraphs [118, 39, 117], sometimes after individualizing one or more vertices [116, 103], and architectures that enrich vertices with information about the occurrence of fixed graph patterns, for example in the form of homomorphism counts [12, 24, 74]; see also the survey [78]. While all these approaches substantially modify the GNN architecture, another, remarkably simple approach to increasing the expressive power of GNNs is to retain their architecture but use randomness for determining the initial embedding [1]. In fact, random initialization breaks the 1-WL 
+
+C M L 1:32 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+barrier very substantially: on graphs of bounded size, GNNs with random initial vertex features are universal and can thus, with arbitrarily high probability, distinguish any two non-isomorphic graphs [1]. In this section, we discuss approaches that have a close connection to logic, especially to modal logic. 
+
+# 9.1 Higher-Order GNNs 
+
+One of the earliest systematic approaches to overcoming the 1-WL barrier is due to Morris et al. [79]. They introduce k-dimensional GNNs, or k-GNNs, inspired by the k-dimensional Weisfeiler–Leman algorithm. The basic idea is to associate embedding vectors no longer with individual vertices, but with configurations of k vertices. In the concrete model of [79], these configurations are k-element sets S ⊆ V G, from now on called k-sets. The initial embedding of such a set records the isomorphism type of the Π-labeled subgraph induced by S. Message passing is then lifted from vertices to k-sets. Two k-sets S, T are considered neighbors if they differ in exactly one vertex, that is, if |S ∩ T | = k − 1. One may or may not demand that the vertex that is removed and the vertex that replaces it are adjacent in the input graph, which corresponds to admitting or not admitting global aggregation. Higher-order GNNs connect to the counting first-order logics Ck whose relation to Weisfeiler–Leman is discussed in Section 3.1. Note, however, that the k-GNNs of [79] corres-pond to a set-based variant of k-WL for reasons of scalability while the exact correspondence with Ck+1 refers to the standard tuple-based version of k-WL. Increasing k clearly yields ac-cess to increasingly rich graph structure. At the extreme, the entire graph can be represented at once and the initial type determines the graph up to isomorphism. The price paid for this expressive power concerns the complexity of GNN evaluation. An n-vertex graph has Θ( nk)
+
+k-element subsets, and an embedding has to be maintained for each of them. Moreover, each such set has k(n − k) neighbors obtained by replacing one of its vertices, resulting in up to Θ( nk+1 ) message interactions per layer. Since graphs encountered in applications can be large, however, even quadratic time and space consumption can be prohibitive. This has motivated several more economical approaches to surpassing the 1-WL barrier. 
+
+# 9.2 Hierarchical Ego-GNNs and Hybrid Logic 
+
+Hierarchical ego-GNNs (HE-GNNs), introduced by Soeteman and ten Cate [103], are inspired by the individualization-refinement paradigm used by graph isomorphism solvers, where vertex individualization is alternated with a refinement procedure such as color refinement [75]. Here, individualizing a vertex means to assign it a fresh label to make it distinguishable from all other vertices. HE-GNNs transfer this idea to GNNs: when computing the embedding of a vertex v, one may first individualize v and run another GNN on the resulting labeled graph; that GNN may in turn individualize another vertex and run yet another GNN, and so on. The maximum number of such successive individualizations is the nesting depth 
+
+of the HE-GNN. The results of [103] are formulated for finite undirected Π-labeled graphs without self-loops, so we tacitly assume this setting throughout this subsection. An HE-GNN of nesting depth 0 is simply an ordinary AC-GNN. For d > 0, an HE-GNN 
+
+A = ( B, C) of nesting depth d consists of an HE-GNN B of nesting depth d − 1 and an ordinary AC-GNN C. When A receives as input an embedded graph ( G, λ ), it individualizes each vertex v, separately, by extending λ with one additional coordinate, set to 1 at v
+
+and to 0 at all other vertices, and runs B on the extended embedding λv . After this has been done for every vertex v, the original embedding λ is extended with the results, that is, a new embedding λ′ is constructed by extending λ(v) with B(G, λ v )( v) as additional 1:33 
+
+coordinates, at each vertex v. Then, C is run to determine the output embedding of A, thus 
+
+A(G, λ ) = C(G, λ ′). After this, vertex classification may take place. Increasing the nesting depth yields an infinite hierarchy of increasingly expressive models, and HE-GNNs of level d
+
+are able to separate vertices in graphs of size d up to isomorphism. HE-GNNs are related to graded hybrid logic . More precisely, GML( ↓) extends GML with state variables x, y, . . . and the operator ↓x.φ . The binder ↓ binds x to the current vertex, that is, x is interpreted as a fresh propositional letter that is true precisely at the current vertex. We consider only formulas without free state variables. For example, ↓x. ♢♢♢ x
+
+expresses that the vertex lies on a triangle . We write GML( ↓d) for the fragment in which binders are nested at most d levels deep. Analogously, HE-GNN d denotes HE-GNNs of nesting depth at most d. The following is proved in [103]. 
+
+▶ Theorem 52. Let d ≥ 0.
+
+1. GML (↓d) ⊆ sum-HE-GNN d with ReLU activation; 
+
+2. GML (↓d) ⊇ HE-GNN d on graphs of bounded degree. 
+
+The number of embedded graphs considered during a run of an HE-GNN of nesting depth 
+
+d on a graph G with |V G| = n vertices is O(nd). Since these graphs can be constructed sequentially, the number of embedding vectors that need to be stored at any given time is only ( d + 1) n. The authors of [103] also propose a variant in which individualized graphs are restricted to subgraphs of a fixed radius around the individualized vertex, thus reducing their size and number, and also identify a corresponding version of GML( ↓). The hierarchy defined by HE-GNNs differs from that defined by higher-order GNNs, although there are connections. If an HE-GNN of nesting depth d classifies one of two pointed graphs positively and the other negatively, then some ( d + 2)-GNN does so as well, although it need not define the same vertex classifier. This bound is tight: for every d, there are two pointed graphs that are classified differently by some HE-GNN of nesting depth d,but identically by every ( d + 1)-GNN. 
+
+# 9.3 Deep Homomorphism Networks and Homomorphism Modal Logic 
+
+Another approach to surpassing the expressive power of ordinary GNNs is to replace edge-based message passing with message passing along more complex graph patterns. This idea underlies deep homomorphism networks (DHNs) , introduced by Maehara and NT [74]. Rather than aggregating only over the neighbors of a vertex, a DHN fixes a finite collection of rooted pattern graphs and aggregates over all homomorphisms from these graphs into the input graph. In this way, patterns such as triangles and cycles can be detected directly. In contrast to approaches that use homomorphism counts only as additional initial vertex features [12], DHNs apply pattern-based aggregation in every layer, allowing the information obtained from different patterns to interact across layers. We briefly describe the model. A homomorphism from a pointed Π-labeled graph ( P, u )to a pointed Π-labeled graph ( G, v ) is a homomorphism h from P to G that maps u to v. A 
+
+homomorphism query consists of a pointed graph ( P, u ) called a pattern and, for every 
+
+u ∈ V P , a transformation function μu : Rd → Rd′
+
+. Applied to an embedded graph ( G, λ ), at every vertex v the homomorphism query computes 
+
+agg ({{ ∏ 
+
+> w∈VP
+
+μw(λ(h(w))) | h a homomorphism from ( P, u ) to ( G, v )}}) ,
+
+where the product is component-wise and agg plays the role of the aggregation function of a GNN, being for example max, sum, or mean. A DHN layer evaluates finitely many such 
+
+C M L 1:34 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+queries at every vertex and feeds the result into a combination function. Like GNNs, a DHN consists of a finite number of layers and finally applies a classification function. Ordinary GNN behaviour can be recovered by using two patterns: an isolated vertex with identity transformation and a single edge with constant 1 transformation at the source and identity transformation at the target vertex. Like combination functions, transformation functions are represented by FNNs whose weights are subject to learning. In [101], Schönherr et al. link DHNs to the unary negation fragment of first-order logic with counting quantifiers (UNFOC) and related modal logics. Here, we concentrate on the latter. The formulas of graded homomorphism modal logic (GHML) are generated by 
+
+φ(x) ::= ¬φ(x) | φ(x) ∨ ψ(x) | ∃ ≥k1 y1 · · · ∃ ≥km ym
+
+∨
+
+> 1≤i≤ℓ
+
+ϑi(x, y 1, . . . , y m),
+
+where each ϑi is a conjunction of edge atoms E(z1, z 2), vertex label atoms P (z), and unary GHML formulas ψ(z) where z, z 1, z 2 are among the variables in x, ¯y. Note that, up to the formulas ψ(z), we may view every conjunction ϑi as a conjunctive query with answer variable x and existentially quantified variables y1, . . . , y m, or equivalently as a graph pattern annotated with unary GHML formulas. For instance, 
+
+(∃≥1y ∃≥2z (E(x, y ) ∧ E(y, z ) ∧ E(z, x )) ) ∨ (∃≥2y ∃≥1z (E(x, y ) ∧ E(y, z ) ∧ E(z, x )) )
+
+expresses that the vertex lies on at least two triangles . Homomorphism modal logic (HML) is GHML with the additional restriction that all counts ki must be 1, and ℓ = 1. GHML has the same expressive power as UNFOC [101] while HML is a known normal form for UNFO without counting quantifiers [105]. A pattern is connected if its underlying graph is connected and a homomorphism query or DHN is connected if all patterns that it uses are connected. A GHML formula is connected if in every subformula involving counting quantifiers, each conjunction ϑi
+
+contains an edge atom involving the free variable x and the graph described by its edge atoms is connected. The following is proved in [101]. 
+
+▶ Theorem 53. 1. GHML ⊆ sum-DHN with (t)ReLU activation; 
+
+2. connected GHML ⊇ connected sum-DHN on graphs of bounded degree; 
+
+3. HML = max-DHN. 
+
+The use of connectedness in Point 2 is necessary since disconnected sum-DHNs can express properties not expressible in GHML such as at least half of the vertices in the graph satisfy P1.In addition, mean-DHNs can be linked to an extension of HML with ratio quantifiers, cf. ratio modal logic in Section 4.3. We refrain from giving details. Remember from Section 4.4 that a counterpart of Theorem 13 had failed for GNNs with global aggregation, that is, even when restricted to FO the expressive power of GNNs with global aggregation goes beyond that of its natural modal logic companion GML g. A similar effect can be observed for connected (!) DHNs [101]. Consider the vertex property local transitivity , expressed by the FO formula ∀u1∀u2 E(v, u 1) ∧ E(u1, u 2) ⇒ E(v, u 2). This property is not expressible in GHML or UNFOC, yet it is easily expressible as a connected sum-DHN: at each vertex, count the number of outgoing length 2 paths as well as the number of such paths whose endpoint is reachable in one step from the current vertex and check that the counts are identical. This raises the question whether there is a more expressive logic that falls within sum-DHN ∩ FO. Indeed, there is: embedding modal logic (EML) is obtained from HML by 1:35 
+
+additionally admitting negated edge atoms and inequalities inside pattern formulas. EML has the same expressive power as the unary quantifier alternation fragment UQAFO of first-order logic introduced in [101], in which quantifier alternation is permitted only through subformulas with at most one free variable. Since UQAFO includes inequality, it can express counting quantifiers. The results of [101] yield the strict hierarchy GHML = UNFOC ⊊ UQAFO = EML = max-DEN ⊊ sum-DEN = sum-DHN where DENs are defined like DHNs except that homomorphisms are replaced with embeddings, that is, homomorphisms that are induced subgraph isomorphisms into their image. Thus EML and UQAFO, both fragments of FO, provide a strictly stronger lower bound on the expressive power of sum-DHNs than GHML and UNFOC. Another pattern-based extension of GNNs closely related to DHNs is proposed in [73]. The authors introduce template GNNs (T -GNNs), which aggregate over injective homomorphisms from a set of rooted graph templates T that may specify both edges and non-edges. Every finite collection T of templates gives rise to a graded template modal logic GML( T ), which may be viewed as a variant of GHML in which all existentially quantified subformulas must realize patterns from T . It is proved that for all finite template sets T , GML( T ) has exactly the same expressive power as T -GNNs with bounded aggregation , cf. Section 4.2.1. Corresponding characterizations in terms of suitably adapted notions of bisimulation and Weisfeiler–Leman tests are also established. 
+
+# 10 Further Connections 
+
+There are a few relevant results that have not found a natural place in the preceding sections, so we would like to mention them here. One is due to Grohe and Rosenbluth [50], who study a GNN model with targeted messages. This means that the contribution of a successor to the aggregation may depend on the embeddings of both the successor and the current vertex, combined via an additional learnable function. On the logical side, this corresponds to passing from the modal to the guarded fragment of first-order logic with counting. A related result of Grohe [49] characterizes the non-uniform expressive power of bounded-depth GNN families with polynomially bounded weights in terms of MFO+C for the GNN model in this survey, and in terms of its guarded extension GFO+C for GNNs with targeted messages. In both cases, the logics are extended with built-in numerical relations to account for non-uniformity. Another variation is studied by Barceló et al. [9], who study edge-based GNNs (EB-GNNs) that maintain embeddings of edges rather than vertices and aggregate information from incident edges and triangles. They show that, on undirected graphs, these GNNs have the same graph-distinguishing power as a three-variable fragment of clique-based first-order logic with counting (CFOC 3), strictly between C2 and C3 in distinguishing power. Soeteman et al. [102] study GNNs whose input includes unique identifiers for the vertices, but whose predictions are required to be independent of the particular identifiers used. They investigate the expressive power of such key-invariant GNNs with max and sum aggregation, establishing connections to modal logic and order-invariant first-order logic with counting. 
+
+References    
+
+> 1Ralph Abboud, İsmail İlkan Ceylan, Martin Grohe, and Thomas Lukasiewicz. The surprising power of graph neural networks with random node initialization. In Proc. of IJCAI , pages 2112–2118, 2021. doi:10.24963/ijcai.2021/291 .
+
+C M L 1:36 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+2 Veeti Ahvonen, Maurice Funk, Damian Heiman, Antti Kuusisto, and Carsten Lutz. Expressive power of graph transformers via logic. CoRR , abs/2508.01067, 2025. doi:10.48550/ARXIV. 2508.01067 .
+
+3 Veeti Ahvonen, Maurice Funk, Damian Heiman, Antti Kuusisto, and Carsten Lutz. Expressive power of graph transformers via logic. In Proc. of AAAI , pages 19569–19579, 2026. doi: 10.1609/aaai.v40i24.39036 .
+
+4 Veeti Ahvonen, Damian Heiman, Antti Kuusisto, and Carsten Lutz. Logical characterizations of recurrent graph neural networks with reals and floats. In Proc. of NeurIPS , pages 104205– 104249, 2024. doi:10.52202/079017-3311 .
+
+5 Veeti Ahvonen, Damian Heiman, Antti Kuusisto, and Carsten Lutz. Logical characterizations of recurrent graph neural networks with reals and floats. CoRR , abs/2405.14606, 2024. 
+
+doi:10.48550/arXiv.2405.14606 .
+
+6 Uri Alon and Eran Yahav. On the bottleneck of graph neural networks and its practical implications. In Proc. of ICLR , 2021. 
+
+7 Raman Arora, Amitabh Basu, Poorya Mianjy, and Anirbit Mukherjee. Understanding deep neural networks with rectified linear units. In Proc. of ICLR . OpenReview.net, 2018. 
+
+8 Franz Baader, Eldar Karabaev, Carsten Lutz, and Manfred Theißen. A new n-ary existential quantifier in description logics. In Ulrich Furbach, editor, Proc. of KI , volume 3698 of Lecture Notes in Computer Science (LNCS) , pages 18–33. Springer, 2005. doi:10.1007/11551263_4 .
+
+9 Paablo Barceló, Fabian Jogl, Alexander Kozachinskiy, Matthias Lanzinger, Stefan Neumann, and Cristóbal Rojas. Message passing on the edge: Towards scalable and expressive GNNs. In 
+
+Proc. of ICML , volume 306 of Proceedings of Machine Learning Research , pages 6656–6681, 2026. 
+
+10 Pablo Barceló, Floris Geerts, Matthias Lanzinger, Klara Pakhomenko, and Jan Van den Bussche. The boolean power of relu. CoRR , abs/2608.12617, 2026. arXiv:2608.12617 ,
+
+doi:10.48550/ARXIV.2608.12617 .
+
+11 Pablo Barceló, Floris Geerts, Matthias Lanzinger, Klara Pakhomenko, and Jan Van den Bussche. A logical view of GNN-style computation and the role of activation functions. Proc. of the ACM on Management of Data , 4(2):118:1–118:19, 2026. doi:10.1145/3801914 .
+
+12 Pablo Barceló, Floris Geerts, Juan L. Reutter, and Maksimilian Ryschkov. Graph neural networks with local graph parameters. In Proc. of NeurIPS , pages 25280–25293, 2021. 
+
+13 Pablo Barceló, Egor V. Kostylev, Mikaël Monet, Jorge Pérez, Juan L. Reutter, and Juan Pablo Silva. The logical expressiveness of graph neural networks. In Proc. of ICLR , 2020. 
+
+14 Pablo Barceló, Alexander Kozachinskiy, Anthony Widjaja Lin, and Vladimir Podolskii. Logical languages accepted by transformer encoders with hard attention. In Proc. of ICLR , pages 22077–22087, 2024. 
+
+15 Bartosz Bednarczyk, Maja Orlowska, Anna Pacanowska, and Tony Tan. On classical decidable logics extended with percentage quantifiers and arithmetics. In Proc. of FSTTCS , volume 213 of Leibniz International Proceedings in Informatics (LIPIcs) , pages 36:1–36:15, 2021. 
+
+doi:10.4230/LIPIcs.FSTTCS.2021.36 .
+
+16 Lev Beklemishev, Johan van Benthem, Patrick Blackburn, Balder ten Cate, Wesley Holliday, Fenrong Liu, and Frank Wolter, editors. Contemporary Modal Logic . Amsterdam University Press / Central European University Press, forthcoming. URL: https://modallogictoday. github.io/ .
+
+17 Michael Benedikt, Chia-Hsuan Lu, Alex Perry, and Tony Tan. Deciding two-variable logic with global and local presburger quantification, 2026. arXiv:2610.39108 , doi:10.48550/arXiv. 2610.39108 .
+
+18 Michael Benedikt, Chia-Hsuan Lu, and Tony Tan. Decidability of graph neural networks via logical characterizations. ACM Transactions on Computational Logic , 27(2):13:1–13:65, 2026. 
+
+doi:10.1145/3800944 .1:37 
+
+19 Mitchell Black, Zhengchao Wan, Gal Mishne, Amir Nayyeri, and Yusu Wang. Comparing graph transformers via positional encodings. In Proc. of ICML , volume 235 of Proceedings of Machine Learning Research , pages 4103–4139. PMLR, 2024. 
+
+20 Patrick Blackburn, Maarten de Rijke, and Yde Venema. Modal Logic , volume 53 of Cambridge Tracts in Theoretical Computer Science . Cambridge University Press, 2001. doi:10.1017/ CBO9781107050884 .
+
+21 Jeroen Bollen, Jan Van den Bussche, Stijn Vansummeren, and Jonni Virtema. Halting recurrent GNNs and the graded μ-calculus. In Proc. of KR , pages 175–184, 2025. doi: 10.24963/kr.2025/18 .
+
+22 Jeroen Bollen and Stijn Vansummeren. On halting vs converging in recurrent graph neural networks. CoRR , abs/2604.25551, 2026. arXiv:2604.25551 , doi:10.48550/ARXIV.2604. 25551 .
+
+23 Piero A. Bonatti, Carsten Lutz, Aniello Murano, and Moshe Y. Vardi. The complexity of enriched mu-calculi. Logical Methods in Computer Science , 4(3):11:1–11:27, 2008. doi: 10.2168/LMCS-4(3:11)2008 .
+
+24 Giorgos Bouritsas, Fabrizio Frasca, Stefanos Zafeiriou, and Michael M. Bronstein. Improving graph neural network expressivity via subgraph isomorphism counting. IEEE Transactions on Pattern Analysis and Machine Intelligence , 45(1):657–668, 2023. doi:10.1109/TPAMI.2022. 3154319 .
+
+25 César Bravo, Alexander Kozachinskiy, and Cristobal Rojas. On dimensionality of feature vectors in mpnns. In Proc. of ICML , volume 235 of Proceedings of Machine Learning Research ,pages 4472–4481. PMLR / OpenReview.net, 2024. 
+
+26 Jin-yi Cai, Martin Fürer, and Neil Immerman. An optimal lower bound on the number of variables for graph identification. Combinatorica , 12(4):389–410, 1992. doi:10.1007/ BF01305232 .
+
+27 Artem Chernobrovkin, Marco Sälzer, François Schwarzentruber, and Nicolas Troquard. Verify-ing quantized gnns with readout is decidable but highly intractable. In Proc. of KR , pages 883–894. IJCAI, 2026. doi:10.24963/kr.2026/83 .
+
+28 David J. Tena Cucala and Bernardo Cuenca Grau. Bridging max graph neural networks and Datalog with negation. In Proc. of KR , pages 950–961, 2024. doi:10.24963/kr.2024/89 .
+
+29 David Jaime Tena Cucala, Bernardo Cuenca Grau, Egor V. Kostylev, and Boris Motik. Explainable GNN-based models over knowledge graphs. In Proc. of ICLR , 2022. 
+
+30 David Tena Cucala, Bernardo Cuenca Grau, Boris Motik, and Egor V. Kostylev. On the correspondence between monotonic max-sum GNNs and Datalog. In Proc. of KR , pages 658–667, 2023. doi:10.24963/kr.2023/64 .
+
+31 David Tena Cucala, Bernardo Cuenca Grau, Boris Motik, and Egor V. Kostylev. From monotonic graph neural networks to Datalog and back: Expressive power and practical applications. Artificial Intelligence , 357:104545, 2026. doi:10.1016/j.artint.2026.104545 .
+
+32 Maarten de Rijke. A note on graded modal logic. Studia Logica , 64(2):271–283, 2000. 
+
+doi:10.1023/A:1005245900406 .
+
+33 Stéphane Demri and Denis Lugiez. Complexity of modal logics with Presburger constraints. 
+
+Journal of Applied Logic , 8(3):233–252, 2010. doi:10.1016/j.jal.2010.03.001 .
+
+34 Vijay Prakash Dwivedi and Xavier Bresson. A generalization of transformer networks to graphs. In Proc. of the DLG-AAAI Workshop , 2021. 
+
+35 Vijay Prakash Dwivedi, Anh Tuan Luu, Thomas Laurent, Yoshua Bengio, and Xavier Bresson. Graph neural networks with learnable structural and positional representations. In Proc. of ICLR , 2022. 
+
+36 Michael Elberfeld, Martin Grohe, and Till Tantau. Where first-order and monadic second-order logic coincide. ACM Transactions on Computational Logic , 17(4):25:1–25:18, 2016. 
+
+doi:10.1145/2946799 .
+
+C M L 1:38 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+37 Sebastian Enqvist and Yde Venema. Disjunctive bases: Normal forms and model theory for modal logics. Logical Methods in Computer Science , 15(1):30:1–30:38, 2019. doi:10.23638/ LMCS-15(1:30)2019 .
+
+38 James Flora, Mitchell Black, Weng-Keen Wong, and Amir Nayyeri. Understanding truncated positional encodings for graph neural networks. In Proc. of ICML , volume 306 of Proceedings of Machine Learning Research , pages 31161–31188. PMLR, 2026. 
+
+39 Fabrizio Frasca, Beatrice Bevilacqua, Michael M. Bronstein, and Haggai Maron. Understanding and extending subgraph GNNs by rethinking their symmetries. In Proc. of NeurIPS , pages 31376–31390, 2022. doi:10.52202/068431-2275 .
+
+40 Maurice Funk and Daumantas Kojelis. Towards understanding the expressive power of GNNs with global readout. Computing Research Repository , abs/2604.22870, 2026. arXiv: 2604.22870 , doi:10.48550/arXiv.2604.22870 .
+
+41 Robert Ganian, Mathis Rocton, and Simon Wietheger. Training one-dimensional graph neural networks is NP-hard. In Proc. of ICLR , pages 47458–47474, 2025. 
+
+42 Vikas K. Garg, Stefanie Jegelka, and Tommi S. Jaakkola. Generalization and representational limits of graph neural networks. In Proc. of ICML , volume 119 of Proceedings of Machine Learning Research , pages 3419–3430. PMLR, 2020. 
+
+43 Floris Geerts and Juan L. Reutter. Expressiveness and approximation properties of graph neural networks. In Proc. of ICLR , 2022. 
+
+44 Floris Geerts, Jasper Steegmans, and Jan Van den Bussche. On the expressive power of message-passing neural networks as global feature map transformers. In Ivan Varzinczak, editor, Proc. of FoIKS , volume 13388 of Lecture Notes in Computer Science (LNCS) , pages 20–34. Springer, 2022. doi:10.1007/978-3-031-11321-5\_2 .
+
+45 Valentin Goranko and Martin Otto. Model theory of modal logic. In Handbook of Modal Logic , volume 3 of Studies in logic and practical reasoning , pages 249–329. North-Holland, 2007. doi:10.1016/S1570-2464(07)80008-5 .
+
+46 Marco Gori, Gabriele Monfardini, and Franco Scarselli. A new model for learning in graph domains. In Proc. of IJCNN , volume 2, pages 729–734, 2005. doi:10.1109/IJCNN.2005. 1555942 .
+
+47 Bernardo Cuenca Grau, Eva Feng, and Przemyslaw Andrzej Walega. The correspondence between bounded graph neural networks and fragments of first-order logic. In Proc. of AAAI ,pages 19135–19142, 2026. doi:10.1609/aaai.v40i23.38987 .
+
+48 Martin Grohe. The logic of graph neural networks. In Proc. of LICS , pages 1–17, 2021. 
+
+doi:10.1109/LICS52264.2021.9470677 .
+
+49 Martin Grohe. The descriptive complexity of graph neural networks. TheoretiCS , 3:1–93, 2024. 
+
+doi:10.46298/theoretics.24.25 .
+
+50 Martin Grohe and Eran Rosenbluth. Are targeted messages more effective? In Proc. of LICS ,pages 40:1–40:14, 2024. doi:10.1145/3661814.3662093 .
+
+51 Stephan Günnemann. Graph neural networks: Adversarial robustness. In Graph Neural Networks: Foundations, Frontiers, and Applications , pages 149–176. Springer Nature Singapore, 2022. doi:10.1007/978-981-16-6054-2_8 .
+
+52 Michael Hahn. Theoretical limitations of self-attention in neural sequence models. Transactions of the Association for Computational Linguistics , 8:156–171, 2020. doi:10.1162/tacl_a_ 00306 .
+
+53 Yiding Hao, Dana Angluin, and Robert Frank. Formal language recognition by hard attention transformers: Perspectives from circuit complexity. Transactions of the Association for Computational Linguistics , 10:800–810, 2022. doi:10.1162/tacl_a_00490 .
+
+54 Stan P. Hauke and Przemyslaw Andrzej Walega. Aggregate-combine-readout GNNs can express logical classifiers beyond the logic C2. In Proc. of AAAI , pages 21594–21601, 2026. 
+
+doi:10.1609/aaai.v40i26.39308 .1:39 
+
+55 Stan P. Hauke and Przemysław Andrzej Wałęga. How aggregation functions affect the uniform expressiveness of graph neural networks. In Proc. of KR , pages 962–972, 2026. 
+
+doi:10.24963/kr.2026/90 .
+
+56 Lauri Hella, Matti Järvisalo, Antti Kuusisto, Juhana Laurinharju, Tuomo Lempiäinen, Kerkko Luosto, Jukka Suomela, and Jonni Virtema. Weak models of distributed com-puting, with connections to modal logic. Distributed Computing , 28(1):31–53, 2015. doi: 10.1007/S00446-013-0202-3 .
+
+57 Neil Immerman. Descriptive Complexity . Graduate Texts in Computer Science. Springer, 1999. 
+
+doi:10.1007/978-1-4612-0539-5 .
+
+58 Reijo Jaakkola, Antti Kuusisto, and Miikka Vilander. Relating description complexity to entropy. Journal of Computer and System Sciences , 149:103615, 2025. doi:10.1016/J.JCSS. 2024.103615 .
+
+59 Selim Jerad, Anej Svete, Jiaoda Li, and Ryan Cotterell. Unique hard attention: A tale of two sides. In Proc. of ACL (Short Papers) , pages 977–996. Association for Computational Linguistics, 2025. doi:10.18653/v1/2025.acl-short.76 .
+
+60 Johan Anthony Willem Kamp. Tense Logic and the Theory of Linear Order . PhD thesis, University of California, Los Angeles, 1968. 
+
+61 Sammy Khalife and Amitabh Basu. On the power of graph neural networks and the role of the activation function. SIAM Journal on Applied Algebra and Geometry , 10(2):350–365, 2026. 
+
+doi:10.1137/24M1659704 .
+
+62 Sammy Khalife and Josué Tonelli-Cueto. Is uniform expressivity too restrictive? towards efficient expressivity of GNNs. In Proc. of ICLR , pages 25549–25569, 2025. 
+
+63 Thomas N. Kipf and Max Welling. Semi-supervised classification with graph convolutional networks. In Proc. of ICLR , 2017. 
+
+64 Daumantas Kojelis and Carsten Lutz. Constant-depth rational-weight GNNs and their connection to Schanuel’s conjecture, 2026. arXiv:2610.16993 , doi:10.48550/arXiv.2610. 16993 .
+
+65 Egor V. Kostylev. Foundations of graph neural networks (a logician’s view). In Joint Proc. of RW 2024 & RW 2025 , volume 138 of Open Access Series in Informatics (OASIcs) , pages 3:1–3:19. Schloss Dagstuhl – Leibniz-Zentrum für Informatik, 2025. doi:10.4230/OASIcs.RW. 2024/2025.3 .
+
+66 Antti Kuusisto. Modal Logic and Distributed Message Passing Automata. In Proc. of CSL ,volume 23 of Leibniz International Proceedings in Informatics (LIPIcs) , pages 452–468, 2013. 
+
+doi:10.4230/LIPIcs.CSL.2013.452 .
+
+67 Moshe Leshno, Vladimir Ya. Lin, Allan Pinkus, and Shimon Schocken. Multilayer feedforward networks with a nonpolynomial activation function can approximate any function. Neural Networks , 6(6):861–867, 1993. doi:10.1016/S0893-6080(05)80131-5 .
+
+68 Qimai Li, Zhichao Han, and Xiao-Ming Wu. Deeper insights into graph convolutional networks for semi-supervised learning. In Proc. of AAAI , pages 3538–3545, 2018. doi:10.1609/AAAI. V32I1.11604 .
+
+69 Xiao Li, Li Sun, Mengjie Ling, and Yan Peng. A survey of graph neural network based recommendation in social networks. Neurocomputing , 549:126441, 2023. doi:10.1016/j. neucom.2023.126441 .
+
+70 Renjie Liao, Raquel Urtasun, and Richard S. Zemel. A PAC-Bayesian approach to generalization bounds for graph neural networks. In Proc. of ICLR , 2021. 
+
+71 Andreas Loukas. What graph neural networks cannot learn: depth vs width. In Proc. of ICLR . OpenReview.net, 2020. 
+
+72 Ana Lucic, Maartje A. ter Hoeve, Gabriele Tolomei, Maarten de Rijke, and Fabrizio Silvestri. CF-GNNExplainer: Counterfactual explanations for graph neural networks. In Proc. of AISTATS , volume 151 of Proceedings of Machine Learning Research , pages 4499–4511. PMLR, 2022. 
+
+C M L 1:40 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+73 Huan Luo and Jonni Virtema. Unifying approach to uniform expressivity of graph neural networks. In Proc. of KR , pages 1030–1040, 2026. doi:10.24963/kr.2026/96 .
+
+74 Takanori Maehara and Hoang NT. Deep homomorphism networks. In Proc. of NeurIPS , pages 56076–56107, 2024. doi:10.52202/079017-1784 .
+
+75 Brendan D. McKay and Adolfo Piperno. Practical graph isomorphism, ii. Journal of Symbolic Computation , 60:94–112, 2014. doi:10.1016/j.jsc.2013.09.003 .
+
+76 Robert McNaughton and Seymour A. Papert. Counter-Free Automata . Number 65 in M.I.T. Research Monograph. The M.I.T. Press, Cambridge, Mass., 1971. 
+
+77 Christopher Morris, Floris Geerts, Jan Tönshoff, and Martin Grohe. WL meet VC. In Proc. of ICML , volume 202 of Proceedings of Machine Learning Research , pages 25275–25302. PMLR, 2023. 
+
+78 Christopher Morris, Yaron Lipman, Haggai Maron, Bastian Rieck, Nils M. Kriege, Martin Grohe, Matthias Fey, and Karsten Borgwardt. Weisfeiler and leman go machine learning: The story so far. Journal of Machine Learning Research , 24(333):1–59, 2023. 
+
+79 Christopher Morris, Martin Ritzert, Matthias Fey, William L. Hamilton, Jan Eric Lenssen, Gaurav Rattan, and Martin Grohe. Weisfeiler and leman go neural: Higher-order graph neural networks. In Proc. of AAAI , pages 4602–4609, 2019. doi:10.1609/aaai.v33i01.33014602 .
+
+80 Matthew Morris, David J. Tena Cucala, Bernardo Cuenca Grau, and Ian Horrocks. Relational graph convolutional networks do not learn sound rules. In Proc. of KR , pages 897–908, 2024. 
+
+doi:10.24963/kr.2024/84 .
+
+81 Matthew Morris and Ian Horrocks. Sound logical explanations for mean aggregation graph neural networks. In Proc. of NeurIPS , pages 85796–85827, 2025. doi:10.52202/085713-2588 .
+
+82 Robert R. Nerem, Samantha Chen, Sanjoy Dasgupta, and Yusu Wang. Graph neural networks extrapolate out-of-distribution for shortest paths. In Proc. of COLT , volume 336 of Proceedings of Machine Learning Research , pages 5273–5331. PMLR, 2026. 
+
+83 Giannis Nikolentzos, Giannis Siglidis, and Michalis Vazirgiannis. Graph kernels: A survey. 
+
+Journal of Artificial Intelligence Research , 72:943–1027, 2021. doi:10.1613/jair.1.13225 .
+
+84 Pierre Nunn, Marco Sälzer, François Schwarzentruber, and Nicolas Troquard. A logic for reasoning about aggregate-combine graph neural networks. In Proc. of IJCAI , pages 3532–3540, 2024. doi:10.24963/ijcai.2024/391 .
+
+85 Martin Otto. Graded modal logic and counting bisimulation, 2023. arXiv:1910.00039 ,
+
+doi:10.48550/arXiv.1910.00039 .
+
+86 Jorge Pérez, Javier Marinkovic, and Pablo Barceló. On the turing completeness of modern neural network architectures. In Proc. of ICLR . OpenReview.net, 2019. 
+
+87 Maximilian Pflueger, David Tena Cucala, and Egor V. Kostylev. Recurrent graph neural networks and their connections to bisimulation and logic. In Proc. of AAAI , pages 14608–14616, 2024. doi:10.1609/aaai.v38i13.29377 .
+
+88 Alexander Pluska, Pascal Welke, Thomas Gärtner, and Sagar Malhotra. Logical distillation of graph neural networks. In Proc. of KR , pages 920–930, 2024. doi:10.24963/kr.2024/86 .
+
+89 Alessio Ragno, Marc Plantevit, and Céline Robardet. On logic-based self-explainable graph neural networks. In Proc. of NeurIPS , volume 38, pages 128736–128764, 2025. doi:10.52202/ 085713-3873 .
+
+90 Ladislav Rampášek, Michael Galkin, Vijay Prakash Dwivedi, Anh Tuan Luu, Guy Wolf, and Dominique Beaini. Recipe for a general, powerful, scalable graph transformer. In Proc. of NeurIPS , volume 35, pages 14501–14515, 2022. doi:10.52202/068431-1054 .
+
+91 Patrick Reiser, Marlen Neubert, André Eberhard, Luca Torresi, Chen Zhou, Chen Shao, Houssam Metni, Clint van Hoesel, Henrik Schopmans, Timo Sommer, et al. Graph neural networks for materials science and chemistry. Communications Materials , 3(1):93, 2022. 
+
+doi:10.1038/s43246-022-00315-6 .
+
+92 Eric Rosen. Modal logic over finite structures. Journal of Logic, Language and Information ,6(4):427–439, 1997. doi:10.1023/A:1008275906015 .1:41 
+
+93 Eran Rosenbluth and Martin Grohe. Repetition makes perfect: Recurrent graph neural networks match message passing limit. In Proc. of AAAI , pages 25168–25175, 2026. doi: 10.1609/aaai.v40i30.39707 .
+
+94 Eran Rosenbluth, Jan Tönshoff, and Martin Grohe. Some might say all you need is sum. In 
+
+Proc. of IJCAI , pages 4172–4179, 2023. doi:10.24963/ijcai.2023/464 .
+
+95 Eran Rosenbluth, Jan Tönshoff, Martin Ritzert, Berke Kisin, and Martin Grohe. Distinguished in uniform: Self-attention vs. virtual nodes. In Proc. of ICLR , pages 17926–17946, 2024. 
+
+96 Marco Sälzer, Pascal Bergsträßer, and Anthony W. Lin. The polynomial counting capabilities of message passing neural networks. In Proc. of KR , pages 1121–1131, 2026. doi:10.24963/ kr.2026/105 .
+
+97 Marco Sälzer, Chris Köcher, Alexander Kozachinskiy, Georg Zetzsche, and Anthony W. Lin. The counting power of transformers. In Proc. of ICLR , pages 27080–27099, 2026. 
+
+98 Marco Sälzer, François Schwarzentruber, and Nicolas Troquard. Verifying quantized graph neural networks is PSPACE-complete. In Proc. of IJCAI , pages 4660–4668, 2025. doi: 10.24963/ijcai.2025/519 .
+
+99 Franco Scarselli, Marco Gori, Ah Chung Tsoi, Markus Hagenbuchner, and Gabriele Monfardini. The graph neural network model. IEEE Transactions on Neural Networks , 20(1):61–80, 2009. 
+
+doi:10.1109/TNN.2008.2005605 .
+
+100 Moritz Schönherr and Carsten Lutz. Logical characterizations of GNNs with mean aggregation. In Proc. of AAAI , pages 25218–25225, 2026. doi:10.1609/aaai.v40i30.39713 .
+
+101 Moritz Schönherr, Balder ten Cate, Maurice Funk, Benny Kimelfeld, Carsten Lutz, and Arie Soeteman. Expressive power of deep homomorphism networks over relational databases. In 
+
+Proc. of NeurIPS , 2026. 
+
+102 Arie Soeteman, Michael Benedikt, Martin Grohe, and Balder ten Cate. How expressive are graph neural networks in the presence of node identifiers? CoRR , abs/2601.21882, 2026. 
+
+doi:10.48550/arXiv.2601.21882 .
+
+103 Arie Soeteman and Balder ten Cate. Logical expressiveness of graph neural networks with hierarchical node individualization. In Proc. of NeurIPS , pages 106978–107013, 2025. doi: 10.52202/085713-3226 .
+
+104 Lena Strobl, William Merrill, Gail Weiss, David Chiang, and Dana Angluin. What formal lan-guages can transformers express? a survey. Transactions of the Association for Computational Linguistics , 12:543—-561, 2024. doi:10.1162/tacl_a_00663 .
+
+105 Balder ten Cate and Luc Segoufin. Unary negation. Logical Methods in Computer Science ,9(3):25:1–25:46, 2013. doi:10.2168/LMCS-9(3:25)2013 .
+
+106 Johan van Benthem. Modal Correspondence Theory . PhD thesis, University of Amsterdam, 1976. 
+
+107 Antonis Vasileiou, Ben Finkelshtein, Floris Geerts, Ron Levie, and Christopher Morris. Covered forest: Fine-grained generalization analysis of graph neural networks. In Proc. of ICML , volume 267 of Proceedings of Machine Learning Research , pages 60984–61034. PMLR / OpenReview.net, 2025. 
+
+108 Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, and Illia Polosukhin. Attention is all you need. In Isabelle Guyon, Ulrike von Luxburg, Samy Bengio, Hanna M. Wallach, Rob Fergus, S. V. N. Vishwanathan, and Roman Garnett, editors, Proc. of NIPS , pages 5998–6008, 2017. 
+
+109 Przemysław Andrzej Wałęga and Bernardo Cuenca Grau. Preservation theorems for unravelling-invariant classes: A uniform approach for modal logics and graph neural networks. CoRR ,abs/2602.01856, 2026. doi:10.48550/arXiv.2602.01856 .
+
+110 Przemysław Andrzej Wałęga and Bernardo Cuenca Grau. Structural preservation and the logical expressiveness of graph neural networks. CoRR , abs/2606.17882, 2026. doi:10.48550/ arXiv.2606.17882 .
+
+C M L 1:42 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+111 Shiwen Wu, Fei Sun, Wentao Zhang, Xu Xie, and Bin Cui. Graph neural networks in recommender systems: A survey. ACM Computing Surveys , 55(5):97:1–97:37, 2023. doi: 10.1145/3535101 .
+
+112 Zonghan Wu, Shirui Pan, Fengwen Chen, Guodong Long, Chengqi Zhang, and Philip S. Yu. A comprehensive survey on graph neural networks. IEEE Transactions on Neural Networks and Learning Systems , 32(1):4–24, 2021. doi:10.1109/TNNLS.2020.2978386 .
+
+113 Keyulu Xu, Weihua Hu, Jure Leskovec, and Stefanie Jegelka. How powerful are graph neural networks? In Proc. of ICLR , 2019. 
+
+114 Andy Yang, David Chiang, and Dana Angluin. Masked hard-attention transformers recognize exactly the star-free languages. In Proc. of NeurIPS , pages 10202–10235, 2024. doi:10.52202/ 079017-0327 .
+
+115 Zhitao Ying, Dylan Bourgeois, Jiaxuan You, Marinka Zitnik, and Jure Leskovec. GNNExplainer: Generating explanations for graph neural networks. In Proc. of NeurIPS , pages 9240–9251, 2019. 
+
+116 Jiaxuan You, Jonathan Gomes-Selman, Rex Ying, and Jure Leskovec. Identity-aware graph neural networks. In Proc. of AAAI , pages 10737–10745, 2021. doi:10.1609/aaai.v35i12. 17283 .
+
+117 Bohang Zhang, Guhao Feng, Yiheng Du, Di He, and Liwei Wang. A complete expressiveness hierarchy for subgraph GNNs via subgraph weisfeiler–lehman tests. In Proc. of ICML , volume 202 of Proceedings of Machine Learning Research , pages 41019–41077. PMLR, 2023. 
+
+118 Muhan Zhang and Pan Li. Nested graph neural networks. In Proc. of NeurIPS , volume 34, pages 15734–15747, 2021. 
+
+119 Xiao-Meng Zhang, Li Liang, Lin Liu, and Ming-Jing Tang. Graph neural networks and their current applications in bioinformatics. Frontiers in Genetics , 12, 2021. doi:10.3389/fgene. 2021.690049 .
+
+120 Daniel Zügner and Stephan Günnemann. Certifiable robustness and robust training for graph convolutional networks. In Proc. of SIGKDD , pages 246–256. ACM, 2019. doi: 10.1145/3292500.3330905 .1:43 
+
+# A Proof of Theorem 10 
+
+A function f : R → R is continuous if, for every x ∈ R and every ε > 0, there is a δ > 0 such that |x − y| < δ implies |f (x) − f (y)| < ε for all y ∈ R. It is non-polynomial if there is no polynomial p ∈ R[X] such that f (x) = p(x) for all x ∈ R.We recall a standard universal approximation result for feedforward neural networks. It states that, on a compact domain, every continuous function g can be approximated uniformly to arbitrary precision by a neural network with one hidden layer and linear output layer, provided that the activation function is continuous and non-polynomial. More precisely, the approximating functions are finite linear combinations of functions of the form ¯x 7 → f ( ¯ w · ¯x + b). 
+
+▶ Theorem 54 (Universal approximation theorem [67]) . Let f : R → R be continuous and non-polynomial, let K ⊆ Rd be compact, and let g : K → R be continuous. Then, for every 
+
+ε > 0, there are m ≥ 1, α1, . . . , α m ∈ R, ¯w1, . . . , ¯wm ∈ Rd, and b1, . . . , b m ∈ R such that 
+
+sup 
+
+> ¯x∈K
+
+∣∣∣∣∣g(¯ x) −
+
+> m
+
+∑
+
+> i=1
+
+αif ( ¯ wi · ¯x + bi)
+
+∣∣∣∣∣ < ε. 
+
+By applying the theorem coordinate-wise, for every continuous g : K → Rr and every 
+
+ε > 0, there are matrices W, V and a vector ¯b of suitable dimensions such that sup 
+
+> ¯x∈K
+
+∥∥g(¯ x) − f (¯ xW + ¯b)V ∥∥∞ < ε, 
+
+where f is applied component-wise. 
+
+▶ Theorem 10. ML = Max-AC-GNN with any activation function that is continuous and non-polynomial. 
+
+Proof. The ‘ ⊇’ direction is proved exactly as for Theorem 8, so we concentrate on ‘ ⊆’. Let 
+
+f be an activation function that is continuous and non-polynomial. We choose disjoint subintervals of R to represent truth values, that is, in contrast to many other encodings known from the literature, truth values are not represented by specific values, but by any value from the chosen intervals. Since f is non-polynomial, it is not constant and thus its range contains at least two values. Since f is also continuous, its image must contain infinitely many values. We may thus choose aF , a T ∈ R such that f (aF ) < f (aT )̸ = 0 . Further choose ε > 0 sufficiently small so that for F = [ f (aF ) − ε, f (aF ) + ε] and T = [ f (aT ) − ε, f (aT ) + ε], we have max F < min T
+
+and 0 /∈ T. We use F to represent false and T to represent true. By continuity of f , there is a ρ > 0 such that for all z ∈ R, |z − aF | < ρ implies f (z) ∈ F and |z − aT | < ρ implies 
+
+f (z) ∈ T .We shall repeatedly use the following consequence of the universal approximation theorem. Let K ⊆ Rd be a compact set and let H : K → Rr be a continuous target function. We approximate H, uniformly on K, by a feedforward neural network with one hidden layer and linear output layer using the activation function f . More precisely, since f is continuous and non-polynomial the universal approximation theorem yields a matrix W ∈ Rd×m, a matrix 
+
+V ∈ Rm×r, and vectors ¯ c ∈ Rm and ¯d ∈ Rr, for some m ≥ 1, such that using the function 
+
+Q : Rd → Rr defined by 
+
+Q(¯ z) = f (¯ zW + ¯ c)V + ¯d for all ¯ z ∈ Rd
+
+C M L 1:44 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+we can approximate H on K with the guarantee 
+
+∥Q(¯ z) − H(¯ z)∥∞ < ρ for all ¯ z ∈ K. (∗)Clearly, the function ̂ Q : Rd → Rr defined by ̂
+
+Q(¯ z) := f (Q(¯ z)) = f (f (¯ zW + ¯ c)V + ¯d) for all ¯ z ∈ Rd
+
+can be represented as an FNN. Moreover, whenever the i-th component of H(¯ z) is aF , with 1 ≤ i ≤ r, then the choice of ρ and ( ∗) imply that the i-th component of ̂ Q(¯ z) is in F .Likewise, whenever the i-th component of H(¯ z) is aT , then the i-th component of ̂ Q(¯ z) is in T .We next choose a continuous function θ : R → [0 , 1] that ‘decodes’ the values in T and 
+
+F into the truth values 1 and 0 that they represent. We do not care about the concrete values that θ delivers outside of T ∪ F , as long as it is continuous. For properly dealing with diamond formulas later, we additionally want that θ(0) = 0. This is because we defined max ∅ = 0 and, moreover, having no successors should give truth value 0 to diamond formulas. There are many ways to find such a function θ. For completeness, we work out the details. Since 0 /∈ T , we must have 0 < min T or 0 > max T . In the former case, let c =max {0, max F } and choose 
+
+θ(x) = 
+
+
+
+0 if x ≤ c, x − c
+
+min T − c if c ≤ x ≤ min T, 
+
+1 if x ≥ min T. 
+
+In the latter case, we may choose 
+
+θ(x) = 
+
+
+
+0 if x ≤ max Fx − max F
+
+min T − max F if max F ≤ x ≤ min T
+
+1 if min T ≤ x ≤ max Tx
+
+max T if max T ≤ x ≤ 00 if x ≥ 0.
+
+Now let φ be an ML formula that we want to translate into a GNN. Further let φ1, . . . , φ m
+
+be an enumeration of its subformulas such that every subformula occurs before all formulas that contain it. We use embeddings of dimension m, with coordinate i representing the truth value of φi.The purpose of the first GNN layer is to transform the initial embedding, which records the vertex labels from Π = {P1, . . . , P n}, into an m-dimensional embedding whose components that correspond to propositional subformulas already encode their truth values by membership in F and T . All remaining components are initialized to represent false. To obtain the first layer, we define a continuous function H0 : R2n → Rm whose values specify the preactivation values that we want the FNN that represents the combination function to approximate. For ¯ x, ¯y ∈ Rn with ¯ x = ( x1, . . . , x n), we define the i-th component of H0(¯ x, ¯y) to be 
+
+aF + ( aT − aF )xj if φi = Pj and aF otherwise. 1:45 
+
+On actual initial embeddings, every component is either 0 or 1. Consequently, if φi = Pj ,then the i-th component of H0(¯ x, ¯y) is aT if Pj holds at the current vertex, and it is aF
+
+otherwise. Moreover, both the initial embedding and its component-wise max aggregate belong to [0 , 1] n. Applying the approximation construction above to H0 on the compact set [0 , 1] 2n, we thus obtain an FNN with activation function f such that, when used as the combination function in the first GNN layer, at every vertex v the component of λ1(v) that corresponds to a propositional letter belongs to T if that letter holds at v, and to F otherwise. All other components belong to F .We now process the remaining subformulas one after another according to the chosen enumeration φ1, . . . , φ m. Assume that the prefix φ1, . . . , φ ℓ contains exactly the propositional letters in φ. We thus have to define GNN layers 2 , . . . , (m − ℓ) + 1 where subformula φi,with ℓ < i ≤ m, is processed by layer ( i − ℓ) + 1. As an induction invariant, we maintain the following: for every layer ( i − ℓ) + 1, processing formula φi, and for 1 ≤ j ≤ i, the j-th component of the embedding vector produced by the layer at a vertex v belongs to T if 
+
+G, v |= φj , and to F otherwise. Moreover, for all j > i the j-th component belongs to F .Suppose that φi is the next subformula to be processed, in layer ( i − ℓ) + 1. Let ¯ x
+
+denote the embedding of a vertex produced by the previous layer and let ¯ y denote the component-wise max of the embeddings of its out-neighbors. We again define a continuous preactivation function, Hi : R2m → Rm, that the FNN representing the combination function of layer ( i − ℓ) + 1 will approximate. The definition of Hi is component-wise. First let j < i and let xj be the j-th component of ¯ x. We copy its truth value by defining the j-th component of Hi(¯ x, ¯y) to be 
+
+aF + ( aT − aF )θ(xj ).
+
+This value is aT if xj ∈ T , and aF if xj ∈ F .For the i-th component corresponding to φi, we distinguish the form of φi. If φi = ¬φj
+
+and for xj the j-th component of ¯ x, define the i-th component of Hi(¯ x, ¯y) to be 
+
+aF + ( aT − aF )(1 − θ(xj )) .
+
+If φi = φj ∧ φk and for xj , x k the j-th and k-th components of ¯ x define the i-th component of Hi(¯ x, ¯y) to be 
+
+aF + ( aT − aF )θ(xj )θ(xk).
+
+Finally, if φi = ♢φj and for yj the j-th component of ¯ y define the i-th component of Hi(¯ x, ¯y)to be 
+
+aF + ( aT − aF )θ(yj ).
+
+For every k > i , define the k-th component of Hi(¯ x, ¯y) to be aF .We argue for correctness only in the diamond case. If some out-neighbor satisfies φj ,then the j-th component of its embedding belongs to T . Since max F < min T , the j-th component yj of ¯ y then also belongs to T , and hence θ(yj ) = 1. If no out-neighbor satisfies 
+
+φj , then yj ∈ F when there is at least one out-neighbor, and yj = 0 otherwise. In either case, 
+
+θ(yj ) = 0. Consequently, θ(yj ) = 1 if and only if G, v |= ♢φj , as desired. Let J be a compact interval containing F ∪ T ∪ { 0}. By the induction invariant, every component of ¯ x belongs to F ∪ T , every component of ¯ y belongs to F ∪ T ∪ { 0}, and, as a consequence and by the properties of θ, every component of Hi(¯ x, ¯y) is either aF or aT .Applying our approximation construction to Hi on J2m, we obtain an FNN with activation function f that we can use as the combination function of layer ( i − ℓ) + 1, and the induction invariant will be satisfied. 
+
+C M L 1:46 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+Note that φ = φm and let the constructed GNN G have L layers. Then, for every pointed Π-labeled graph ( G, v ), the m-th component of λL(v) belongs to T if and only if G, v |= φ. 
+
+Since max F < min T , we may choose c ∈ (max F, min T ) and let the classification function return 1 precisely when the m-th component of its input is larger than c. The resulting max-AC-GNN therefore accepts exactly the pointed graphs that satisfy φ, as required. ◀
+
+The proof crucially exploits that max aggregation is robust under the interval-based encoding of truth values: independently of the number of successors, values from F remain in F , while the presence of a single value from T forces the maximum into T . This robustness is lost for sum aggregation, where small approximation errors contributed by many successors can accumulate without bound, and for mean aggregation, where the contribution of a single true successor can become arbitrarily small as the number of false successors grows. Thus, in neither case is there a fixed separation between the aggregate values representing “some successor satisfies φ” and “no successor satisfies φ” that can be maintained uniformly over graphs of arbitrary degree. 
+
+# B Presburger-ML, MSL, and MPLang 
+
+We first introduce the language bool -MPLang of [11, 10]. In contrast to Presburger-ML and MSL, the purpose of the MPLang languages is to transform graph embeddings rather than to classify vertices. Over Π-labeled graphs, the expressions of bool -MPLang are built according to the syntax rule 
+
+e ::= 1 | P | c · e | e + e | bool (e) | ♢+e, 
+
+where P ranges over Π and c over R. For every Π-labeled graph G, such an expression e
+
+defines a mapping eG : V G → R, setting 
+
+bool (e)G(v) = 
+
+{1 if eG(v) > 00 if eG(v) ≤ 0 and (♢+e)G(v) = ∑  
+
+> u∈Nout
+> G(v)
+
+eG(u).
+
+Note that the bool function is identical to Heaviside activation. We may use a bool -MPLang expression e to define a vertex classifier by applying bool to its output. ReLU-MPLang 
+
+is defined like bool -MPLang, but with the bool function in the defining grammar replaced by the ReLU function. To obtain a vertex classifier, one still uses the bool function. Like Presburger-ML and MSL, also bool -MPLang and ReLU-MPLang may be restricted to rational constants, indicated by [ Q]. 
+
+▶ Proposition 55. Presburger path-ML [X] = MSL [X] = bool -MPLang [X] for X ∈ { Q, R}.
+
+Proof. From Presburger path-ML to MSL. We translate Presburger path-ML formulas 
+
+φ to MSL formulas φ∗ by structural induction, preserving proposition symbols and Boolean connectives. Let Σ 0t = t and Σ i+1 t = Σ(Σ it). For every i, the value of Σ iχ(φ∗) at ( G, v ) is the value of # iφ there. Hence, as the translation of φ = ∑mj=1 aj #ij φj > b , we may use 
+
+φ∗ =
+
+> m
+
+∑
+
+> j=1
+
+aj Σij χ(φ∗ 
+
+> j
+
+) − b > 0.
+
+An empty sum denotes zero, and subtraction abbreviates addition and multiplication by −1. 
+
+From MSL to bool -MPLang. By simultaneous induction, translate each term t into an expression Et of the same value, and each formula φ into an expression Bφ such that for 1:47 
+
+every Π-labeled pointed graph ( G, v ), G, v |= φ implies Bφ(v) = 1 and G, v ̸ |= φ implies 
+
+Bφ(v) = 0. Translate a constant c as c · 1, and preserve scalar multiplication and addition. Translate χ(φ) as Bφ and Σ t as ♢+Et. The formula cases are as follows, see [11]: 
+
+BPi = Pi, B¬φ = 1 − Bφ,Bφ∧ψ = bool( Bφ + Bψ − 1) , Bt> 0 = bool( Et).
+
+From bool -MPLang to Presburger path-ML. We show by structural induction that each bool -MPLang expression e has the same numerical value as a finite linear combination 
+
+Le =
+
+> m
+
+∑
+
+> j=1
+
+aj #ij ψj ,
+
+where aj ∈ X, ij ≥ 0, and each ψj is a Presburger path-ML formula. For 1 and P , use # 0⊤
+
+and # 0P , respectively. Scalar multiplication and addition act on these linear combinations in the usual way. For ♢+e, increase each ij in Le by one. For bool( e), the induction hypothesis gives Le, and Lbool( e) = # 0(Le > 0) has the required value because Le > 0 holds exactly when eG(v) > 0. Now let bool (e) be a bool -MPLang vertex classifier. Then this classifier can be expressed as the Presburger path-ML formula Le > 0, completing the cycle. ◀
+
+We remark that the proof also works if the syntax of Presburger path-ML allows only positive path lengths. In each comparison, split into cases according to the truth values of the formulas occurring under # 0 and replace those counts by the corresponding 0 or 1 in each case. Eliminating these occurrences from the innermost comparisons outward gives an equivalent formula using only positive path lengths. 
+
+▶ Proposition 56. MSML −[X] = ReLU-MPLang [X] for X ∈ { Q, R}.
+
+Proof. It suffices to observe that MSML −[X] and ReLU-MPLang[ X] are syntactic variations of one another, up to the use of max in the former and of ReLU in the latter. As noted in the main part of the survey, these are interdefinable via ReLU( x) = max(0 , x ) and max( x, y ) = y + ReLU( x − y). ◀▶ Proposition 57. Presburger PT-ML [X] = GMSL [X] for X ∈ { Q, R}.
+
+Proof. “⊆”. We adapt the from Presburger path-ML to MSL part of the proof of Proposi-tion 55. The only novel case are counting expressions # ⟨φ0, . . . , φ i⟩. For these, we may put 
+
+si = χ(φ∗ 
+
+> i
+
+) · 1 and sj = χ(φ∗ 
+
+> j
+
+) · Σsj+1 for 0 ≤ j < i .“⊇”. By simultaneous structural induction, translate each formula φ into an equivalent Presburger PT-ML formula φ† and represent each term t by a finite linear combination 
+
+Lt =
+
+> m
+
+∑
+
+> j=1
+
+aj #⟨ψj, 0, . . . , ψ j,k j ⟩
+
+of the same value at every vertex. Translate a constant c as c #⟨⊤⟩ , and preserve scalar multiplication and addition. For Σt, prepend ⊤ to every test sequence in Lt. For χ(φ) · t, replace every counting expression #⟨ψ0, . . . , ψ k⟩ in Lt by # ⟨φ† ∧ ψ0, ψ 1, . . . , ψ k⟩. Preserve proposition symbols and Boolean operators, and translate t > 0 as Lt > 0. ◀
+
+C M L 1:48 Where Modal Logic Meets Machine Learning: Graph Neural Networks                   
+
+> 0246810 12 14 0246810
+> xys=x− √2yy=MP1
+> P2
+> P3
+> P4P5
+> s < 0
+> s > 02ε
+> Figure 1 Choosing the strip. Thick black strokes: piece boundaries. Thin gray strokes: supporting lines. P1, . . . , P 5: affine pieces.
+
+# C Proof of Point 2 of Theorem 17 
+
+This proof was suggested by a language model. 
+
+▶ Lemma 58. MSL [R]̸ ⊆ sum-AC-GNN with ReLU activation. 
+
+Proof. Take the MSL[ R] formula φ = (Σχ(ψ) − 2 ≥ 0) with ψ = (Σχ(P ) − √2 Σ χ(¬P ) ≥ 0).
+
+It holds at a vertex if for at least two of its successors, the number of successors satisfying P
+
+is no smaller than √2 times the number of successors that do not satisfy P . We prove that no sum-AC-GNN with (t)ReLU activation can express this property. Assume to the contrary that there is a sum-AC-GNN G = ( L, (δℓ)0≤ℓ≤L, (com ℓ)1≤ℓ≤L, cls )that expresses the property in question (we leave sum aggregation implicit here). Our aim is to identify pointed graphs ( G1, v 1) and ( G2, v 2) such that G1, v 1 |= φ, G2, v 2̸ |= φ, but G
+
+computes the same embedding vectors at v1 and v2 in all rounds, thus classifying the two graphs in the same way. Each Gi will be constructed by choosing three disjoint graphs that take the form of a directed star, and then adding an edge from an unlabeled root to each of their centers. For m, n ∈ N, let Sm,n be the directed star with an unlabeled center cm,n 
+
+and edges from cm,n to m leaves labeled P and n unlabeled leaves. The main challenge is to parameterize the stars, which means to choose appropriate values of m, n , so that we achieve our aim. For 0 ≤ ℓ ≤ L, let ¯ tℓ and ¯fℓ be the layer-ℓ embeddings of a leaf labeled P and an unlabeled leaf, respectively. These embeddings depend only on the vertex label because the leaves have no successors. The embedding of the center cm,n of a star Sm,n at layer ℓ is λℓ(m, n ), where 
+
+λ0(m, n ) = ¯ 0 and λℓ(m, n ) = com ℓ(λℓ−1(m, n ), m ¯tℓ−1 + n ¯fℓ−1) for 1 ≤ ℓ ≤ L. The same embeddings are obtained when the center is attached to the root, since all aggregation is over out-neighbors. Extend the maps λℓ to the domain R2 using the same recursion, and let h : R2 →
+
+Rδ0+··· +δL be their concatenation, that is, h(x, y ) = ( λ0(x, y ), . . . , λ L(x, y )). Then h is 1:49 
+
+continuous and piecewise linear with finitely many pieces. In fact, if G uses ReLU then h
+
+can easily be expressed as a ReLU-activated FNN and any such function is continuous and piecewise linear with finitely many pieces [7]. For tReLU, the same is true because tReLU can be expressed in terms of ReLU in an FNN. The boundaries of the pieces lie on finitely many lines. Let L be a finite set of lines such that every boundary point of every piece lies on a line in L. Then choose ε > 0 and M > 0 such that the strip 
+
+{(x, y ) ∈ R2 | y > M, |x − √2y| < ε }
+
+meets none of those lines except possibly the line x = √2y, which may or may not be in L.This is illustrated in Figure 1. To see that such a choice is indeed possible, consider any line in L with equation ax + by = c. We have ax + by = ax − a√2 y + a√2 y + by and may thus rewrite the equation as ( a√2 + b)y + a(x − √2y) = c. We distinguish cases: 
+
+1. a√2 + b = 0 and the line is distinct from the center line x = √2y.The former implies that we can remove the first summand and thus the line has equation 
+
+x − √2y = c/a . Thus the line is parallel to the center line, but not identical to it. Thus choosing 0 < ε < |c/a | makes the line disjoint from the strip. 
+
+2. a√2 + b̸ = 0. Take any ε > 0. For every point of the line with |x − √2y| < ε , the second summand has absolute value at most |a|ε. The rewritten equation therefore implies |y| ≤ |c|+|a|ε 
+
+> |a√2+ b|
+
+, and thus every intersection with the infinite strip chosen in Step 1 occurs within this height. Thus choosing M larger than this bound makes the line disjoint from the strip. Since L is finite, we can first choose a common ε > 0 satisfying all restrictions from Point 1, taking ε = 1 if there are no such restrictions, and then a common M > 0 exceeding all bounds from Point 2. Now consider the two open halves of the strip 
+
+H+ = {(x, y ) ∈ R2 | y > M, 0 < x − √2y < ε },H− = {(x, y ) ∈ R2 | y > M, −ε < x − √2y < 0}
+
+that emerge from excluding the last (possibly) remaining line x = √2y. Since no line in L
+
+intersects H+ ∪ H−, on each half h is given by an affine map. Let these maps be A+(x, y ) + ¯ c+
+
+and A−(x, y ) + ¯ c−, respectively. We next observe that ¯ c+ = ¯ c−. In fact, continuity forces the two affine maps to agree on the center line: they have the same value at ( √2y, y ) for every y > M . Along this line, each map is an affine function of y, with constant terms ¯ c+
+
+and ¯ c−. Since the maps agree for every y > M , their slopes must agree. If their constant terms differed, their values would then differ at every y > M . But this is not the case, so their constant terms must agree as well, that is, ¯ c+ = ¯ c− as desired. We now come back to the parameterization of the stars. We first argue that we can choose ¯ p = ( p1, p 2), ¯q = ( q1, q 2) ∈ N2 such that 
+
+1. the second coordinates are larger than M , and 
+
+2. 0 < p 1 − √2p2 < ε/ 2 and −ε/ 2 < q 1 − √2q2 < 0. For every integer k ≥ 1, by expanding and regrouping we may write (1 + √2) k in the form 
+
+mk + √2nk where mk, n k are positive integers. Note that even powers of √2 contribute to mk, since they are integers, while odd powers contribute to √2 nk. Now consider the same expansion and regrouping of (1 − √2) k. We obtain mk − √2nk for the same values of mk and nk. Since 1 − √2 is negative, the values of (1 − √2) k = mk − √2nk alternate in sign as k increases, and they clearly tend to zero. Since nk clearly tends to infinity, this implies that we find an even integer k+ and an odd integer k− sufficiently large so 
+
+C M L 1:50 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+that nk > M and |mk − √2 nk| < ε/ 2 for k ∈ { k+, k −}. Put ¯ p = ( p1, p 2) = ( mk+ , n k+ )and ¯ q = ( q1, q 2) = ( mk− , n k− ). Both pairs satisfy Condition 1 above. Moreover, since 1 − √2 is negative, its even powers are positive and its odd powers are negative, implying 
+
+p1 − √2p2 = (1 − √2) k+ > 0 and q1 − √2q2 = (1 − √2) k− < 0. Together with the bounds on the absolute values, this yields Condition 2. To construct ( G1, v 1) and ( G2, v 2), we seek two collections of stars such that at every layer of G, the embeddings of the centers sum to the same embedding, since then v1 and 
+
+v2 receive that same embedding in every layer. Since h records the star center embeddings at all layers, we therefore seek an appropriate equality between sums of h-values. We have chosen ¯ p and ¯ q so that ¯ p, 2¯ p belong to H+ and ¯ q, 2¯ q belong to H−. To obtain the desired equality, we consider 2 h(¯ p) − h(2¯ p), and likewise for ¯ q. This cancels the linear part of the affine map, leaving only its constant term: 2h(¯ p) − h(2¯ p) = 2 (A+(¯ p) + ¯ c+
+
+) − (2A+(¯ p) + ¯ c+
+
+) = ¯ c+
+
+2h(¯ q) − h(2¯ q) = 2 (A−(¯ q) + ¯ c−
+
+) − (2A−(¯ q) + ¯ c−
+
+) = ¯ c−.
+
+But we already know that ¯ c+ = ¯ c−. Thus 
+
+h(¯ p) + h(¯ p) + h(2¯ q) = h(2¯ p) + h(¯ q) + h(¯ q)and we have found our two collections of stars: the stars in ( G1, v 1) are S¯p, S¯p, and S2¯ q ,and those in ( G2, v 2) are S¯q , S¯q , and S2 ¯ p. Since ¯ p, 2¯ p belong to H+ and ¯ q, 2¯ q belong to 
+
+H−, exactly two successors of v1 satisfy ψ, whereas exactly one successor of v2 does. Thus 
+
+G1, v 1 |= φ and G2, v 2̸ |= φ, as desired. ◀
+
+# D Definition of MFO+C 
+
+We present MFO+C in FO syntax, denoting number variables with n, m and individual variables with x, y . The (numerical) terms and (individual) formulas of MFO+C are defined by the following mutually recursive syntax rules: 
+
+t(x, ¯n) ::= c | n | ord | t + t | t · t | #( m1 < t 1, . . . , m k < t k).φ (x, ¯n, m 1, . . . , m k) |
+
+#( y, m 1 < t ′
+
+> 1
+
+, . . . , m k′ < t ′ 
+
+> k′
+
+).(E(x, y ) ∧ φ(y, ¯n, m 1, . . . , m k′ )) 
+
+φ(x, ¯n) ::= P (x) | ¬ φ(x, ¯n) | φ(x, ¯n) ∨ φ(x, ¯n) | t(x, ¯n) ≤ t′(x, ¯n)where P ranges over Π, c ranges over N, k ≥ 1, k′ ≥ 0, E denotes the edge relation of the input graph, each bounding term ti may use x, the variables m1, . . . , m i−1 and all variables in ¯ n, and each bounding term t′ 
+
+> i
+
+may use y, the variables m1, . . . , m i−1 and all variables in ¯n. Note that MFO+C is a modal logic in that all formulas and terms have at most one free individual variable. We call the counting terms that do not involve an edge atom E(x, y )
+
+local counting terms , and the version with an edge atom successor counting terms .The semantics of MFO+C is just the standard semantics of multi-sorted FO, with the non-obvious parts defined as follows. Let t(x, ¯n) be an MFO+C term, G a Π-labeled graph, 
+
+v ∈ V G, and ¯ c ∈ N|¯n|. We write JtKG(v, ¯c) to denote the value of the term t in G under the assignment that sends x to v and ¯ n to ¯ c. The semantics of ord is ord G = |V G| and the counting terms are interpreted as follows, for ¯ m = ( m1, . . . , m k): 
+
+J#( m1 < t 1, . . . , m k < t k).φ (x, ¯n, ¯m)KG(v, ¯c) is the number of tuples ¯b = ( b1, . . . , b k) ∈ Nk
+
+such that bi < JtiKG(v, ¯c, b 1, . . . , b i−1) for 1 ≤ i ≤ k and G |= φ(v, ¯c, ¯b); 
+
+J#( y, m 1 < t ′
+
+> 1
+
+, . . . , m k′ < t ′ 
+
+> k′
+
+).(E(x, y ) ∧ φ(y, ¯n, m 1, . . . , m k′ )) KG(v, ¯c) is the number of tuples ( u, b 1, . . . , b k′ ) ∈ V G × Nk′
+
+such that ( v, u ) ∈ EG, bi < Jt′
+
+> i
+
+KG(u, ¯c, b 1, . . . , b i−1) for 1 ≤ i ≤ k′, and G |= φ(u, ¯c, b 1, . . . , b k′ ). 1:51 
+
+The following example MFO+C formula expresses the number of length 2 paths to a vertex that satisfies P1 equals the number of such paths to a vertex that satisfies P2:
+
+t1 = t2 where ti = # (y, m < #z. (E(y, z ) ∧ Pi(z)) ).(E(x, y ) ∧ ⊤ ).
+
+By Theorem 22, the following implies that every sum-AC-GNN[ Q] with continuous piecewise-linear activation is equivalent to a restricted form of MSO+C formula. 
+
+▶ Proposition 59. Every Presburger PT-ML [Q] formula is equivalent to an MSO+C formula. This even holds without ord , multiplication, and local counting terms. 
+
+Proof. We proceed by structural induction, preserving propositional letters and Boolean operators. Consider a counting expression # ⟨ψ0, . . . , ψ k⟩ of Presburger PT-ML, whose tests have already been translated into formulas ψ∗ 
+
+> 0
+
+, . . . , ψ ∗
+
+> k
+
+. Put sk(x) = 1 and define, working backwards, 
+
+sj (x) = #( y, m < s j+1 (y)) .(E(x, y ) ∧ ψ∗
+
+> j+1
+
+(y)) for 0 ≤ j < k, 
+
+where m is fresh. An induction shows that s0(x) counts the outgoing paths of length k whose vertices satisfy ψ1, . . . , ψ k. Thus # ⟨ψ0, . . . , ψ k⟩ has value s0(x) when ψ∗ 
+
+> 0
+
+(x) holds, and 0 otherwise. Now consider a Presburger PT-ML formula of the form 
+
+γ =
+
+> r
+
+∑
+
+> j=1
+
+aj #⟨ψj, 0, . . . , ψ j,k j ⟩ > b. 
+
+For 1 ≤ j ≤ r, let tj (x) denote the term s0(x) constructed above for the j-th counting expression. Choose a positive integer d such that a′ 
+
+> j
+
+= da j and b′ = db are integers. For every I ⊆ { 1, . . . , r }, define 
+
+ηI (x) = ∧
+
+> j∈I
+
+ψ∗
+
+> j, 0
+
+(x) ∧ ∧
+
+> j / ∈I
+
+¬ψ∗
+
+> j, 0
+
+(x).
+
+This formula specifies the case in which precisely the initial tests indexed by I hold. Under this condition, the j-th counting expression has value tj (x) if j ∈ I, and 0 otherwise. Thus 
+
+γ is equivalent in this case to ∑ 
+
+> j∈I
+
+a′ 
+
+> j
+
+tj (x) > b ′. To express this comparison in MFO+C syntax, which allows neither subtraction nor negative integers, we may write ¬(ℓI (x) ≤ rI (x)) where, for w1 = max( −b′, 0) and w2 = max( b′, 0), 
+
+ℓI (x) = w1 + ∑ 
+
+> j∈Ia′
+> j>0
+
+a′ 
+
+> j
+
+tj (x) and rI (x) = w2 + ∑ 
+
+> j∈Ia′
+> j<0
+
+(−a′ 
+
+> j
+
+)tj (x).
+
+The required translation of γ is therefore 
+
+γ∗(x) = ∨
+
+> I⊆{ 1,...,r }
+
+(ηI (x) ∧ ¬ (ℓI (x) ≤ rI (x)) ).
+
+This MFO+C formula is equivalent to γ. ◀
+
+The proposition extends Theorem 23 to arbitrary rational coefficients. Grohe uses the dyadic rationals to avoid too fast denominator growth which may arise, e.g., from mean aggregation. This problem, however, is absent in the setting considered above. 
+
+C M L 1:52 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+# E Proof of Theorem 28 
+
+We start by repeating some definitions from [2] and stating a lemma. A graded bisimulation type over Π is a maximal set t of Π-labeled pointed graphs such that ( G1, v 1) ≈♯ (G2, v 2)for all ( G1, v 1), (G2, v 2) ∈ t. For a pointed Π-labeled graph ( G, v ), we use tp G(v) to denote the unique graded bisimulation type t over Π such that ( G, v ) ∈ t.Pointed Π-labeled graphs ( G1, v 1), ( G2, v 2) are global-ratio graded bisimilar if (G1, v 1) ≈♯ (G2, v 2) and there exists a rational number q > 0 such that for every graded bisimulation type t,
+
+|{ v ∈ V G1 | tp G1 (v) = t}| = q · |{ v ∈ V G2 | tp G2 (v) = t}| .
+
+▶ Lemma 60. Let G be a mean-AC-GNN g. Then G is invariant under global-ratio graded bisimulation, that is, if G accepts a pointed graph (G1, v 1) that is global-ratio graded bisimilar to a pointed graph (G2, v 2), then G also accepts (G2, v 2).
+
+Proof. Let G have L layers and suppose that ( G1, v 1) and ( G2, v 2) are global-ratio graded bisimilar. We run G separately on G1 and G2, in both cases denoting the resulting embedding sequence with λ0, . . . , λ L. It clearly suffices to show that tp G1 (v1) = tp G2 (v2) implies 
+
+λℓ(v1) = λℓ(v2), for all v1 ∈ V G1 , v2 ∈ V G2 , and 0 ≤ ℓ ≤ L. The proof is by induction on ℓ.For ℓ = 0, this follows from the fact that v1 and v2 agree on vertex labels. For the induction step, we first observe that, since tp G1 (v1) = tp G2 (v2), v1 and v2 have the same number of successors of each type and thus the same mean over successor embeddings. The global mean is the sum, over the types realized in the graph, of the common embedding of that type weighted by its fraction of vertices. These fractions agree in G1 and G2, so the global means at v1 and v2 agree as well. Applying the combination function therefore gives the same embedding to v1 and v2 at layer ℓ + 1. ◀▶ Theorem 28. ML g = FO ∩ mean-AC-GNN g with Heaviside activation. 
+
+Proof. The “ ⊆” direction can be proved exactly as Theorem 10 in [100], which is essentially the same proof as the one we gave for Theorem 8 in Section 4.1. We thus concentrate on “ ⊇”. Let φ(x) be an FO-formula that can be expressed as a mean-AC-GNN g G. We have to show that φ is equivalent to an ML g formula. Let GML ncg be graded modal logic extended with the non-counting global modality ♢g. By Theorem 9 of [2], it follows from Lemma 60 that φ is equivalent to a GML ncg formula ψ. We next apply the argument underlying the proof of Corollary 3 in [100]. For a subformula χ of ψ, let ̂χ be obtained by replacing all local diamonds ♢≥n with the ungraded ♢. We prove that φ is equivalent also to ̂ ψ, finishing the proof. Choose m ≥ 1 at least as large as every threshold n of a local diamond ♢≥n in ψ. For a Π-labeled graph G, let G(m) be the Π-labeled graph with vertex set V G × { 1, . . . , m },
+
+πG(m)
+
+(u, i ) = πG(u), and (( u, i ), (w, j )) ∈ EG(m)
+
+if and only if ( u, w ) ∈ EG.Let ( G, v ) be a Π-labeled pointed graph. We run G separately on G and G(m), in both cases denoting the resulting embedding sequence with λ0, . . . , λ L. Then the following hold for 1 ≤ i ≤ m:(i) λℓ(v) = λℓ(( v, i )) for 1 ≤ ℓ ≤ L;(ii) G, v |=̂χ if and only if G (m), (v, i ) |= χ for all subformulas χ of ψ
+
+Point (i) can be shown by a straightforward induction on ℓ. The crucial observation is that each element of the multiset of successor embeddings and each element of the multiset of all embeddings is repeated m times, which leaves both means unchanged. Point (ii) is proved 1:53 
+
+by induction on the structure of χ. In the case χ = ♢≥nη, the number of successors of (v, i ) satisfying η in G(m) is m times the number of successors of v satisfying ̂η in G. Since 1 ≤ n ≤ m, the former number is at least n precisely when the latter is positive. The global non-counting diamond is clearly also preserved. In summary, we have shown that for all Π-labeled pointed graphs ( G, v ), 
+
+G, v |= φ(x) iff G(m), (v, 1) |= ψ iff G, v |=̂ ψ. 
+
+Consequently, φ is equivalent to ̂ ψ. ◀
+
+# F Proof of Theorem 29 
+
+▶ Theorem 29. Homogeneous Presburger-ML = mean-AC-GNNs with Heaviside activation. 
+
+Proof. For the “ ⊇” direction, let G be a mean-AC-GNN with Heaviside activation H. As explained in Section 2, we may w.l.o.g. assume that all combination functions are FNNs without hidden layers, that is, an affine map followed by H. Due to the use of Heaviside, it is straightforward to show inductively that all embedding components ever computed by G
+
+take values from {0, 1}.We show by induction on ℓ that, for 0 ≤ ℓ ≤ L and 1 ≤ i ≤ δℓ, there is a homogeneous Presburger-ML formula φℓ,i such that for every Π-labeled graph G and v ∈ V G,
+
+G, v |= φℓ,i iff λℓ(v)i = 1 .
+
+For ℓ = 0, take φ0,i = Pi for 1 ≤ i ≤ δ0.For the induction step, take ℓ, i with 1 ≤ ℓ ≤ L and 1 ≤ i ≤ δℓ. There are coefficients 
+
+b, c j , a j ∈ R such that 
+
+λℓ(v)i = H
+
+(
+
+b +
+
+> δℓ−1
+
+∑
+
+> j=1
+
+(cj λℓ−1(v)j + aj mean {{ λℓ−1(u)j | u ∈ N out  
+
+> G
+
+(v)}} ))
+
+.
+
+For each ¯ s ∈ { 0, 1}δℓ−1 , set 
+
+β¯s = b +
+
+> δℓ−1
+
+∑
+
+> j=1
+
+cj sj and γ¯s =
+
+( δℓ−1
+
+∑
+
+> j=1
+
+aj #φℓ−1,j + β¯s#⊤ > 0
+
+)
+
+where t > 0 is an abbreviation for ¬(−t ≥ 0). Then define 
+
+φℓ,i = ∨
+
+> ¯s
+
+(η¯s ∧ γ¯s) ∨ (¬(# ⊤ > 0) ∧ ∨
+
+> ¯s:β¯s>0
+
+η¯s
+
+)
+
+where 
+
+η¯s = ∧ 
+
+> j:sj=1
+
+φℓ−1,j ∧ ∧ 
+
+> j:sj=0
+
+¬φℓ−1,j .
+
+To verify the construction, let ( G, v ) be a pointed Π-labeled graph and let, for brevity, ¯s = λℓ−1(v). By the induction hypothesis, η¯s holds at v, while every η¯r with ¯ r̸ = ¯ s is false. Suppose first that N out  
+
+> G
+
+(v)̸ = ∅. Then the second disjunct of φℓ,i is false, so φℓ,i holds exactly when γ¯s holds. From the definition of β¯s, by the induction hypothesis, and since all embedding components ever computed are from {0, 1}, we get 
+
+λℓ(v)i = H
+
+(
+
+β¯s +
+
+> δℓ−1
+
+∑
+
+> j=1
+
+aj
+
+|{ u ∈ N out  
+
+> G
+
+(v) | G, u |= φℓ−1,j }| |N out  
+
+> G
+
+(v)|
+
+)
+
+.
+
+C M L 1:54 Where Modal Logic Meets Machine Learning: Graph Neural Networks 
+
+Since |N out  
+
+> G
+
+(v)| > 0, the input to H is positive exactly when 
+
+β¯s|N out  
+
+> G
+
+(v)| +
+
+> δℓ−1
+
+∑
+
+> j=1
+
+aj |{ u ∈ N out  
+
+> G
+
+(v) | G, u |= φℓ−1,j }| 
+
+is. This is precisely the condition expressed by γ¯s. Suppose now that N out  
+
+> G
+
+(v) = ∅. First observe that the first disjunct of φℓ,i is false because N out  
+
+> G
+
+(v) = ∅ means that γ¯r is false for every ¯ r. Thus φℓ,i holds exactly when its second disjunct is true. Next observe that 
+
+N out  
+
+> G
+
+(v) = ∅ implies that λℓ(v)i = H(β¯s) as all successor means are zero. This is 1 exactly when β¯s > 0. The second disjunct of φℓ,i holds exactly when β¯s > 0, since η¯r being true implies ¯ r = ¯ s. This finishes the induction. Since the final classifier tests xi ∼ c on an embedding component that may only take values from {0, 1}, with ∼ ∈ { <, ≤, ≥, > }, the accepted vertices are defined by one of 
+
+⊤, ⊥, φ L,i , ¬φL,i .For the “ ⊆” direction, let φ be a homogeneous Presburger-ML formula. We construct a mean-AC-GNN G with Heaviside activation H that computes its truth value. Reserve one embedding coordinate xψ for each distinct subformula ψ of φ. The first layer of G sets 
+
+xPi (v) = λ0(v)i for each atomic subformula Pi and sets all remaining coordinates to 0. 
+
+G then processes the non-atomic subformulas in an order in which no subformula is processed before its subformulas. After processing a subformula ψ, its coordinate will satisfy 
+
+xψ (v) = 1 if G, v |= ψ and xψ (v) = 0 otherwise, for every graph G and v ∈ V G, and this value will be retained in all subsequent layers. In each layer below, all coordinates other than the one being updated are copied using H(xψ ) = xψ . We distinguish the shape of subformulas: If θ = ¬ψ, use one layer that sets xθ (v) ← H(1 − xψ (v)) .
+
+If θ = ψ ∧ ξ, use one layer that sets xθ (v) ← H(xψ (v) + xξ (v) − 1) .
+
+If θ = ( ∑ kj=1 aj #ψj ≥ 0), we use two GNN layers. The first layer updates the coordinate for θ of every embedding vector at a vertex v to the temporary value 
+
+x′ 
+
+> θ
+
+(v) = H
+
+(
+
+−
+
+> k
+
+∑
+
+> j=1
+
+aj yψj (v)
+
+)
+
+where yψj (v) = mean {{ xψj (u) | u ∈ N out  
+
+> G
+
+(v)}} 
+
+The second layer replaces this temporary value by x′′  
+
+> θ
+
+(v) = H(1 − x′ 
+
+> θ
+
+(v)). Let us verify the construction used in the final case above. First suppose that N out  
+
+> G
+
+(v)̸ = ∅.Since the coordinate for each subformula ψj is its truth value, 
+
+> k
+
+∑
+
+> j=1
+
+aj yψj (v) = 
+
+∑kj=1 aj |{ u ∈ N out  
+
+> G
+
+(v) | G, u |= ψj }| |N out  
+
+> G
+
+(v)| .
+
+This expression is negative exactly when the inequality θ fails. Consequently, x′
+
+> θ
+
+(v) = 1 exactly when θ is false, and the second layer complements this value to obtain its truth value. If N out  
+
+> G
+
+(v) = ∅, θ is true and the two layers give x′ 
+
+> θ
+
+(v) = H(0) = 0 and x′′  
+
+> θ
+
+(v) = H(1) = 1, as required. The final coordinate xφ contains the truth value of φ. The classifier xφ ≥ 1 therefore defines exactly the vertex property expressed by φ. ◀

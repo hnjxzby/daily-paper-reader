@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "extractor": "pymupdf-images",
+  "figures": [
+    {
+      "url": "assets/figures/arxiv/2612.05277v1/fig-001.webp",
+      "caption": "",
+      "page": 9,
+      "index": 1,
+      "width": 885,
+      "height": 585
+    },
+    {
+      "url": "assets/figures/arxiv/2612.05277v1/fig-002.webp",
+      "caption": "",
+      "page": 9,
+      "index": 2,
+      "width": 885,
+      "height": 584
+    }
+  ]
+}

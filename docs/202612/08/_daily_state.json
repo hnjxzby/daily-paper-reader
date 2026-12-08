@@ -1,0 +1,185 @@
+{
+  "date": "20261208",
+  "date_label": "",
+  "generated_at": "2026-12-08 06:39:38 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.07057v1",
+      "route": "202612/08/2612.07057v1-whispers-of-the-one-ring-backdooring-llms-through-hidden-token-distributions",
+      "title": "Whispers of the One Ring: Backdooring LLMs through Hidden Token Distributions",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "利用隐藏token分布触发器对大模型实施后门攻击",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.07106v1",
+      "route": "202612/08/2612.07106v1-shiftshield-detecting-jailbreak-attacks-against-large-vision-language-models-via-monitoring-perception-to-decision-safety-dynamics",
+      "title": "ShiftShield: Detecting Jailbreak Attacks against Large Vision-Language Models via Monitoring Perception-to-Decision Safety Dynamics",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "检测绕过安全对齐的越狱攻击",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.07555v1",
+      "route": "202612/08/2612.07555v1-private-in-isolation-revealing-in-sequence-privacy-games-for-multi-turn-llm-prompts",
+      "title": "Private in Isolation, Revealing in Sequence: Privacy Games for Multi-Turn LLM Prompts",
+      "section": "deep",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 8.0,
+      "evidence": "多轮大模型提示的序列级隐私泄露与防护",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.06374v1",
+      "route": "202612/08/2612.06374v1-keep-this-secret-how-confidentiality-instructions-reshape-in-context-secret-leakage",
+      "title": "Keep This Secret: How Confidentiality Instructions Reshape In-Context Secret Leakage",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "语言模型的上下文秘密泄露，属于隐私泄露风险",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.02011v1",
+      "route": "202612/08/2612.02011v1-where-modal-logic-meets-machine-learning-graph-neural-networks",
+      "title": "Where Modal Logic Meets Machine Learning: Graph Neural Networks",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "图神经网络及其表达能力的综述",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.02147v1",
+      "route": "202612/08/2612.02147v1-logic-gate-graph-neural-networks-with-exact-count-preserving-rules",
+      "title": "Logic Gate Graph Neural Networks with Exact Count-Preserving Rules",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "具备可解释逻辑规则的图神经网络",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.05204v1",
+      "route": "202612/08/2612.05204v1-graphddr-divide-distill-route-framework-for-large-scale-graphs",
+      "title": "GraphDDR: Divide-Distill-Route Framework for Large-Scale Graphs",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "gnn-malware"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向大规模图的可扩展图神经网络训练框架",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.05277v1",
+      "route": "202612/08/2612.05277v1-model-dependent-input-perturbation-for-softmax-regression-per-query-differential-privacy-and-random-in-context-learning",
+      "title": "Model-Dependent Input Perturbation for Softmax Regression: Per-Query Differential Privacy and Random In-Context Learning",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "面向大模型隐私保护的输入差分隐私",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.06638v1",
+      "route": "202612/08/2612.06638v1-too-many-paths-to-forget-adaptive-layer-skipping-defeats-unlearning-in-vision-language-models",
+      "title": "Too Many Paths to Forget: Adaptive Layer Skipping Defeats Unlearning in Vision-Language Models",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "针对视觉语言模型遗忘机制的推理时对抗攻击",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.06948v1",
+      "route": "202612/08/2612.06948v1-sok-security-benchmarking-for-autonomous-ai-agents",
+      "title": "SoK: Security Benchmarking for Autonomous AI Agents",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "系统梳理LLM代理的安全基准与威胁模型",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    },
+    {
+      "paper_id": "2612.07943v1",
+      "route": "202612/08/2612.07943v1-paname-an-open-source-library-for-evaluating-the-privacy-of-ai-models",
+      "title": "PANAME: An Open-Source Library for Evaluating the Privacy of AI Models",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "llm-security"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "评估模型隐私攻击的开源审计库",
+      "first_seen_at": "2026-12-08 06:39:38 UTC",
+      "updated_at": "2026-12-08 06:39:38 UTC"
+    }
+  ]
+}

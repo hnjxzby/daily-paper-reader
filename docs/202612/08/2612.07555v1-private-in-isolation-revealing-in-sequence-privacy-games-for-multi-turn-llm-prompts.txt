@@ -1,0 +1,2457 @@
+Title: Private in Isolation, Revealing in Sequence: Privacy Games for Multi-Turn LLM Prompts
+
+URL Source: https://arxiv.org/pdf/2612.07555v1
+
+Published Time: Mon, 07 Dec 2026 03:04:08 GMT
+
+Number of Pages: 28
+
+Markdown Content:
+# Private in Isolation, Revealing in Sequence: Privacy Games for Multi-Turn LLM Prompts 
+
+# Ahmad Mohammadi 
+
+Trustworthy Human Language Technologies Research Center for Trustworthy AI Faculty of Computer Science, Ruhr University Bochum Germany ahmad.mohammadi@ruhr-uni-bochum.de 
+
+# Ivan Habernal 
+
+Trustworthy Human Language Technologies Research Center for Trustworthy AI Faculty of Computer Science, Ruhr University Bochum Germany ivan.habernal@ruhr-uni-bochum.de 
+
+## Abstract 
+
+People interact with large language models (LLMs) across many turns about sensitive topics such as medical conditions, legal dis-putes, and workplace problems. Each prompt can look harmless on its own, but the prompts together often reveal a fixed secret. Existing defenses, from sensitive-word removal to formal single-turn privacy mechanisms, treat each prompt in isolation and do not bound this sequence-level leakage. We ask how much a mechanism can limit what a whole session reveals, and whether a mechanism that runs one turn at a time can get close to that limit. We formalize this setting as fixed-secret sequential obfuscation .At each turn a mechanism releases a prompt drawn from a public candidate set. An adversary who knows the mechanism watches the whole sequence and updates its guess about the secret. The goal is to bound the privacy leakage of the whole session, not of any single prompt. We propose two mechanisms: a globally optimal mechanism whose complexity grows exponentially with the number of turns, and a sequential mechanism that optimizes one turn at a time. It stays practically deployable but is only locally optimal. We prove that its per-turn constraints still imply a lower bound on the adversary’s final error over the whole session. We test our methods on biomedical and legal question-answering tasks. The guarantee covers the mechanism’s selection among public candidate prompts. The sequential mechanism keeps the Bayes-optimal adversary close to the prior floor, improves the privacy-utility tradeoff over simple rewrites and single-constraint mech-anisms, and stays within a few percent of the globally optimal mechanism’s utility cost. 
+
+## Keywords 
+
+multi-turn LLM privacy, sequential prompt obfuscation, privacy games, differential privacy, distortion privacy 
+
+## 1 Introduction 
+
+Users increasingly send LLMs many prompts about medical, legal, financial, workplace, and administrative problems. Recent user stud-ies show that they routinely disclose sensitive personal information in these conversations [25, 48]. Each individual prompt may appear harmless, but the full sequence of prompts can reveal a secret such 
+
+> This work is licensed under the Creative Commons Attribu-tion 4.0 International License. To view a copy of this license visit https://creativecommons.org/licenses/by/4.0/ or send a
+> letter to Creative Commons, PO Box 1866, Mountain View, CA 94042, USA.
+> Proceedings on Privacy Enhancing Technologies YYYY(X), 1–28
+> © YYYY Copyright held by the owner/author(s). https://doi.org/XXXXXXX.XXXXXXX
+
+as a diagnosis, legal dispute, employer type, immigration concern, or workplace conflict. From an adversary’s perspective, modern LLMs can infer sensitive attributes from free-form text [38, 39]. Existing prompt-rewriting and redaction methods [9, 23, 44] are largely one-shot and heuristic, with no guarantee against an ad-versary observing the full sequence of prompts. In this paper, we address this problem and propose mechanisms that bound what the whole session reveals. 
+
+Motivating Scenario. Consider a user whose secret 𝑆 is one of five categories: HIV/STI , pregnancy , oncology , employment termina-tion , or legal dispute . Over a single LLM session the user sends five prompts: “insurance options,” “time-off and leave policies,” “treat-ment follow-ups,” “dietary or lifestyle restrictions,” and “how to phrase a difficult conversation with family or colleagues.” No single prompt reveals 𝑆 : from each individual prompt one could infer sev-eral of the five categories. A mechanism-aware adversary observes the full sequence and updates its belief after every prompt. After five turns, the posterior on the true category (here, oncology ) rises well above the prior. The leakage is cumulative .This cumulative leakage points to a basic gap: making each release private does not make the whole sequence private. For example, if turn 1 leaks the first bit of a two-bit secret and turn 2 the second, each prompt alone leaves the adversary guessing, yet together they reveal it exactly. A defense with formal guarantees must therefore reason about all released prompts together, not one at a time. Section 5 formalizes this. Existing work (Section 2) covers parts of this problem but not their combination: none of it bounds what a mechanism-aware ad-versary infers about a fixed secret across several prompts (Table 15, Appendix D). We therefore ask three questions. How much can a mechanism limit what a whole session reveals? Can a mechanism that runs one turn at a time get close to that limit? Can we bound the final leakage using simple per-turn budgets? We model this sequence-level leakage as an instance of fixed-secret sequential obfuscation : a trusted local mechanism replaces each private prompt, before release, with a less revealing prompt chosen at random from a public candidate set. The user has a fixed secret 𝑆 . The mechanism releases a sequence of prompts 𝑂 1, . . . , 𝑂 𝑇 ,and a strategic adversary updates its posterior belief over 𝑆 after each release. The user publicly commits to the mechanism. The adversary knows the mechanism and the prior (it is mechanism-aware ), and at the end makes its best guess of the secret. This places the problem in the Stackelberg [10] privacy-game framework of Shokri [34], extended from one-shot release to a sequence.  
+
+> 1arXiv:2612.07555v1 [cs.CR] 4 Dec 2026 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Relevance to Real-World Privacy. Our defense protects a concrete form of leakage: what a whole session of prompts reveals about a user’s secret, such as a diagnosis or a legal dispute. It runs locally on the user’s side, changes only the prompts the user sends, and needs no cooperation from the LLM provider. 
+
+Contributions. The one-shot privacy game that selects a release under DP and a distortion floor is known [34]. Our contributions are the multi-turn parts. (1) The full-horizon LP. We propose a mechanism given by a single linear program (LP) over all 𝑇 releases jointly, the 
+
+full-horizon LP . This mechanism is exact, meaning that no mechanism with the same privacy guarantees achieves better utility. But it grows exponentially with the number of turns, so we use it only as a benchmark (Section 4.2). (2) The sequential LP. For practical use we derive the sequen-tial LP , which runs one turn at a time. After each release it updates the posterior and solves a small LP for the next prompt under two per-turn constraints: differential privacy and a distortion floor (a minimum on the adversary’s ex-pected error). It is polynomial per turn and deployable, but only locally optimal (Section 4.3). (3) A guarantee that bounds leakage across the whole ses-sion. DP budgets compose by the standard composition theorem [13, 26], but per-turn floors on the adversary’s error do not. We prove that the per-turn privacy budgets imply a lower bound on the adversary’s final error. The user can set a privacy target in advance and be sure it holds for sessions that run to the end. A weaker floor holds for every session (Section 5). (4) A working LLM system, evaluated on biomedical and legal tasks. We implement both mechanisms on biomedical (MedQA [17]) and legal (CaseHOLD [45]) questions, with public candidate prompt sets, answer-quality scoring, and mechanism-aware adversaries. Our guarantee is about which prompt the mechanism sends. The public candidates contain nothing private, so the released text can reveal the secret only through that choice, and the guarantee covers the text too. The sequential LP keeps the Bayes-optimal adversary near the prior floor on both domains and beats methods that use only one of the two constraints. Its utility cost stays within a few percent of the full-horizon LP’s on small instances (Section 6). 
+
+## 2 Related Work 
+
+Privacy Games and Metric Obfuscation. User-side obfuscation has long been studied as a privacy-utility optimization problem. Geo-indistinguishability extends differential privacy to metric spaces [3, 7], with optimal release mechanisms computed by linear program-ming [6]. Shokri [34] introduces privacy games for optimal user-centric data obfuscation. The mechanism is optimized against a strategic adversary under joint differential and distortion privacy (a floor on the adversary’s expected estimation error). Closer to our sequential setting, Shokri et al. [36] extend the privacy-game formu-lation to optimal mechanisms along location traces, Chatzikokolakis et al. [8] spend a DP budget along such traces, and Moraffah and Sankar [28] study two-agent information-theoretic privacy across repeated rounds. Sequential query obfuscation for web search hides a user’s persistent interests across many queries [4, 30, 31]. Gervais et al. [14] show that an adversary who sees the whole query stream can separate dummy queries from real ones. Our mechanism adds no dummies. It replaces each private prompt by one public can-didate. None of these works optimizes over candidate prompts or gives a sequence-level Bayes-error guarantee. We build on these ideas but study a different regime: a fixed secret persists across multiple releases, the adversary updates a posterior from the re-leased prompts, and privacy must be guaranteed at the sequence level. This motivates both the full-horizon LP and a sequence-level guarantee on the final Bayes error. 
+
+Prompt Sanitization and Local/External LLM Privacy. Recent work has begun to address privacy risks in prompts sent to external LLM services. Pr 𝜀𝜀 mpt [9] sanitizes sensitive prompt tokens with format-preserving encryption and metric-DP noise, PrivacyRe-store [44] removes and later restores private spans around a re-mote LLM call, and EmojiPrompt [23] encodes sensitive spans as emoji. SentDP [27] gives sentence-level local DP for document em-beddings via a candidate-based swap. These systems motivate our local/external threat model, but they protect explicit spans or enti-ties one prompt at a time. Nearest to our setting, DP 3 [46] extends token-level local DP to multi-turn LLM inference. Each distinct token is perturbed once and reused across turns, so the cumulative budget grows with distinct tokens rather than turns. This bounds token indistinguishability, but not what a mechanism-aware adver-sary infers about a fixed secret across the session. That is what our sequence-level guarantee gives. On the application side, Ngong et al. [29] study contextual privacy in interactions with conversational agents and propose a local framework that finds and rewrites out-of-context information in individual prompts. Their focus is contextual relevance, not a mechanism-aware adversary or a sequence-level guarantee. Yao et al. [42] study the same local/external split game-theoretically for single-query knowledge acquisition. We connect these lines: a game-theoretic selection mechanism over public can-didates, with a sequence-level bound on the adversary’s final Bayes error. 
+
+Data Minimization and LLM Leakage Auditing. Other LLM pri-vacy work studies how much a prompt must reveal and how LLMs leak private information. Zhou et al. [47] make data minimiza-tion concrete for LLM prompting: they search for a least-revealing one-shot rewrite that preserves utility. ProPILE [21] probes LLM services for personal-information leakage. Our setting is comple-mentary: minimization asks how much one prompt can be stripped, whereas we ask how privacy degrades when many individually protected prompts are released about the same fixed secret. We also give a guaranteed lower bound on the final Bayes error under a mechanism-aware adversary. 
+
+Composition and Information-Theoretic Privacy. A natural ques-tion is whether standard composition already gives our sequence-level guarantee. It does not. DP composes additively through likeli-hood ratio arguments [13], and Pufferfish [20] generalizes DP to arbitrary secret pairs and priors. Both bound indistinguishability, not the adversary’s final error: they cap how much each release can shift the adversary’s beliefs, not how often its final guess is  
+
+> 2Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+right. Bounds on the adversary’s Bayes vulnerability after one 𝜀 -DP release are known [1, 5]. Composed over 𝑇 releases, they give the pure-DP part of our bound. Distortion privacy bounds the adver-sary’s error directly, but only for a single release: it is a posterior Bayes-risk guarantee and does not compose additively. We close this gap with a guarantee that tracks the adversary’s confidence turn by turn and bounds the final Bayes error from the per-turn budgets (Section 5). 
+
+## 3 Problem Setting and Threat Model 
+
+Our setting is multi-turn LLM prompt obfuscation. A user sends several obfuscated prompts about a medical, legal, workplace, or financial issue. An adversary who sees the released prompts tries to infer the secret behind them. The secret stays fixed across turns, but the adversary’s belief (its posterior) updates after each prompt. More generally, this is fixed-secret sequential obfuscation : a user makes a sequence of releases about one secret. This setting has a trusted local mechanism and an untrusted external observer. At each turn the user holds a private prompt 
+
+𝑞 𝑡 , and the mechanism releases a single prompt 𝑜 𝑡 from a fixed, secret-independent output space O: the public set of possible re-leased prompts, ranging from prompts that state the user’s request almost word for word to text unrelated to it. The mechanism is a randomized selection over O. The selection depends on the user’s category 𝑠 , the released history, the candidate set and the cost table, not on the particular prompt 𝑞 𝑡 . It picks a release that is useful for category-𝑠 users in general. In a deployment the cost table uses public data only. Our oracle experiments build it from the correct answers of dataset questions, one per category and including the user’s own. They give an upper bound on utility (Section 6.1). The private prompt stays on the user’s side, and a local model uses it to turn the external LLM’s answer into the response the user sees. The external LLM, application provider, logging service, or any other observer sees only the released prompts 𝑂 1: 𝑇 , never the private prompts. By prompt obfuscation we mean any such randomized release over O: the released prompt should preserve enough task informa-tion for the LLM to answer well, while reducing evidence about the fixed secret 𝑆 . The mechanism must satisfy two constraints, both introduced in Section 3.2: differential privacy, which keeps the release distributions of different secrets close, and a distortion floor, which keeps the adversary’s expected error above a chosen minimum. Redaction [9, 44], paraphrasing [29], and generalized rewrites are ways to build the elements of O. The guarantee comes from the selection distribution, not from how the candidates were written. 
+
+Running Toy Example. Before the formal model, here is a small example to fix intuition. Suppose the user’s secret is one of oncology ,
+
+cardiology , or infectious disease , and the true one is oncology. At the first turn the user wants an answer to a real oncology ques-tion, taken from the MedQA-USMLE dataset we use in Section 6.4: 
+
+“What follow-up screening is recommended after chemotherapy?” The mechanism does not send this question. Instead it selects the re-leased prompt from the public set O of possible prompts, which ranges from prompts close to the question to prompts unrelated to it. Here the useful candidates run from “. . . after cancer treatment?” 
+
+through “. . . after major medical treatment?” to “. . . monitoring after a serious illness?” , all the way down to prompts with nothing to do with the question, such as “ Lorem ipsum dolor sit amet .” These trade privacy against utility. The cancer-treatment version keeps most of the medical intent but still points at oncology. The serious-illness version hides the category but loses detail the LLM needs to answer well. An unrelated prompt hides everything but is useless. The mechanism releases one prompt, and the adversary sees only that, never the original question. Figure 1 walks through this setting on the toy example above: the private prompt never leaves the device, the mechanism selects one prompt from the public set, the external LLM answers it, and the adversary’s belief about the secret stays near the prior. 
+
+## 3.1 Sequential Obfuscation Model 
+
+The secret 𝑆 is a random variable taking values in a finite set of 𝐾 
+
+categories, 
+
+S = {𝑠 1, . . . , 𝑠 𝐾 },
+
+and is fixed throughout the session. The session runs for a fixed number of turns 𝑇 , which we call the horizon . At turn 𝑡 ∈ { 1, . . . ,𝑇 }
+
+the release 𝑂 𝑡 ∈ O is drawn from the fixed, secret-independent output space by a mechanism 
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) ,
+
+where 𝑜 <𝑡 = (𝑜 1, . . . , 𝑜 𝑡 −1) is the history of past releases. Through-out, capital letters ( 𝑆 , 𝑂 𝑡 ) denote random variables and lowercase letters ( 𝑠 , 𝑜 𝑡 ) the values they take. Calligraphic letters ( S, O) are the sets of possible values. So 𝑂 𝑡 is the turn-𝑡 release before it is drawn, and 𝑜 𝑡 is a released prompt the adversary actually sees. The mechanism 𝑝 𝑡 is general. In the LLM system (Section 6), 𝑂 𝑡 is the released prompt, and O is the public output space of Section 3, shared across all secrets. 
+
+What the Guarantee Covers. The release 𝑜 𝑡 is not a rewrite of 𝑞 𝑡 .The adversary sees only the sampled release. The guarantee is on the mechanism’s selection : how it chooses among the elements of 
+
+O as a function of 𝑆 , given the history 𝑜 <𝑡 . The privacy constraints compare the mechanism’s release distributions across secrets. The comparison is meaningful because the mechanism draws from the same public set O under every secret. 
+
+Per-Turn Candidate Sets. The full public space O of all possible released prompts is large, so a deployed system works with a finite per-turn candidate set, a subset of O. This does not change the setting: O itself stays fixed. Only the working subset varies from turn to turn. In our experiments these subsets are assembled from a fixed, secret-independent public pool built offline (Section 6.1). Restricting the choice to a subset only limits the mechanism’s op-tions. The selection guarantee holds on whatever finite candidate set is used, and 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) denotes the selection distribution over that set at turn 𝑡 . If no candidate represents the user’s request well, privacy still holds and only utility suffers (Section 7). The joint probability of a full prompt sequence 𝑜 1: 𝑇 given the secret is the product of per-turn conditionals: 
+
+𝑝 (𝑜 1: 𝑇 | 𝑠 ) =
+
+> 𝑇
+
+Ö
+
+> 𝑡 =1
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) .
+
+> 3
+
+Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal Fixed secret  s (across all session):  oncology 
+
+> one of {oncology, cardiology, infectious disease}  — toy example, §3
+> trusted (user)
+> public / released
+> adversary
+> guarantee
+
+USER’S DEVICE — TRUSTED private prompts never leave, in each turn one prompt is selected and sent                          
+
+> Turn 1
+> ①Public prompt set O—fixed & public (§3)
+> “…screening after cancer treatment?” revealing
+> “…after major medical treatment?”
+> “…after a serious illness?” safer
+> ⋯down to unrelated text (useless)
+> q1private —never sent
+> “What follow -up screening is recommended after
+> chemotherapy?”
+> → used only by the local model that writes the answer
+> ②Mechanism selects one (§4)
+> •Picks at random from O, never
+> reads q1(§3)
+> • Weighs utility scores against leakage at the adversary’s current
+> belief (§4)
+> ③o
+> ₁released ✓
+> “What follow -up
+> monitoring is recommended after a
+> serious illness?”
+> external LLM /
+> ADVERSARY
+> Turn 2 qprivate: time off for chemo sessions?
+> → mechanism selects from O→ o ₂released: “What are typical
+> time-off and leave policies?”
+> released
+> prompts
+
+ADVERSARY   
+
+> after o ₁after o ₂after o T
+
+⋯          
+
+> belief in the truth ( oncology ): .34 → .35 → .36 — near the prior (⅓)
+> The guarantee caps how fast belief can grow (Thm 1, §5)
+> final guess ŝ: close to the prior
+> belief stays near the prior, so the guess
+> is wrong with probability ≥ D T(Thm 1, §5)
+> o1 … o T
+> Turn T qprivate: what to eat during chemo?
+> → mechanism selects from O→ o Treleased: “Any dietary or lifestyle restrictions?”
+> the LLM answers o ₁,
+> a local model merges it
+> with q ₁for the user
+
+Figure 1: Fixed-secret sequential prompt obfuscation on the toy example of Section 3. The secret ( oncology ) stays fixed. The private prompt 𝑞 𝑡 never leaves the device and is not read by the mechanism, which selects 𝑜 𝑡 from the public set O. A local model combines the LLM’s answer with 𝑞 𝑡 . The adversary sees only 𝑜 1, . . . , 𝑜 𝑇 , and Theorem 1 caps how fast its belief can grow, so its final guess is wrong with at least the probability chosen by the user. 
+
+The adversary’s prior over 𝑆 at the start of turn 𝑡 is 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ).After seeing 𝑜 𝑡 , the prior is updated by Bayes’ rule: 
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 1: 𝑡 ) = 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 )
+
+Í𝑠 ′ 𝜋 𝑡 (𝑠 ′ | 𝑜 <𝑡 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′, 𝑜 <𝑡 ) . (1) The user pays a per-turn cost 𝑐 (𝑜 𝑡 , 𝑠 ) ∈ R≥0 for releasing 𝑜 𝑡 
+
+when the true category is 𝑠 . The cumulative utility cost over the full session is 
+
+𝐶 𝑇 = E𝑆 ∼𝜋 1, 𝑂 1: 𝑇 
+
+" 𝑇 ∑︁ 
+
+𝑡 =1
+
+𝑐 (𝑂 𝑡 , 𝑆 )
+
+#
+
+, (2) where the expectation is over the secret 𝑆 ∼ 𝜋 1 and the released sequence 𝑂 1: 𝑇 , with each release 𝑂 𝑡 drawn from the mechanism 
+
+𝑝 𝑡 (· | 𝑆, 𝑂 <𝑡 ). So 𝐶 𝑇 charges each session the cost at its own secret and averages over sessions. The cost is defined for every secret, not only the true one: 𝑐 (𝑜 𝑡 , 𝑠 ) says how costly releasing 𝑜 𝑡 would be if the secret were 𝑠 . The mechanism needs this whole matrix, because its privacy constraints compare its behavior across secrets (Section 4). In the LLM system, 𝑐 (𝑜 𝑡 , 𝑠 ) is the answer-quality loss from sending 𝑜 𝑡 instead of the original question of a category-𝑠 
+
+user (Section 6.1, Appendix C.2). 
+
+Definitions. A valid distortion is any function 𝑑 (ˆ𝑠, 𝑠 ) ≥ 0 with 
+
+𝑑 (𝑠, 𝑠 ) = 0. We use two. The 0 /1 distortion 𝑑 ( ˆ𝑠, 𝑠 ) = ⊮[ˆ𝑠 ≠ 𝑠 ] has expected value equal to the adversary’s error rate. The semantic distance between categories is an embedding distance scaled to 
+
+𝑑 max = 1 (Section 6.4). A per-turn floor 𝑑 (𝑡 )
+
+𝑚 is a lower bound on the adversary’s expected distortion after turn 𝑡 , enforced at every history the session reaches (Section 4.1). A sequence floor 𝑑 (𝑇 )
+
+𝑚 
+
+is one bound on the whole session, used by the full-horizon LP (Section 4.2). The final target 𝛿 is the lower bound on the final error that the user asks for and that the guarantee of Section 5 certifies. A floor is feasible at a history if at least one selection table meets it there. When none does, the session stops (Section 4.3). Table 1 lists the notation and the metrics of Section 6. 
+
+Table 1: Notation and metrics. 
+
+Symbol Meaning 
+
+𝑆 ∈ S , 𝐾 fixed secret, number of categories 
+
+𝜋 1, 𝑊 0 prior, prior floor max 𝑠 𝜋 1 (𝑠 )
+
+𝑇 , 𝑡 , 𝑞 𝑡 horizon, turn, private prompt (not read by the selection) 
+
+O, O𝑖,𝑡 , 𝑀 public output space, candidate set, its size 
+
+𝑜 𝑡 , 𝑝 𝑡 (𝑜 | 𝑠, 𝑜 <𝑡 ) released prompt, selection table (rows 𝑠 )
+
+𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) adversary’s posterior before turn 𝑡 𝑐 , 𝑄 , 𝐶 𝑇 , b𝐶 𝑡 cost 1 − 𝑄 , session cost (Eq. (2)), its estimate 
+
+𝑑 , 𝑑 max , 𝑑 (𝑡 )
+
+𝑚 , 𝑑 sem 
+
+𝑚 distortion, its maximum, per-turn and semantic floors 
+
+𝜀 𝑡 , 𝜀 𝑇 per-turn and cumulative DP budgets 
+
+𝐷 𝑇 , 𝐵 CPG , 𝛿 final Bayes error, term of Theorem 1, target Re-id, Text accuracy of the Bayes-optimal and the text adversary 
+
+E[dist ], Bound distance error of the Bayes-optimal guesser, lower bound on 𝐷 𝑇 
+
+Task accuracy correct final answers over answered turns Answer, stop rate answered turns over 𝑇 , sessions stopped before 𝑇 
+
+## 3.2 Threat Model and Privacy Goals 
+
+Observer. The adversary is whoever holds the released prompts: the external LLM provider, an application in between, a logging service, or a later reader of stored logs. It observes 𝑂 1: 𝑇 and nothing else from the user. 
+
+Knowledge. The adversary knows the mechanism (all per-turn distributions 𝑝 1, . . . , 𝑝 𝑇 ), the public output space O and the per-turn candidate sets, the privacy parameters, and the prior 𝜋 1. The adversary does not know the secret 𝑠 , the private prompts 𝑞 1: 𝑇 , or the random bits the mechanism draws. These stay on the user’s side. 
+
+Goal. The adversary infers one fixed categorical attribute 𝑆 ∈ S 
+
+and makes its best guess of 𝑆 at the end of the session. 
+
+Why the Bayes-Optimal Adversary. Given the mechanism and the prior, Bayesian inference over 𝑆 from 𝑂 1: 𝑇 has the lowest expected error of any guessing rule [11]. A bound on its error therefore 
+
+4Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X) 
+
+bounds every observer of the released prompts. This includes text classifiers and LLM-based attackers like those of recent prompt-inference studies [24, 38], which we also run (Section 6.1). This is the strong privacy-game adversary of Shokri’s user-centric frame-work [34]. Throughout, adversary means this observer. 
+
+LLM Responses. In our model the external LLM’s response de-pends on the released prompts and on the LLM itself, never on the user’s secret or private prompts. Given 𝑂 1: 𝑇 , the responses add no in-formation about 𝑆 : the posterior and the Bayes error are unchanged, and differential privacy is preserved under post-processing [13]. An observer who sees both prompts and responses is therefore covered. 
+
+Final Bayes Error. We measure privacy by how often the adver-sary’s best guess of the secret is wrong. After seeing the released prompts, the adversary guesses the most likely secret, ˆ𝑠 𝑇 = arg max  
+
+> 𝑠
+
+𝜋 𝑇 +1 (𝑠 | 𝑜 1: 𝑇 ),
+
+and we count a wrong guess as one error and a correct guess as zero. The privacy measure 𝐷 𝑇 is the expected error rate, that is, the probability that this guess is wrong: 
+
+𝐷 𝑇 = E𝑆, 𝑂 1: 𝑇 
+
+h
+
+1 − max  
+
+> 𝑠
+
+𝜋 𝑇 +1 (𝑠 | 𝑂 1: 𝑇 )
+
+i
+
+.
+
+This is the multiclass Bayes error [11]. We call 𝐷 𝑇 the final Bayes error . A larger 𝐷 𝑇 means the released prompts reveal less about 
+
+𝑆 . The largest of the 𝐾 posterior probabilities can never fall below their average 1 /𝐾 , so 𝐷 𝑇 lies in [0, (𝐾 − 1)/ 𝐾 ]. With no release the adversary guesses the most likely prior category and is right with probability 𝑊 0 = max 𝑠 𝜋 1 (𝑠 ), which is 1 /𝐾 under a uniform prior. We call 𝑊 0 the prior floor of re-identification: no mechanism can push the adversary’s accuracy below it, and the error 𝐷 𝑇 can never exceed 1 − 𝑊 0. The maximum is reached when the posterior stays at the prior. While we use this 0 /1 error throughout the paper, our results are more general. In particular, the optimization holds for any dis-tortion 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 0 with 𝑑 (𝑠, 𝑠 ) = 0, where the adversary picks ˆ𝑠 𝑇 ∈ arg min ˆ𝑠 
+
+Í𝑠 𝜋 𝑇 +1 (𝑠 | 𝑜 1: 𝑇 ) 𝑑 ( ˆ𝑠, 𝑠 ) and pays the expected dis-tortion of its final guess, 𝐷 𝑇 = E[𝑑 ( ˆ𝑠 𝑇 , 𝑆 )] . This lets a deployment count some wrong guesses as worse than others. A floor on the distance error also gives a floor on the 0 /1 error (Lemma 2). 
+
+Cumulative Differential Privacy. The mechanism also satisfies 
+
+𝜀 𝑇 -differential privacy [12], where 𝜀 𝑇 is a single privacy budget that covers the whole 𝑇 -turn sequence. For all secrets 𝑠, 𝑠 ′ and all released prompts 𝑜 1: 𝑇 in the output space, 
+
+𝑝 (𝑜 1: 𝑇 | 𝑠 ) ≤ 𝑒 𝜀 𝑇 𝑝 (𝑜 1: 𝑇 | 𝑠 ′), (3) where 𝑠 and 𝑠 ′ play the role of neighboring datasets in standard DP, and 𝑝 is the randomized mechanism. This bounds the likelihood ratio between any two secrets: no secret is much more consistent with the released prompts than any other, whoever reads them. Everything below is stated for this plain 𝜀 -DP, which protects every pair of secrets equally and is what our experiments use. The definition can also be generalized to metric DP [3, 7]: replacing 
+
+𝑒 𝜀 𝑇 with 𝑒 𝜀 𝑇 𝑑 𝜀 (𝑠,𝑠 ′ ) for a distance 𝑑 𝜀 on secrets lets a deployment make some pairs more indistinguishable than others (Remark 2, Appendix A.3). 
+
+## 4 Multi-Turn Obfuscation Mechanisms 
+
+The toy example illustrates the central tradeoff: a more specific release may preserve the user’s task better, but it can also make the adversary more confident about the secret. This section turns the tradeoff into three LPs. 
+
+• The per-turn LP (Section 4.1) is the one-shot privacy game of Shokri [34]. It is not ours. We run it at every posterior state. 
+
+• The full-horizon LP (Section 4.2) optimizes all 𝑇 releases jointly and enforces the cumulative constraints directly, so it needs no composition result. It is exact but grows expo-nentially in 𝑇 , so it serves as a benchmark. 
+
+• The sequential LP (Section 4.3) is the deployable mechanism: the per-turn LP solved turn by turn at the current posterior. Per-turn constraints are enough for DP but not for the distor-tion floor (Section 2), so its budgets come from the guarantee of Section 5. Throughout this section O𝑡 ⊆ O is the finite per-turn candidate set of Section 3.1 ( O𝑖,𝑡 for session 𝑖 in Section 6), and 𝑜 𝑡 ranges over 
+
+O𝑡 .
+
+## 4.1 Per-Turn LP: The One-Shot Game at a Posterior State 
+
+The one-shot privacy game picks a conditional probability table 
+
+𝑝 (𝑜 | 𝑠 ): one row per secret 𝑠 , one column per candidate 𝑜 , each row a distribution over candidates. If the rows look alike, the released prompt says little about which row produced it. The LP chooses the table that keeps the expected utility cost low, keeps a Bayes-optimal adversary’s expected distortion above a floor, and meets a DP bound. The adversary’s best response enters through constraints that are linear in 𝑝 , so the problem is a linear program. This game is standard in the user-centric obfuscation line [2, 15, 18, 33, 35–37]. Prior work solves it once, under a fixed prior. We solve it at every turn, with the current posterior as the prior. Write 𝜋 𝑡 (𝑠 ) := 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) for the posterior at the start of turn 
+
+𝑡 and 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) := 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) for the turn-𝑡 table at the current history. The LP optimizes over the table 𝑝 𝑡 ∈ [ 0, 1] S× O 𝑡 and an auxiliary vector 𝑥 𝑡 ∈ RO𝑡  
+
+> ≥0
+
+that represents the adversary’s best response. Each 𝑥 𝑡 (𝑜 𝑡 ) is at most the expected distortion of any fixed guess ˆ 𝑠 when 𝑜 𝑡 is released, so Í𝑜 𝑡 𝑥 𝑡 (𝑜 𝑡 ) is at most the adversary’s expected distortion at this turn. Each turn uses a budget pair, a DP budget 𝜀 𝑡 and a distortion floor 𝑑 (𝑡 ) 
+
+> 𝑚
+
+, fixed before the session by the allocation of Section 4.3. The per-turn LP is min  
+
+> 𝑝 𝑡 , 𝑥 𝑡
+
+∑︁ 𝑠 ∈ S ∑︁ 𝑜 𝑡 ∈ O 𝑡 
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑐 (𝑜 𝑡 , 𝑠 )
+
+s.t. ∑︁ 
+
+> 𝑠
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑥 𝑡 (𝑜 𝑡 ), ∀𝑜 𝑡 ∈ O 𝑡 , ˆ𝑠 ∈ S ,∑︁  
+
+> 𝑜 𝑡 ∈ O 𝑡
+
+𝑥 𝑡 (𝑜 𝑡 ) ≥ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+,𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) ≤ 𝑒 𝜀 𝑡 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′), ∀𝑠, 𝑠 ′ ∈ S , 𝑜 𝑡 ∈ O 𝑡 ,∑︁  
+
+> 𝑜 𝑡 ∈ O 𝑡
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) = 1, 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) ≥ 0, 𝑥 𝑡 (𝑜 𝑡 ) ≥ 0.
+
+The first two constraints enforce the distortion floor at the current posterior. The third is 𝜀 𝑡 -DP across secrets on this turn. Appen-dix A.1 proves the equivalence with the one-shot game.  
+
+> 5Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Two points make this LP work across secrets. First, the DP and distortion constraints compare the rows of 𝑝 𝑡 , so the LP fills in every row, using the full cost matrix of Section 3.1. Second, the LP must not depend on the user’s actual secret. The objective therefore averages the cost over secrets under the posterior, and in deployment the cost matrix is built from public data only (Section 6.1). Every user with the same released history and the same candidate set then solves the same LP and commits to the same table. Without this, users with different secrets would solve different LPs, and no DP relation would hold between their behaviors. This LP is tractable but not globally optimal: the choice of 𝑝 𝑡 
+
+shifts the posterior 𝜋 𝑡 +1, and a mechanism optimal at the current posterior is generally not optimal across the full horizon. 
+
+## 4.2 Full-Horizon LP: The Exact Benchmark 
+
+The exact multi-turn optimum chooses all per-turn tables 𝑝 𝑡 (𝑜 𝑡 |
+
+𝑠, 𝑜 <𝑡 ) together. With these tables as the unknowns, the cumula-tive DP constraint (3) multiplies the per-turn tables, so it is not linear. The fix is to optimize over the joint distribution of the whole released sequence instead. Let 𝑟 (𝑜 1: 𝑇 | 𝑠 ) be a distribution over sequences 𝑜 1: 𝑇 ∈ O 1 × · · · × O 𝑇 , one row per secret. In 𝑟 the cumu-lative DP and distortion constraints are linear, and the multi-turn problem becomes a one-shot LP over the larger output space. The joint form 𝑟 and the per-turn tables {𝑝 𝑡 } convert into each other (Appendix A.2), so nothing is lost. We write 𝑟 , not 𝑝 , to mark the joint form. Lemma 1 (Full-horizon LP). The globally optimal 𝑇 -turn mech-anism under cumulative utility, cumulative 𝜀 𝑇 -DP, and cumulative distortion target 𝑑 (𝑇 ) 
+
+> 𝑚
+
+is the solution of the following LP over joint tables 𝑟 ∈ [ 0, 1] S× ( O 1 ×···× O 𝑇 ) and auxiliaries 𝑥 ∈ RO1 ×···× O 𝑇  
+
+> ≥0
+
+:
+
+min 
+
+> 𝑟, 𝑥
+
+∑︁ 𝑠, 𝑜 1: 𝑇 
+
+𝜋 (𝑠 ) 𝑟 (𝑜 1: 𝑇 | 𝑠 )
+
+> 𝑇
+
+∑︁ 
+
+> 𝑡 =1
+
+𝑐 (𝑜 𝑡 , 𝑠 )
+
+s.t. ∑︁ 
+
+> 𝑠
+
+𝜋 (𝑠 ) 𝑟 (𝑜 1: 𝑇 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑥 (𝑜 1: 𝑇 ), ∀𝑜 1: 𝑇 , ˆ𝑠, ∑︁ 
+
+> 𝑜 1: 𝑇
+
+𝑥 (𝑜 1: 𝑇 ) ≥ 𝑑 (𝑇 ) 
+
+> 𝑚
+
+,𝑟 (𝑜 1: 𝑇 | 𝑠 ) ≤ 𝑒 𝜀 𝑇 𝑟 (𝑜 1: 𝑇 | 𝑠 ′), ∀𝑠, 𝑠 ′, 𝑜 1: 𝑇 ,∑︁ 
+
+> 𝑜 1: 𝑇
+
+𝑟 (𝑜 1: 𝑇 | 𝑠 ) = 1, 𝑟 (𝑜 1: 𝑇 | 𝑠 ) ≥ 0, 𝑥 (𝑜 1: 𝑇 ) ≥ 0.
+
+Here 𝑑 (𝑇 ) 
+
+> 𝑚
+
+is a single sequence floor on the whole session, not the turn-𝑇 per-turn floor of Section 4.1. The cost is size: 𝑟 has 
+
+|S| · Î𝑡 |O 𝑡 | entries and about |S| 2 Î𝑡 |O 𝑡 | DP constraints. The LP also needs every turn’s cost matrix in advance, so we use it only at small horizons and candidate sets, as the reference for the sequential LP (Section 6.3). 
+
+## 4.3 Sequential LP: The Deployable Mechanism 
+
+At turn 𝑡 , the previous releases 𝑜 <𝑡 are fixed, so the adversary has a current posterior 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ). We treat this posterior as the new prior, solve the per-turn LP over the current candidate set, sample one released prompt from the row of the user’s secret, and then update the posterior for the next turn. 
+
+From Global Budgets to Per-Turn Budgets. The user sets two global targets: cumulative 𝜀 𝑇 -DP and a final Bayes-error target 𝐷 𝑇 ≥ 𝛿 ,with 𝛿 ∈ [0, (𝐾 − 1)/ 𝐾 ]. The per-turn LP needs a budget pair 
+
+(𝜀 𝑡 , 𝑑 (𝑡 ) 
+
+> 𝑚
+
+) at every turn. We call the list of these pairs a split of the global targets. For DP any split with Í𝑡 𝜀 𝑡 ≤ 𝜀 𝑇 works, since DP composes additively. For the error target we use Theorem 1 of Section 5. It gives 𝐷 𝑇 ≥ 1 − 𝐵 CPG , where 𝐵 CPG is an upper bound on the final MAP success the adversary can reach under the per-turn budgets. It is computed from the budgets alone. It is the smaller of two values: the growth the DP budgets allow from the prior, and the growth the later DP budgets allow from each per-turn floor (Equation (6)). A split is feasible if 1 − 𝐵 CPG ≥ 𝛿 .
+
+Allocating the Per-Turn Budgets. Among the feasible splits the mechanism picks the one with the lowest predicted utility cost: min      
+
+> { ( 𝜀 𝑡 , 𝑑 (𝑡 )
+> 𝑚 ) } 𝑇 𝑡 =1
+> 𝑇
+
+∑︁ 
+
+> 𝑡 =1
+
+b𝐶 𝑡 
+
+
+
+𝜀 𝑡 , 𝑑 (𝑡 )
+
+> 𝑚
+
+
+
+s.t. ∑︁ 
+
+> 𝑡
+
+𝜀 𝑡 ≤ 𝜀 𝑇 , 1 − 𝐵 CPG ≥ 𝛿, 𝜀 𝑡 ≥ 0, 0 ≤ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+≤ 𝐾 −1 
+
+> 𝐾
+
+, 𝑡 = 1, . . . ,𝑇 . 
+
+Here b𝐶 𝑡 (𝜀 𝑡 , 𝑑 (𝑡 ) 
+
+> 𝑚
+
+) is the optimal value of the per-turn LP as a function of its budget pair. Tighter budgets leave fewer feasible tables, so the optimal value cannot decrease. Summing these values over turns predicts the session cost 𝐶 𝑇 of a candidate split. The exact value depends on the turn’s cost matrix, which is not known before the session. We estimate b𝐶 𝑡 on a calibration set of sessions and solve the allocation once, before deployment (Appendix C.5). A poor estimate costs utility but not privacy. Any split the allocation returns satisfies both global constraints. Corollary 4 (Appendix A.7) then gives cumulative DP, and the error target when the per-turn LP stays feasible. Algorithm 1 (Appendix A.7) lists the mechanism. 
+
+Early Stopping. The guarantee bounds the adversary’s error av-eraged over the mechanism’s random draws. Within one session the draws can land on revealing candidates several turns in a row. The local client therefore monitors its posterior after each release and stops the session if it becomes too concentrated, or if the per-turn LP can no longer meet the floor. Both stop rules read only the released history and the public candidate set, so within the model it reveals nothing about the secret (Remark 1). An external observer can see that the session ended. It cannot learn the secret from this, because the stop rule would have fired for every secret with the same history. In the experiments only the second rule is on, and stopping is a utility event: we count answered turns. Section 5 also gives a per-session error floor that holds for stopped sessions. The next section proves the guarantee that bounds the sequential LP’s final Bayes error 𝐷 𝑇 .
+
+## 5 Bounding the Sequence-Level Bayes Error 
+
+The per-turn LP bounds privacy one turn at a time, but the adversary never attacks a single turn: it combines all released prompts 𝑂 1: 𝑇 ,and small per-turn leaks can add up. We measure sequence-level privacy by the final Bayes error 𝐷 𝑇 , the smallest error any adversary (even the Bayes-optimal one) must make when inferring 𝑆 from 
+
+𝑂 1: 𝑇 . We therefore need a guarantee : a lower bound on 𝐷 𝑇 from the  
+
+> 6Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+per-turn budgets. One route goes through mutual information and Fano’s inequality (Appendix A.8). In the main text we use a more direct guarantee that stays in 𝐷 𝑇 itself. 
+
+## 5.1 Posterior Confidence and Final Bayes Error 
+
+Let 
+
+𝑊 𝑡 = E𝑂 1: 𝑡 
+
+h
+
+max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑂 1: 𝑡 )
+
+i
+
+be the adversary’s expected maximum a posteriori (MAP) success (its expected posterior vulnerability) after 𝑡 releases, and let 𝑊 0 =
+
+max 𝑠 𝜋 1 (𝑠 ) (= 1/𝐾 for a uniform prior over 𝐾 categories). The final Bayes error after 𝑇 turns is 
+
+𝐷 𝑇 = 1 − 𝑊 𝑇 .
+
+Lower-bounding 𝐷 𝑇 is the same as upper-bounding 𝑊 𝑇 .
+
+## 5.2 Capped Posterior Growth 
+
+Theorem 1 (Capped posterior growth). Fix a prior 𝜋 1 over S
+
+and let 𝑊 0 = max 𝑠 𝜋 1 (𝑠 ). Suppose that at each turn 𝑡 the selection satisfies 𝜀 𝑡 -DP, with growth factor 
+
+𝛾 𝑡 = 𝑒 𝜀 𝑡 ,
+
+and that the per-turn Bayes-error constraint holds at every reached history: 
+
+E𝑂 𝑡 
+
+   1 − max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑂 1: 𝑡 ) | 𝑂 <𝑡 = 𝑜 <𝑡 
+
+ ≥ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. (4) 
+
+Here the expectation is over the turn-𝑡 release 𝑂 𝑡 given the history 
+
+𝑜 <𝑡 , drawn from Í𝑠 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) 𝑝 𝑡 (𝑂 𝑡 | 𝑠, 𝑜 <𝑡 ). For Γ𝑎 :𝑏 = Î𝑏 𝑗 =𝑎 𝛾 𝑗 
+
+(an empty product equal to 1), define the odds-growth map 
+
+𝑔 Γ (𝑣 ) = Γ · 𝑣 
+
+1 − 𝑣 + Γ · 𝑣 , (5) 
+
+where Γ · 𝑣 is the product of the growth factor Γ and the probability 𝑣 .The map 𝑔 Γ multiplies the odds 𝑣 /( 1−𝑣 ) by Γ and returns a probability. Then the final Bayes error satisfies 
+
+𝐷 𝑇 ≥ 1 − min 
+
+
+
+𝑔 Γ1: 𝑇 (𝑊 0), min   
+
+> 1≤𝜏 ≤𝑇
+
+𝑔 Γ𝜏 +1: 𝑇 
+
+
+
+1 − 𝑑 (𝜏 )
+
+> 𝑚
+
+
+
+. (6) Proof idea. Fix a reached history. DP bounds every likelihood ratio by 𝑒 𝜀 𝑡 , so one Bayes update multiplies the posterior odds of any secret by at most 𝛾 𝑡 . Averaging over releases gives 𝑊 𝑡 ≤ 𝑔 𝛾 𝑡 (𝑊 𝑡 −1).The per-turn constraint gives the cap 𝑊 𝑡 ≤ 1 − 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. The odds maps compose, 𝑔 𝛼 ◦ 𝑔 𝛽 = 𝑔 𝛼𝛽 , so unrolling the recursion from the prior, or from any capped turn 𝜏 , gives the two families of bounds, and 
+
+𝐷 𝑇 = 1 − 𝑊 𝑇 . The full proof is in Appendix A.3. □
+
+Known and New. The one-turn step, 𝑊 𝑡 ≤ 𝑔 𝛾 𝑡 (𝑊 𝑡 −1) for an 𝜀 𝑡 -DP release, follows from the known bounds on Bayes vulnerability under differential privacy [1, 5]. Applied alone over 𝑇 turns it gives the pure-DP term 𝑔 Γ1: 𝑇 (𝑊 0). The theorem adds the composition of the per-turn floors with the DP budgets. Each floor caps the adversary’s confidence at its turn, and only the DP budgets of the later turns can raise it again. In short, DP limits how fast the adversary’s confidence can grow, and the Bayes-error constraint limits how high it can get. 
+
+Constant Floors. When every turn uses the same floor 𝑑 𝑚 , the strongest floor term is the last one, and the bound reduces to 
+
+𝐷 𝑇 ≥ max  𝑑 𝑚 , 1 − 𝑔 Γ1: 𝑇 (𝑊 0) ,
+
+the larger of the final-turn floor and the pure-DP term. This is the setting of our main experiment (Section 6.4). 
+
+Worked Example. Take 𝑇 = 5, 𝜀 𝑡 = 0.5 at every turn, a uniform prior over 𝐾 = 5 ( 𝑊 0 = 0.2), floors 0 .58 on turns 1 to 4 and 0 .2on turn 5. The pure-DP term gives 1 − 𝑔 𝑒 2.5 (0.2) = 0.247: the total budget 2 .5 lets the adversary’s success grow from 0 .2 to at most 0.753. The final-turn floor gives 0 .2. The turn-4 floor caps the success at 1 − 0.58 = 0.42, and the one remaining DP step raises it to at most 𝑔 𝑒 0.5 (0.42 ) = 0.544, so it gives 0 .456. So the theorem certifies 
+
+𝐷 5 ≥ 0.456 where the two standard pieces certify 0 .247. The budget allocation of Section 4.3 searches over such splits. Theorem 1 asks for per-turn floors on the 0 /1 Bayes error, but the per-turn LP often enforces its distortion constraint with a different metric, such as the semantic distance of Section 6.4. The next lemma says this is enough. Lemma 2 (Distortion floors give Bayes-error floors). Fix a turn 𝑡 and a reached history 𝑜 <𝑡 . Let 𝑑 be any distortion with 
+
+𝑑 (𝑠, 𝑠 ) = 0 and largest value 𝑑 max = max 𝑠 ≠𝑠 ′ 𝑑 (𝑠, 𝑠 ′). If the distortion constraint of the per-turn LP (Section 4.1) holds at this history with floor 𝑑 𝑚 , then the per-turn Bayes-error constraint (4) holds with 
+
+𝑑 (𝑡 ) 
+
+> 𝑚
+
+= 𝑑 𝑚 
+
+𝑑 max 
+
+.
+
+Why this holds: a correct guess has distance zero, so a distance er-ror above 𝑑 𝑚 forces a wrong guess with probability at least 𝑑 𝑚 /𝑑 max 
+
+(proof in Appendix A.4). Our semantic distances are normalized to 
+
+𝑑 max = 1 (Section 6.4), so the floor passes through with no loss. 
+
+Remark 1 (Early stopping) . A stopped turn releases nothing. This empty release is the same for every secret, so it is 0-DP ( 𝛾 𝑡 = 1) and leaves the posterior unchanged. The DP terms of the bound there-fore hold for every session. The floor terms do not cover stopped sessions: a session that stops after turn 𝜏 never reaches the later floors, and it stops because its posterior has become revealing. The next lemma covers them. Lemma 3 (Per-session floor). Fix any session and let 𝜏 be its last answered turn. Suppose the per-turn LP at turn 𝜏 was feasible with distortion floor 𝑑 𝑚 (largest distortion 𝑑 max ) and DP budget 𝜀 𝜏 .Then, for the realized releases 𝑜 1: 𝜏 ,
+
+1 − max  
+
+> 𝑠
+
+𝜋 𝜏 +1 (𝑠 | 𝑜 1: 𝜏 ) ≥ 1 − 𝑔 𝑒 𝜀𝜏 
+
+
+
+1 − 𝑑 𝑚 
+
+> 𝑑 max
+
+
+
+.
+
+The bound holds for every realization, whether the session stops after turn 𝜏 or runs to 𝜏 = 𝑇 .
+
+Why this holds: by the argument of Lemma 2, the LP at turn 𝜏 is feasible only if 1 − max 𝑠 𝜋 𝜏 (𝑠 ) ≥ 𝑑 𝑚 /𝑑 max at the start of that turn. One 𝜀 𝜏 -DP release then multiplies the posterior odds of any secret by at most 𝑒 𝜀 𝜏 , for every realized release (proof in Appendix A.5). The largest per-turn budget 𝜀 max = max 𝑡 𝜀 𝑡 gives a floor for every session, 0 .456 at the floor of Section 6.4 ( 𝑑 sem  
+
+> 𝑚
+
+= 0.58, 𝑑 max = 1) and the uniform split ( 𝜀 𝑡 = 0.5).          
+
+> 7Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal OFFLINE
+> built once, public data only
+> Public seed questions
+> 40 per category, not in sessions
+> Rewriter (Qwen2.5-7B)
+> paraphrased, generalized,
+> and ambiguous versions
+> Add distant and filler prompts
+> 150 off-topic, 50 content-free
+> 1empty, malformed, duplicate
+> 2too short or too long
+> 3too far from its seed
+> 4not answerable (7B judge)
+> 5names the category
+> 6copies a private prompt
+> Frozen public pool
+> 2,000 prompts per domain,
+> with embeddings, cached
+> LLM answers, utility scores
+> ONLINE, EACH TURN
+> on the user's device (trusted)
+> Released
+> history o<t
+> Private
+> prompt qt
+
+× not read          
+
+> Assemble M= 100 candidates
+> 70 rewrites nearest the history
+> + 30 generalized, distant, filler
+> Per-turn LP (Section 4.1)
+> at the posterior πt, budgets εt,dm
+> DP and distortion floor
+> sample one
+> Release ot
+> External LLM
+> answers ot, sees only o1, …, ot
+
+Figure 2: From public pool to per-turn candidate set. The pool is built once, offline (left). Each turn the client assembles 𝑀 
+
+candidates from it using only the released history, solves the per-turn LP, and samples one release (right). The private prompt is never read on this path. 
+
+Mechanism-Specific Tightening. The theorem fills the one-turn step with the worst case the DP budget allows. If the deployed selection is known, its own one-turn growth gives a tighter bound by the same recursion (Corollary 3, Appendix A.6). Section 6.2 uses it for the randomized-response mechanisms, where that growth has a closed form. 
+
+## 5.3 Using the Guarantee for Budget Allocation 
+
+The budget allocation of Section 4.3 accepts a split when 1 − 𝐵 CPG ≥
+
+𝛿 . The minimum in 𝐵 CPG runs over the pure-DP term 𝑔 Γ1: 𝑇 (𝑊 0) and one cap term 𝑔 Γ𝜏 +1: 𝑇 (1−𝑑 (𝜏 ) 
+
+> 𝑚
+
+) per turn. The smallest term says where the protection comes from: growth control alone, an intermediate cap that stays protective through the later turns’ growth, or the final-turn cap. The final-turn cap meets the target only when the final-turn floor is at least 𝛿 . In our LLM system the floors are semantic-distance floors, which enter 𝐵 CPG through Lemma 2. 
+
+Scope. Theorem 1’s guarantee assumes finitely many categories (𝐾 ≥ 2), the 0 /1 Bayes error, and the modeled prior for the floor terms. The DP terms hold for every prior. Its strength depends on four things. The floors help only on turns where the LP enforces them. A prior that already favors one category ( 𝑊 0 large) weakens the DP term: at 𝜀 𝑇 = 2.5 it gives 𝐷 𝑇 ≥ 0.25 at 𝑊 0 = 0.2 but only 
+
+𝐷 𝑇 ≥ 0.08 at 𝑊 0 = 0.5. A loose DP budget pushes the pure-DP term toward 1, so the bound falls back to the final-turn floor. Larger 𝐾 
+
+helps the DP term: at a uniform prior with 𝐾 = 100 and 𝜀 𝑇 = 2.5, the adversary’s certified success is at most 𝑔 Γ (𝑊 0) = 0.11, against 0.01 for guessing. 
+
+## 6 Experiments 6.1 Setup 
+
+We now move from theory to real tasks: the secret 𝑆 is a topic category, the private prompts are real medical and legal questions, and the mechanisms are the LPs of Section 4. All mechanisms use the same public pool, assembly rule, priors, cost definition, and random seeds. Only the selection mechanism differs. 
+
+Tasks and Data. We evaluate on two domains: biomedical ques-tion answering (QA) and legal QA. Biomedical sessions are built from MedQA-USMLE, with 𝑆 taking one of 𝐾 = 5 medical cat-egories: oncology, cardiology, neurology, infectious disease, and endocrinology. The legal domain uses CaseHOLD, with 𝑆 one of 
+
+𝐾 = 5 legal categories (criminal, civil procedure, contracts, torts, and constitutional law). In each domain a session is a group of 
+
+𝑇 = 5 turns that share the same secret. We sample 𝑁 = 300 sessions per domain, with 60 sessions from each of the 𝐾 = 5 categories. Because every category is equally represented, the prior 𝜋 1 over 𝑆 
+
+is uniform with 𝜋 1 (𝑠 ) = 1/𝐾 . Task accuracy is later graded on the final answer of the local integrator, a small local model that merges the external LLM’s answer with the original private prompt into the response the user sees. This step is the same for every mechanism, and it is why raw accuracy lands slightly below 1 (Appendix C.2). 
+
+Candidates and Utility. Each turn the per-turn LP selects from a finite public candidate set O𝑖,𝑡 ⊆ O of 𝑀 prompts (session 𝑖 , turn 
+
+𝑡 , Section 3.1). The candidate pool is built offline and is secret-independent: no candidate is generated from the private prompts of the session in which it is used. For simplicity we approximate the public space with generated text: Qwen2.5-7B-Instruct [41] rewrites many diverse seed prompts spanning all 𝐾 categories into paraphrased, generalized, and ambiguous versions. We add distant off-category prompts and uninformative filler prompts, so each set covers the whole range of O, from task-specific to useless (see the toy example of Section 3). Six filters (Figure 2) remove dupli-cate, malformed and unanswerable rewrites and any rewrite that names the category or copies a private prompt. This leaves a pool of about 2 ,000 candidates per domain. Each turn the mechanism considers 𝑀 = 100 of them, assembled by a rule fixed in advance that reads only public context (the turn index, the domain, and the released history so far), never the private prompts. If the rule read the private prompts, the sets themselves would leak them. The first turn, with nothing released yet, uses a broad mix of topics. Later turns pick the pool entries most similar to the released history, plus a fixed share of distant and filler prompts. The distant options give the mechanism vague choices. The LP does not need them to be feasible: it can always release with the same probability for every secret (Appendix C.2). For each candidate 𝑜 and secret 𝑠 the cost is 𝑐 (𝑜, 𝑠 ) = 1 − 𝑄 (𝑜, 𝑠 ). We use two scorings. Oracle scoring (𝑄 ∈ { 0, 1}) scores the external LLM’s answer to 𝑜 against the task reference of the category-𝑠 session paired with this one (the correct option for MedQA-USMLE, the correct holding for CaseHOLD). For the user’s own category this is the user’s own question. The pairing is described in Appendix C.2. It uses gold answers that a deployed client does not have, so it is an upper bound on the utility a de-ployment reaches, and we label it as such. Public-reference scoring (𝑄 ∈ [ 0, 1]) grades 𝑜 by the similarity of its answer to the external  
+
+> 8Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+LLM’s answers to public reference questions of category 𝑠 . It uses no private item and no gold answer, and it is the scoring a deployment can compute. We report both. A worked rewrite example, prompt templates, filtering rules, and caching details are in Appendix C.2. Dataset and session construction are in Appendix C.1. 
+
+Models. The candidate generator, the answer judge, and the lo-cal integrator use Qwen2.5-7B-Instruct , and the external LLM is Qwen2.5-72B-Instruct [41]. Adversaries infer 𝑆 from the re-leased prompts alone: the Bayes-optimal adversary of Section 3.2, computed exactly from the mechanism’s tables, a zero-shot natural language inference (NLI) classifier [43] (DeBERTa-v3 [16], follow-ing Laurer et al. [22]), and three Llama-3 text-adversary tiers [40]. Model identifiers, decoding settings, and attack prompts are in Ap-pendix C.3. An adversary-tier robustness check is in Appendix C.4. 
+
+Baselines. We compare twelve mechanisms, introduced here and used by name below: (i) No protection : the raw prompt, (ii) Local only : the local integrator answers without calling the external LLM, so nothing is released, (iii) Generic (𝜀 = 0): the per-turn LP with 
+
+𝜀 𝑡 = 0, so the release cannot depend on the secret and the mecha-nism always sends the candidate with the lowest prior-averaged cost, (iv) Uniform random : uniform selection from O𝑖,𝑡 , (v) Utility-only : the per-turn LP with no privacy constraint, (vi) DP-only LP :per-turn LP, DP constraint only, (vii) Distortion-only LP : distortion constraint only, (viii) Sequential LP (uniform split) : both constraints, uniform budgets ( 𝜀 𝑡 = 𝜀 𝑇 /𝑇 , constant 𝑑 uni  
+
+> 𝑚
+
+meeting the guarantee), (ix) Sequential LP (ours) : the deployable mechanism of Section 4.3 with the optimized split, run with oracle scores and with public-reference scores, (x) Full-horizon LP : Section 4.2, run only at short horizons with few candidates per turn (Section 6.3), (xi) Redaction :sensitive-word removal from a fixed vocabulary, and (xii) Para-phrasing : LLM paraphrase, no mechanism. Mechanisms (ii) and (iii) leak nothing, so the gap from them to the others is the utility the privacy budget buys. Mechanism (viii) is used in the ablation of Ap-pendix B.3. The per-turn LP mechanisms, (iii) and (v) to (ix), share the same posterior update and differ only in which constraints are active and how the budget is split across turns. 
+
+Metrics. Utility: task accuracy over answered turns. For mech-anisms with a floor, we also report the stop rate and the mean number of answered turns. The LP cost 𝐶 𝑇 of Eq. (2), summed over answered turns at the true secret, is reported in Appendix B to-gether with its relation to task accuracy. Privacy: formal Bayes error 𝐷 𝑇 , reported as the Bayes-optimal adversary’s accuracy (Re-id 
+
+= 1 − 𝐷 𝑇 ), semantic-distance privacy E[dist ] (the Bayes-optimal guesser’s expected distance error), the guaranteed lower bound on 
+
+𝐷 𝑇 , and empirical adversary accuracy. Some sessions stop early (Section 4.3). A stopped session releases nothing more, so the adver-sary’s belief stays where it stopped, and every final metric counts the session at that belief. Unless stated otherwise, real-data num-bers are means over the 240 evaluation sessions (60 per domain are held out to calibrate the budget allocation, Appendix C.5). We use three release seeds for the main runs and one for the sweeps, the public-reference runs and 𝐾 = 10. The 95% margin of error is at most ±0.06 for adversary accuracies and ±0.03 for task accuracy. We flag differences smaller than these margins, since they may be noise. 
+
+Figure 3: Privacy and utility of DP-only, Distortion-only and Joint on synthetic single-turn instances ( 𝐾 = 25 , one Dirichlet prior per user). 𝑦 : utility cost (lower is better). 𝑥 :re-identification Bayes error (higher is more private). DP and Joint overlap. Distortion-only has the same cost but far less privacy. 2 3 4 5horizon T                      
+
+> 0.5 12.5 DP budget  εT
+> 0.2 0.3 0.3 0.4 0.6 1.0 1.1 1.2 1.8 3.2 3.9 3.7
+> MedQA
+> 2345horizon T
+> 0.4 0.3 0.3 0.3 1.6 1.1 1.1 0.9 4.1 3.2 3.4 2.9
+> CaseHOLD
+> 01234relative utility gap  rel  C (%)
+
+Figure 4: Mean relative gap in utility cost between the sequen-tial LP and the full-horizon LP on real MedQA and CaseHOLD instances, by budget 𝜀 𝑇 (rows) and horizon 𝑇 (columns). The gap stays at or below about 4% (0.3% at tight budgets), and no single instance exceeds 5% .
+
+## 6.2 Synthetic Studies: Validation and Constraint Tradeoff 
+
+Theorem 1 promises a lower bound on the true Bayes error, so we test it where that error is computable exactly: synthetic randomized-response mechanisms with known release probabilities, for 𝐾 ∈{10 , 20 }, 𝜀 ∈ { 0.25 , 0.5, 1.0}, 𝑑 𝑚 = 0.3, and 𝑇 = 50. We do not generate any text. A synthetic instance is just categories, priors, distances, and release probabilities. Both guarantees hold at every turn in every setting (Figure 8): the general bound decays to the floor 
+
+𝑑 𝑚 , and the mechanism-specific count-based curve (Corollary 3) tracks the empirical error closely. Part of the gap is the extra privacy of this particular mechanism (details in Appendix B.1). On controlled synthetic instances ( 𝐾 = 25 categories as points on a plane, point distance standing in for semantic distance, one  
+
+> 9Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Figure 5: Prior sensitivity on single-turn MedQA instances: Bayes error under DP-only ( 𝜀 = 0.5, 𝑥 ) versus Distortion-only (𝑦 ). Red: adversary at the design prior (Distortion-only on its floors 0.2, 0.3, 0.4). Blue: mismatched prior. 
+
+Figure 6: Joint versus single-constraint privacy on the same instances: green against Distortion-only (pinned at its floors), blue against DP-only. On or above the diagonal, joint is at least as private. The few points below are LP ties. 
+
+Dirichlet prior per user), the two constraints defend against different adversaries. Calibrated to the same distance privacy, Distortion-only costs the same utility as DP-only but is far more exposed to re-identification (Bayes error 0 .43 to 0 .61 versus 0 .55 to 0 .88, Figure 3). The reason: DP bounds the likelihood ratio for every prior. A distortion floor caps exact-category accuracy only through the scaled bound of Lemma 2, and only at the design prior. Joint keeps both protections at DP’s cost: the double shield. The guarantee of Section 5 composes this per-turn advantage across a session (details in Appendix B.2). 
+
+## 6.3 Cost of Local Optimality 
+
+We measure what the sequential LP’s local optimality costs on the real MedQA and CaseHOLD instances. We hold both LPs to the same cumulative 𝜀 𝑇 -DP budget and compare them on small candidate subsets, where the full-horizon optimum is still computable (full protocol in Appendix B.4). Figure 4 shows the relative gap in utility cost: about 0 .3% at a tight budget ( 𝜀 𝑇 = 0.5), never above 5% on any single instance, and about 3% as the budget loosens to 𝜀 𝑇 = 2.5. The loose-budget gap also overstates what a deployment would see: there the full-horizon LP wins partly by being more revealing. 
+
+## 6.4 Real-World Prompt Obfuscation 
+
+Setup. We now evaluate the mechanisms end to end, with full can-didate sets and whole sessions. The main experiment uses biomed-ical MedQA sessions, and we repeat the same study on the legal CaseHOLD domain in Appendix C.6. Under the uniform prior, blind guessing gives MAP accuracy 1 /𝐾 = 0.20. We compare the mecha-nisms of Table 2, with uniform-random and utility-only selection as reference points. For the main comparison we match per-turn budgets at 𝜀 = 0.5 and a semantic-distance floor 𝑑 sem  
+
+> 𝑚
+
+= 0.58, so the cumulative budget is 𝜀 𝑇 = 2.5. All LP mechanisms face the same totals: DP-only and Distortion-only use the per-turn values directly. The sequential LP splits the same 𝜀 𝑇 across turns with the allocation of Section 4.3, keeping the same floor at every turn. We picked 𝜀 = 0.5 from the middle of the synthetic sweep (Section 6.2) and 𝑑 sem  
+
+> 𝑚
+
+= 0.58 near the ceiling of about 0 .61, so the distortion shield binds. Table 4 (Appendix B) sweeps this floor. The distance between two categories is the normalized cosine distance of their 
+
+all-MiniLM-L6-v2 sentence embeddings [32]. The Bound column has three parts. The DP budget gives 𝐷 𝑇 ≥ 1 − 𝑔 Γ (𝑊 0) for every prior, 0 .25 at the uniform prior. The per-session floor of Lemma 3 gives 0 .53 for every single session at the modeled prior, stopped or not, using the distance matrix (Appendix A.5). The floor gives 
+
+𝐷 𝑇 ≥ 0.58 at the modeled prior (Lemma 2) for sessions that answer all five turns. DP-only carries only the first part. Distortion-only carries only the third: it has no DP budget, so one release can move the posterior by any amount. The sequential LP carries all three. 
+
+Medical-Domain Results. Figure 5 shows why a distortion floor alone is not enough. It zooms in from whole sessions to single-turn LP instances built from the real per-turn cost matrices (the whole-session results return in Table 2). When the adversary uses the prior the mechanism was designed for (red), the distortion floor does its job. When its prior differs (blue), Distortion-only’s re-identification privacy collapses below the diagonal, while DP-only barely moves: the floor is enforced at the design prior, but DP’s likelihood-ratio bound holds for every prior. Distortion adds the other half (Table 4): a semantic-distance floor that can be set and guaranteed, which by Lemma 2 is also a re-identification floor at the modeled prior. Figure 7(c) shows the whole-session version of the first effect. Figure 6 plots the joint per-turn LP’s privacy against the single-constraint mechanisms’ on the same instances (above the diagonal, joint is more private). Joint is far more private than Distortion-only, whose privacy equals its floor (green columns), and about as private as DP-only, while adding the semantic-distance floor and the sequence-level guarantee.  
+
+> 10 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+Table 2: Main results. Re-id: Bayes-optimal adversary accuracy (lower better, prior floor 0.20 ). E[dist ]: semantic-distance privacy (higher better, ceiling about 0.61 ). Bound: guaranteed lower bound on the final Bayes error for every session (see text). †: only for sessions that answer all turns. Seq. LP rows also carry a † bound, at their floor. For Local only and Generic the bound is exact ( 1 − 𝑊 0). LP rows use oracle scores, except the row marked public-reference. Acc: task accuracy over answered turns. Turns: answered turns out of 5. Text: Llama-3.2-3B text adversary (more in Appendix C.4). Means over 240 sessions, 95% margins 
+
+≤ ± 0.06 . “–”: not computed (release likelihood not modeled), or nothing released.                                                                                                                                      
+
+> MedQA Legal (CaseHOLD)
+> Mechanism Re-id ↓E[dist ] ↑ Bound ↑Acc ↑Turns Text ↓Re-id ↓E[dist ] ↑ Bound ↑Acc ↑Turns Text ↓
+> No protection (raw) –––0.99 5.0 0.93 –––0.95 5.0 0.79 Redaction –––0.95 5.0 0.90 –––0.90 5.0 0.75 Paraphrasing –––0.80 5.0 0.87 –––0.76 5.0 0.78 Local only 0.20 0.61 0.80 0.63 5.0 –0.20 0.60 0.80 0.58 5.0 –Generic ( 𝜀 =0) 0.20 0.61 0.80 0.65 5.0 0.21 0.20 0.60 0.80 0.61 5.0 0.21 Distortion-only 0.38 0.45 0.58 †0.70 4.0 0.42 0.40 0.53 0.58 †0.65 3.8 0.44 DP-only 0.30 0.46 0.25 0.71 5.0 0.33 0.32 0.55 0.25 0.67 5.0 0.35 Seq. LP, floor 0 .53 0.30 0.53 0.40 0.71 5.0 0.31 0.32 0.53 0.40 0.67 4.9 0.33 Seq. LP, public-reference scores 0.25 0.57 0.53 0.66 4.8 0.26 0.28 0.56 0.53 0.61 4.6 0.29
+> Seq. LP (ours, oracle scores) 0.25 0.58 0.53 0.70 4.9 0.26 0.28 0.57 0.53 0.66 4.7 0.29
+
+Table 2 gives the main numbers. The sequential LP holds re-identification accuracy at 0 .25, close to the prior floor of 0 .20. The gap to DP-only (0 .30) is significant: 0 .05 lower on the same ses-sions, with the 95% confidence interval below zero. It also keeps high distance privacy, E[dist ] = 0.58, close to the ceiling of about 0.61 and far above the 0 .46 that DP-only reaches as a side effect. Distortion-only has no all-session bound. It stops 40% of sessions, and the stopped sessions sit at revealing posteriors (smallest per-session Bayes error 0 .03). The sequential LP’s smallest is 0 .60, above its per-session floor. Two reference mechanisms put the floor in context. Uniform-random selection ignores the secret, so it sits at the floor (0 .20), but its answers are worse: task accuracy 0 .62, versus our 0 .70. Utility-only selection answers better (0 .90) but leaks (re-id 0.93): without the constraints, the extra accuracy costs privacy. 
+
+Utility, Baselines, and Early Stopping. Utility has two parts: how good the answered turns are, and how many turns get answered. The two leak-nothing baselines show where utility starts. The local model alone answers 0 .63 of the questions, and the generic mecha-nism, which always sends the best secret-independent candidate, reaches 0 .65. On answered turns, task accuracy is 0 .70 for the se-quential LP, against 0 .99 for raw prompts, 0 .71 for DP-only, and 0.80 for paraphrasing. The external call with a secret-independent prompt adds 2 points over the local model, and the sequential LP 5 more (paired 95% interval above zero). A release helps a user more than a secret-independent one only if it depends on the secret, and then the adversary learns from it (Lemma 4, Appendix A.13). DP-only’s 1 extra point (within noise) comes with its higher re-identification. The generic mechanism is the sequential LP with a zero budget. A looser floor moves the LP away from it under a bound. Against raw prompts the LP loses 29 points, 9 of them to the pool (Utility-only reaches 0 .90), whose candidates answer questions like the user’s. For the sequential LP stopping is rare: the DP constraint keeps the posterior diffuse, so the per-turn floor stays feasible. It stops 8% of MedQA sessions before the last turn, answering 4 .9 of 5 turns on average. On the harder legal domain it stops 14% of sessions (4 .7 of 5 turns). With stopped turns answered by the local model, accuracy over all five turns is 0 .70 (0 .66 on CaseHOLD), against 0 .65 (0 .61) for the generic release. Distortion-only is different. Without DP, one revealing draw can collapse the posterior, and no candidate can then meet the floor, so it stops 40% of MedQA sessions and 46% of legal sessions. The stop also flags privacy-sensitive sessions, which DP-only never does. The text adversary tests the guarantee end to end. Because the candidate sets are public and secret-independent, the released text carries category evidence only through which candidate the mech-anism selects, so no reader of the released prompts should beat the Bayes-optimal re-identification adversary beyond sampling noise. The numbers agree: against the sequential LP the text adversary reaches 0 .26 on MedQA, at its re-identification level (0 .25) and far below its 0 .93 on raw prompts. The same holds for DP-only (0 .33, at its re-identification level 0 .30) and Distortion-only (0 .42 at 0 .38). Table 4 isolates the distortion shield by sweeping the per-turn semantic-distance floor 𝑑 sem  
+
+> 𝑚
+
+from the setup above. Distortion-only tracks its floor at the lower settings (0 .16 at 𝑑 sem  
+
+> 𝑚
+
+= 0.15, 0 .46 at 0.45). At the highest floor it stops 40% of sessions, and stopped sessions freeze at revealing posteriors (mean distance error 0 .23), so its all-session mean falls to 0 .45. The sequential LP follows its floor. At 0 .53 it matches DP-only’s Re-id and accuracy (Table 2) with a distance error of 0 .53 against 0 .46. 
+
+Oracle Versus Public-Reference Scores. With public-reference scores Re-id and the bound are unchanged (Re-id 0 .25, bound 0 .53, 
+
+E[dist ] 0.57 against 0 .58): the guarantee does not depend on the cost table. Task accuracy is 0 .66, against 0 .70 with oracle scores, 0.63 for the local model and 0 .62 for the generic mechanism with public-reference scores, and stopping rises to 10%. Public scores know the user’s category but not the user’s question, so they cannot find the candidates that answer it. So 0 .66 is what a real client can reach. The oracle rows use gold answers, so they are only an upper bound.                     
+
+> 11 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal 0.5 11.5 2.5 48total budget "T
+> 0.0 0.2 0.4 0.6 0.8 1.0 re-identi fi cation accuracy  (a) privacy across the budget
+> ceiling, Seq. LP (ours) DP-only Seq. LP (ours) prior floor 1=K
+> 0.5 11.5 2.5 48total budget "T
+> 0.6 0.7 0.8 0.9 1.0 accuracy, answer rate  (b) utility across the budget
+> accuracy, Seq. LP (ours) answer rate, Seq. LP (ours) accuracy, Generic ( "= 0 )accuracy, Local only
+> 0.2 0.3 0.4 0.5 prior mass of the largest category W0
+> 0.0 0.2 0.4 0.6 0.8 1.0 re-identi fi cation accuracy  (c) privacy across the prior skew
+> ceiling, Seq. LP (ours) Distortion-only DP-only Seq. LP (ours) prior floor W0
+
+Figure 7: Budget and prior sweeps on MedQA (bands: 95% margins). (a) Re-id across 𝜀 𝑇 , with the ceiling certified for every session (Lemma 3, DP term) and the prior floor. (b) Task accuracy and answer rate of the sequential LP, with the leak-nothing baselines. The vertical line marks 𝜀 𝑇 = 2.5. (c) Re-id under skewed priors, with the prior floor 𝑊 0 and the same ceiling. 
+
+Privacy and Utility Across the Budget. Figure 7(a) and (b) sweep the total budget 𝜀 𝑇 from 0 .5 to 8 with the floor fixed. Up to 𝜀 𝑇 = 2.5the sequential LP’s Re-id stays within 0 .05 of the prior floor, with at most 8% stops. Beyond that it climbs to 0 .29 and 0 .34 at 𝜀 𝑇 = 4 and 8, and stops rise to 15% and 30%. Accuracy stays at 0 .70. With little DP left it behaves more like Distortion-only. DP-only climbs faster, from 0 .22 at 𝜀 𝑇 = 0.5 to 0 .30 at 2 .5 and 0 .55 at 8, with accuracy 0.69 to 0 .79. DP-only’s bound 1 − 𝑔 Γ (𝑊 0) falls to 0 .07 at 𝜀 𝑇 = 4. The sequential LP’s Re-id stays below its certified ceiling at every budget (Figure 7(a)). CaseHOLD follows the same shape (Table 5, Appendix B). 
+
+Skewed Priors. Figure 7(c) replaces the uniform prior by priors with 𝑊 0 = 0.3, 0 .4, 0 .5 on one category, for the LP, the adversary, and the metrics (sessions are reweighted, Appendix B). The floor must stay below the semantic-distance ceiling at that prior, which falls as 𝑊 0 grows. We set it to 0 .95 times that ceiling, as 0 .58 is at the uniform prior (Table 6). The sequential LP tracks the prior floor: Re-id 0 .35, 0 .45, 0 .55 at 𝑊 0 = 0.3, 0 .4, 0 .5, about 0 .05 above the adversary’s prior success, with accuracy rising (0 .73 to 0 .79). The DP part of the bound weakens as Theorem 1 predicts, 1 −𝑔 Γ (𝑊 0) = 0.16, 0.11, 0 .08. Distortion-only degrades fastest (Re-id 0 .50, 0 .62, 0 .70): its floor is enforced at the posterior but gives no likelihood-ratio bound, so a skewed prior exposes it. 
+
+Candidate Sets. Figure 9 (Appendix B) varies the per-turn set size 
+
+𝑀 over {25 , 50 , 100 , 200 } and the pool size over {500 , 1,000 , 2,000 }
+
+on MedQA. Re-identification is 0 .25 to 0 .26 in every cell. The DP and floor constraints hold whatever the set contains, and the LP enforces the floor on every answered turn in every cell. Smaller sets stop more sessions early: from 8% at the main setting to 20% at 
+
+𝑀 = 25 and 11% at a pool of 500. The set changes which releases the LP picks, and so the beliefs that later turns start from. Accuracy on answered turns moves by at most 2 points, as expected near the prior floor. Coverage falls. The best cosine similarity between the private question and any candidate in the set is 0 .72 at the main setting, 0 .67 at 𝑀 = 25, and 0 .68 at a pool of 500. 
+
+Finer Secrets. We repeat the MedQA study with 𝐾 = 10 subspe-cialties, two per specialty, on 480 sessions from the same labeled items (same floor, one release seed, Appendix C.1). The prior floor is now 0 .10. The sequential LP reaches Re-id 0 .13 and text-adversary accuracy 0 .14, with E[dist ] = 0.60, task accuracy 0 .66 and 4 .7answered turns (Table 8, Appendix B). DP-only reaches 0 .21 and Distortion-only 0 .30. The DP part of the bound improves with 𝐾 ,1 − 𝑔 Γ (𝑊 0) = 0.42 at 𝑊 0 = 0.1, and the per-session floor is 0 .53. Accuracy is 4 points below 𝐾 = 5: a secret-independent release now fits one user in ten. The per-turn LP solves in 40 ms against 15 ms at 𝐾 = 5. A whole turn on the client, without the model calls, takes 0.12 s against 0 .08 s (Appendix C.5). 
+
+Cost and Task Accuracy. On answered turns the integrator is right 93% of the time when the released candidate had cost 0. At cost 1 it is right 62% of the time, the local model’s level (session-level correlation −0.30, Appendix B). A lower LP cost does buy accuracy, but a cost-1 turn is not lost: it keeps the local model’s accuracy. 
+
+Legal-Domain Replication. The legal columns of Tables 2 and 4 and Appendix C.6 give the CaseHOLD results, and the pattern repeats. One difference from MedQA: the gap to DP-only (0 .32) is within noise (0 .04 lower on the same sessions, the 95% confidence interval includes zero). The stop fires in 14% of sessions on this harder domain, and public-reference scores cost 5 points of accuracy. In the distance sweep Distortion-only falls to 0 .53 at the largest floor, where it stops 46% of sessions. 
+
+Ablation. Ablating the sequential LP’s two ingredients (Appen-dix B.3) shows that posterior updating matters most. In this ablation the mechanism stops tracking the adversary: it keeps defending at the starting prior, while the adversary keeps updating after every release. Re-identification accuracy then rises from 0 .25 to 0 .34 on MedQA and from 0 .28 to 0 .36 on CaseHOLD. The optimized budget split leaves privacy and accuracy within noise of the uniform split (re-id 0 .25 versus 0 .26 on MedQA, accuracy 0 .70 for both). By design its predicted cost is never higher. 
+
+Summary. The sequential LP keeps track of what the adversary has learned, holds the adversary’s expected error at or above the floor at every turn, and stops when it cannot. On real data it keeps re-identification near the prior floor (0 .25 on MedQA, 0 .28 on Case-HOLD), keeps semantic-distance privacy high, and carries the full sequence-level guarantee. It does so at about DP-only’s accuracy.  
+
+> 12 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+Each single-constraint baseline misses at least one of these. A re-lease can be more useful than the generic one only by leaking (Lemma 4). Near the prior floor the sequential LP is about 5 points of accuracy above it. At a looser floor it reaches DP-only’s accuracy and Re-id, on MedQA with more distance privacy (0 .53 against 0 .46). Privacy does not depend on the size of the candidate set or the pool. The stop rate does. The text adversaries land at each mechanism’s re-identification level, so what we prove and what we measure coincide. 
+
+## 7 Discussion and Limitations 
+
+What the Guarantee Says. One-shot rewriting, or protecting each turn in isolation, does not bound what the whole sequence reveals. The capped posterior growth guarantee provides a conservative lower bound on the deployed sequential LP’s final Bayes error. As classical privacy results show, no mechanism can preserve both utility and privacy for arbitrary priors [19], so our guarantees are conditional on the modeled secret space, prior, mechanism, output space, and the discrete metric used in the main theorem. Within these assumptions, and because the candidate sets are public and secret-independent, the guarantee covers what any observer of the released prompts can infer about the secret. Its DP part holds for every prior. 
+
+What the Guarantee Does Not Say. Side information about the user, from an account, a device, or earlier conversations, is outside the model. So is private context the user sends to the LLM outside the mechanism. The secret is one attribute with 𝐾 values fixed in advance, or the mechanism does not apply. Several correlated attributes (a diagnosis, an age, an employer) would form one secret over their product space, which we have not evaluated. Secrets that change during a session [36] are out of scope. Our benchmarks measure topic inference: whether an adversary can tell that a session is about oncology, not whether a person has cancer. 
+
+Deployment. Offline, the operator fixes the protected attribute and its 𝐾 values, the prior (from statistics or a cautious assumption), the privacy targets 𝜀 𝑇 and 𝛿 , the horizon 𝑇 , and the floor. It builds the pool from public question banks, scores it with public data, and runs the budget allocation once. Online, the trusted client holds the pool, a small embedding model, an LP solver, and a 7B local model. Each turn it assembles the candidate set, solves one LP, calls the external LLM, and composes the answer locally. The LP adds milliseconds to a turn dominated by the two model calls, and the pool takes a few megabytes. A stop reveals nothing within the model but is observable (Section 4.3). Our evaluation caches the external answer to every pool entry. A small static pool could ship these answers and release nothing. 
+
+Pools for Open-Ended Use. Our pools cover one domain each. An open-ended assistant needs a pool that covers its question space. Public question banks, forums, and documentation are sources. An update reruns the offline steps, reads no user’s prompt, and keeps the guarantee (Appendix C.2). In our ablation a pool four times smaller raises stops from 8% to 11% at about the same accuracy. How large an open-domain pool must be is open. With no close candidate, privacy still holds but utility drops (Section 6.4). Checking coverage would mean reading 𝑞 𝑡 , which needs its own privacy analysis. 
+
+Interactive Sessions. The model treats the private prompts as a fixed list. Real sessions are interactive: the next question depends on the last answer. The mechanism applies turn by turn there too, since it reads only the released history, but our evaluation does not cover it. For an unknown horizon, cumulative DP, Theorem 1, and the per-session floor hold for every prefix, but the budget allocation needs 𝑇 . The provider may link later sessions of the same user, so sessions about the same secret must continue the posterior and the budget accounting. 
+
+Larger Secret Spaces. The guarantee holds for any finite 𝐾 , and its DP term improves with 𝐾 (Section 5.3). Three things scale worse. The per-turn LP has 𝐾 2𝑀 DP constraints (2 ,500 at 𝐾 = 5, about 10 10 
+
+at 𝐾 = 10 ,000). At fixed 𝑀 , finer categories leave fewer candidates per category, so utility falls. Structured secrets, such as a hierarchy of categories, would allow metric DP and smaller LPs, which we have not developed. 
+
+Embedding Choice and Baselines. The semantic distance, the floor, and the assembly rule depend on the embedding model. Lemma 2 keeps the guarantee for any enforced floor, but the numbers would change. We have not measured this. We also do not compare with dummy-query tools [14], which hide the real query among fake ones at the cost of extra calls. A fair comparison needs a common threat model. 
+
+Safety in Sensitive Domains. The mechanism sends a question close to the user’s, not the user’s question, so details that decide a treatment or a legal outcome can be lost. Our metric scores cor-rectness, not how bad a wrong answer is. A deployment should show the user the released prompt and not be used where a wrong answer is dangerous (see the Ethics section). 
+
+## 8 Conclusion 
+
+Prompt privacy in LLM systems is inherently sequential: a user’s se-cret may remain implicit in any single prompt, yet become apparent after several related prompts. This paper introduced fixed-secret sequential obfuscation as the abstract problem behind this risk, characterized the globally optimal mechanism as an exact but expo-nential full-horizon LP, and derived a practical sequential LP that updates the adversary’s posterior turn by turn. Because per-turn Bayes-error guarantees do not compose addi-tively, we proved a capped posterior growth theorem: DP bounds how fast the adversary’s confidence can grow, and the per-turn Bayes-error constraint caps how high it can get. On biomedical and legal tasks, the sequential LP drives the strongest possible ad-versary to or near the prior floor, keeps semantic-distance privacy high at the same time, and stops rather than leaks when it cannot protect the next turn. All of this comes at about DP-only’s accuracy. These findings support a sequence-level view of prompt privacy: effective defenses must account for how evidence accumulates over a session, not only how individual prompts are rewritten. 
+
+## Acknowledgments 
+
+This work has been partly supported by the Research Center for Trustworthy AI (https://rc-trust.ai), one of the Research Alliance centers within the https://uaruhr.de. 
+
+> 13
+
+Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal 
+
+## Ethical Considerations 
+
+This work raises no human-subjects concerns. All experiments use public benchmarks (MedQA-USMLE and CaseHOLD), we collect no new data or personal information, and the “secrets” are coarse topic labels, not attributes of real people. No IRB or ethics-panel review was required. The work is defensive: it reduces what a sequence of prompts reveals about a user’s secret, a leakage recent user studies show is real [25, 48]. Our adversaries only reproduce inference abilities documented in prior work [24, 38] and run only on public data, so they add no new offensive capability. We are careful not to overstate protection. The guarantee holds for the modeled secret space and prior, and it needs the candidate sets to be public and secret-independent: a deployment that builds candidates from the user’s private prompts would leak through the text itself, which the guarantee does not bound (Section 6.4). Side information about the user is also not covered. We state this so the mechanism is not mistaken for unconditional end-to-end privacy. The mechanism changes the question the LLM answers. In health-care and legal settings this can remove details that matter and pro-duce an answer that is wrong for the user’s real situation. Our evaluation measures correctness on multiple-choice benchmarks, not the harm of a wrong answer. A deployment must show the change to the user and must not be used where a wrong answer can cause harm (Section 7). 
+
+## Open Science 
+
+We release our code under an open-source license as a public artifact of this paper. 1 All datasets and models used in our experiments are public. 
+
+## AI Use 
+
+We used AI-based writing assistants for grammar, punctuation, and spelling corrections. Our experiments also use AI models, all de-scribed in Section 6.1 and Appendix C. A language model writes the candidate prompts, an external language model answers the released prompts to score utility, and the adversaries are an NLI classifier and Llama-3 models. An embedding model measures se-mantic distance. The research contributions (problem formulation, mechanisms, theorems and proofs, experiments, and analysis) are our own. We manually checked the output of every AI-based tool and take full responsibility for its accuracy, originality, and integrity, and for the paper as a whole. 
+
+## References 
+
+[1] Mário S. Alvim, Miguel E. Andrés, Konstantinos Chatzikokolakis, and Catuscia Palamidessi. 2011. On the Relation between Differential Privacy and Quantitative Information Flow. In Automata, Languages and Programming - 38th International Colloquium, ICALP 2011, Zurich, Switzerland, July 4-8, 2011, Proceedings, Part II (Lecture Notes in Computer Science, Vol. 6756) , Luca Aceto, Monika Henzinger, and Jirí Sgall (Eds.). Springer, 60–76. doi:10.1007/978-3-642-22012-8_4 [2] Mário S. Alvim, Konstantinos Chatzikokolakis, Yusuke Kawamoto, and Catuscia Palamidessi. 2022. Information Leakage Games: Exploring Information as a Utility Function. ACM Trans. Priv. Secur. 25, 3 (2022), 20:1–20:36. doi:10.1145/3517330 [3] Miguel E. Andrés, Nicolás Emilio Bordenabe, Konstantinos Chatzikokolakis, and Catuscia Palamidessi. 2013. Geo-indistinguishability: differential privacy for location-based systems. In 2013 ACM SIGSAC Conference on Computer and 
+
+> 1
+
+https://github.com/trusthlt/multi-turn-privacy-games 
+
+Communications Security, CCS’13, Berlin, Germany, November 4-8, 2013 , Ahmad-Reza Sadeghi, Virgil D. Gligor, and Moti Yung (Eds.). ACM, 901–914. doi:10.1145/ 2508859.2516735 [4] Ero Balsa, Carmela Troncoso, and Claudia Díaz. 2012. OB-PWS: Obfuscation-Based Private Web Search. In IEEE Symposium on Security and Privacy, SP 2012, 21-23 May 2012, San Francisco, California, USA . IEEE Computer Society, 491–505. doi:10.1109/SP.2012.36 [5] Gilles Barthe and Boris Köpf. 2011. Information-Theoretic Bounds for Differ-entially Private Mechanisms. In Proceedings of the 24th IEEE Computer Security Foundations Symposium, CSF 2011, Cernay-la-Ville, France, 27-29 June, 2011 . IEEE Computer Society, 191–204. doi:10.1109/CSF.2011.20 [6] Nicolás Emilio Bordenabe, Konstantinos Chatzikokolakis, and Catuscia Palamidessi. 2014. Optimal Geo-Indistinguishable Mechanisms for Location Privacy. In Proceedings of the 2014 ACM SIGSAC Conference on Computer and Communications Security, Scottsdale, AZ, USA, November 3-7, 2014 , Gail-Joon Ahn, Moti Yung, and Ninghui Li (Eds.). ACM, 251–262. doi:10.1145/2660267.2660345 [7] Konstantinos Chatzikokolakis, Miguel E. Andrés, Nicolás Emilio Bordenabe, and Catuscia Palamidessi. 2013. Broadening the Scope of Differential Privacy Using Metrics. In Privacy Enhancing Technologies - 13th International Symposium, PETS 2013, Bloomington, IN, USA, July 10-12, 2013. Proceedings (Lecture Notes in Computer Science) , Emiliano De Cristofaro and Matthew K. Wright (Eds.). Springer, 82–102. doi:10.1007/978-3-642-39077-7_5 [8] Konstantinos Chatzikokolakis, Catuscia Palamidessi, and Marco Stronati. 2014. A Predictive Differentially-Private Mechanism for Mobility Traces. In Privacy Enhancing Technologies - 14th International Symposium, PETS 2014, Amsterdam, The Netherlands, July 16-18, 2014. Proceedings (Lecture Notes in Computer Science, Vol. 8555) , Emiliano De Cristofaro and Steven J. Murdoch (Eds.). Springer, 21–41. doi:10.1007/978-3-319-08506-7_2 [9] Amrita Roy Chowdhury, David Glukhov, Divyam Anshumaan, Prasad Chalasani, Nicolas Papernot, Somesh Jha, and Mihir Bellare. 2026. Pr 𝜖𝜖 mpt: Sanitizing Sensitive Prompts for LLMs. In 33rd Annual Network and Distributed System Security Symposium, NDSS 2026, San Diego, California, USA, February 23-27, 2026 .The Internet Society. [10] Vincent Conitzer and Tuomas Sandholm. 2006. Computing the optimal strategy to commit to. In Proceedings 7th ACM Conference on Electronic Commerce (EC-2006), Ann Arbor, Michigan, USA, June 11-15, 2006 , Joan Feigenbaum, John C.-I. Chuang, and David M. Pennock (Eds.). ACM, 82–90. doi:10.1145/1134707.1134717 [11] Thomas M. Cover and Joy A. Thomas. 2005. Elements of Information Theory 
+
+(second ed.). John Wiley & Sons. doi:10.1002/047174882X [12] Cynthia Dwork, Frank McSherry, Kobbi Nissim, and Adam D. Smith. 2006. Cali-brating Noise to Sensitivity in Private Data Analysis. In Theory of Cryptography, Third Theory of Cryptography Conference, TCC 2006, New York, NY, USA, March 4-7, 2006, Proceedings (Lecture Notes in Computer Science, Vol. 3876) , Shai Halevi and Tal Rabin (Eds.). Springer, 265–284. doi:10.1007/11681878_14 [13] Cynthia Dwork and Aaron Roth. 2014. The Algorithmic Foundations of Dif-ferential Privacy. Found. Trends Theor. Comput. Sci. 9, 3-4 (2014), 211–407. doi:10.1561/0400000042 [14] Arthur Gervais, Reza Shokri, Adish Singla, Srdjan Capkun, and Vincent Lenders. 2014. Quantifying Web-Search Privacy. In Proceedings of the 2014 ACM SIGSAC Conference on Computer and Communications Security, Scottsdale, AZ, USA, No-vember 3-7, 2014 , Gail-Joon Ahn, Moti Yung, and Ninghui Li (Eds.). ACM, 966–977. doi:10.1145/2660267.2660367 [15] John C. Harsanyi. 1982. Games with Incomplete Information Played by “Bayesian” Players. In Papers in Game Theory . Springer Netherlands, Dordrecht, 154–170. doi:10.1007/978-94-017-2527-9_8 [16] Pengcheng He, Jianfeng Gao, and Weizhu Chen. 2023. DeBERTaV3: Improv-ing DeBERTa using ELECTRA-Style Pre-Training with Gradient-Disentangled Embedding Sharing. In The Eleventh International Conference on Learning Rep-resentations, ICLR 2023, Kigali, Rwanda, May 1-5, 2023 . OpenReview.net. https: //openreview.net/forum?id=sE7-XhLxHA [17] Di Jin, Eileen Pan, Nassim Oufattole, Wei-Hung Weng, Hanyi Fang, and Peter Szolovits. 2021. What Disease Does This Patient Have? A Large-Scale Open Domain Question Answering Dataset from Medical Exams. Applied Sciences 11, 14, Article 6421 (2021). doi:10.3390/app11146421 [18] Emir Kamenica and Matthew Gentzkow. 2011. Bayesian Persuasion. American Economic Review 101, 6 (2011), 2590–2615. doi:10.1257/aer.101.6.2590 [19] Daniel Kifer and Ashwin Machanavajjhala. 2011. No free lunch in data privacy. In Proceedings of the ACM SIGMOD International Conference on Management of Data, SIGMOD 2011, Athens, Greece, June 12-16, 2011 , Timos K. Sellis, Renée J. Miller, Anastasios Kementsietsidis, and Yannis Velegrakis (Eds.). ACM, 193–204. doi:10.1145/1989323.1989345 [20] Daniel Kifer and Ashwin Machanavajjhala. 2014. Pufferfish: A framework for mathematical privacy definitions. ACM Trans. Database Syst. 39, 1 (2014), 3:1–3:36. doi:10.1145/2514689 [21] Siwon Kim, Sangdoo Yun, Hwaran Lee, Martin Gubri, Sungroh Yoon, and Seong Joon Oh. 2023. ProPILE: Probing Privacy Leakage in Large Language Mod-els. In Advances in Neural Information Processing Systems 36: Annual Conference on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans, LA, USA, 
+
+14 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X) 
+
+December 10 - 16, 2023 , Alice Oh, Tristan Naumann, Amir Globerson, Kate Saenko, Moritz Hardt, and Sergey Levine (Eds.). http://papers.nips.cc/paper_files/paper/ 2023/hash/420678bb4c8251ab30e765bc27c3b047-Abstract-Conference.html [22] Moritz Laurer, Wouter van Atteveldt, Andreu Casas, and Kasper Welbers. 2024. Less Annotating, More Classifying: Addressing the Data Scarcity Issue of Super-vised Machine Learning with Deep Transfer Learning and BERT-NLI. Political Analysis 32, 1 (2024), 84–100. doi:10.1017/pan.2023.20 [23] Sam Lin, Wenyue Hua, Zhenting Wang, Mingyu Jin, Lizhou Fan, and Yongfeng Zhang. 2025. EmojiPrompt: Generative Prompt Obfuscation for Privacy-Preserving Communication with Cloud-based LLMs. In Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computa-tional Linguistics: Human Language Technologies, NAACL 2025 - Volume 1: Long Papers, Albuquerque, New Mexico, USA, April 29 - May 4, 2025 , Luis Chiruzzo, Alan Ritter, and Lu Wang (Eds.). Association for Computational Linguistics, 12342–12361. doi:10.18653/V1/2025.NAACL-LONG.614 [24] Nils Lukas, Ahmed Salem, Robert Sim, Shruti Tople, Lukas Wutschitz, and Santiago Zanella-Béguelin. 2023. Analyzing Leakage of Personally Identifi-able Information in Language Models. In 44th IEEE Symposium on Security and Privacy, SP 2023, San Francisco, CA, USA, May 21-25, 2023 . IEEE, 346–363. doi:10.1109/SP46215.2023.10179300 [25] Lisa Mekioussa Malki, Akhil Polamarasetty, Majid Hatamian, Mark Warner, and Enrico Costanza. 2025. Hoovered up as a data point: Exploring Privacy Behaviours, Awareness, and Concerns Among UK Users of LLM-based Con-versational Agents. Proc. Priv. Enhancing Technol. 2025, 4 (2025), 838–860. doi:10.56553/POPETS-2025-0160 [26] Frank McSherry. 2009. Privacy integrated queries: an extensible platform for privacy-preserving data analysis. In Proceedings of the ACM SIGMOD International Conference on Management of Data, SIGMOD 2009, Providence, Rhode Island, USA, June 29 - July 2, 2009 , Ugur Çetintemel, Stanley B. Zdonik, Donald Kossmann, and Nesime Tatbul (Eds.). ACM, 19–30. doi:10.1145/1559845.1559850 [27] Casey Meehan, Khalil Mrini, and Kamalika Chaudhuri. 2022. Sentence-level Privacy for Document Embeddings. In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), ACL 2022, Dublin, Ireland, May 22-27, 2022 , Smaranda Muresan, Preslav Nakov, and Aline Villavicencio (Eds.). Association for Computational Linguistics, 3367–3380. doi:10.18653/V1/2022.ACL-LONG.238 [28] Bahman Moraffah and Lalitha Sankar. 2017. Privacy-Guaranteed Two-Agent Interactions Using Information-Theoretic Mechanisms. IEEE Trans. Inf. Forensics Secur. 12, 9 (2017), 2168–2183. doi:10.1109/TIFS.2017.2701278 [29] Ivoline C. Ngong, Swanand Ravindra Kadhe, Hao Wang, Keerthiram Muruge-san, Justin D. Weisz, Amit Dhurandhar, and Karthikeyan Natesan Ramamurthy. 2025. Protecting Users From Themselves: Safeguarding Contextual Privacy in Interactions with Conversational Agents. In Findings of the Association for Computational Linguistics, ACL 2025, Vienna, Austria, July 27 - August 1, 2025 (Findings of ACL) , Wanxiang Che, Joyce Nabende, Ekaterina Shutova, and Mo-hammad Taher Pilehvar (Eds.). Association for Computational Linguistics, 26196– 26220. https://aclanthology.org/2025.findings-acl.1343/ [30] Sai Teja Peddinti and Nitesh Saxena. 2010. On the Privacy of Web Search Based on Query Obfuscation: A Case Study of TrackMeNot. In Privacy Enhancing Technologies, 10th International Symposium, PETS 2010, Berlin, Germany, July 21-23, 2010. Proceedings (Lecture Notes in Computer Science, Vol. 6205) , Mikhail J. Atallah and Nicholas J. Hopper (Eds.). Springer, 19–37. doi:10.1007/978-3-642-14527-8_2 [31] David Rebollo-Monedero and Jordi Forné. 2010. Optimized query forgery for private information retrieval. IEEE Trans. Inf. Theory 56, 9 (2010), 4631–4642. doi:10.1109/TIT.2010.2054471 [32] Nils Reimers and Iryna Gurevych. 2019. Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks. In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Confer-ence on Natural Language Processing, EMNLP-IJCNLP 2019, Hong Kong, China, November 3-7, 2019 , Kentaro Inui, Jing Jiang, Vincent Ng, and Xiaojun Wan (Eds.). Association for Computational Linguistics, 3980–3990. doi:10.18653/V1/D19-1410 [33] Sehyun Ryu, Jonggyu Jang, and Hyun Jong Yang. 2024. Noise Variance Optimiza-tion in Differential Privacy: A Game-Theoretic Approach Through Per-Instance Differential Privacy. IEEE Access 12 (2024), 103104–103118. doi:10.1109/ACCESS. 2024.3433440 [34] Reza Shokri. 2015. Privacy Games: Optimal User-Centric Data Obfuscation. Proc. Priv. Enhancing Technol. 2015, 2 (2015), 299–315. doi:10.1515/POPETS-2015-0024 [35] Reza Shokri, George Theodorakopoulos, Jean-Yves Le Boudec, and Jean-Pierre Hubaux. 2011. Quantifying Location Privacy. In 32nd IEEE Symposium on Security and Privacy, SP 2011, 22-25 May 2011, Berkeley, California, USA . IEEE Computer Society, 247–262. doi:10.1109/SP.2011.18 [36] Reza Shokri, George Theodorakopoulos, and Carmela Troncoso. 2017. Privacy Games Along Location Traces: A Game-Theoretic Framework for Optimizing Location Privacy. ACM Trans. Priv. Secur. 19, 4 (2017), 11:1–11:31. doi:10.1145/ 3009908 [37] Reza Shokri, George Theodorakopoulos, Carmela Troncoso, Jean-Pierre Hubaux, and Jean-Yves Le Boudec. 2012. Protecting location privacy: optimal strategy against localization attacks. In the ACM Conference on Computer and Communi-cations Security, CCS’12, Raleigh, NC, USA, October 16-18, 2012 , Ting Yu, George Danezis, and Virgil D. Gligor (Eds.). ACM, 617–627. doi:10.1145/2382196.2382261 [38] Robin Staab, Mark Vero, Mislav Balunovic, and Martin T. Vechev. 2024. Beyond Memorization: Violating Privacy via Inference with Large Language Models. In The Twelfth International Conference on Learning Representations, ICLR 2024, Vienna, Austria, May 7-11, 2024 . OpenReview.net. https://openreview.net/forum? id=kmn0BhQk7p [39] Robin Staab, Mark Vero, Mislav Balunovic, and Martin T. Vechev. 2025. Language Models are Advanced Anonymizers. In The Thirteenth International Conference on Learning Representations, ICLR 2025, Singapore, April 24-28, 2025 . OpenReview.net. https://openreview.net/forum?id=82p8VHRsaK [40] Llama Team. 2024. The Llama 3 Herd of Models. CoRR abs/2407.21783 (2024). arXiv:2407.21783 doi:10.48550/ARXIV.2407.21783 [41] An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chengyuan Li, Dayiheng Liu, Fei Huang, Haoran Wei, Huan Lin, Jian Yang, Jianhong Tu, Jianwei Zhang, Jianxin Yang, Jiaxi Yang, Jingren Zhou, Junyang Lin, Kai Dang, Keming Lu, Keqin Bao, Kexin Yang, Le Yu, Mei Li, Mingfeng Xue, Pei Zhang, Qin Zhu, Rui Men, Runji Lin, Tianhao Li, Tingyu Xia, Xingzhang Ren, Xuancheng Ren, Yang Fan, Yang Su, Yichang Zhang, Yu Wan, Yuqiong Liu, Zeyu Cui, Zhenru Zhang, and Zihan Qiu. 2024. Qwen2.5 Technical Report. CoRR 
+
+abs/2412.15115 (2024). arXiv:2412.15115 doi:10.48550/ARXIV.2412.15115 [42] Rujing Yao, Yufei Shi, Yang Wu, Ang Li, Zhuoren Jiang, Xiaofeng Wang, Haixu Tang, and Xiaozhong Liu. 2026. Beyond Local vs. External: A Game-Theoretic Framework for Trustworthy Knowledge Acquisition. In Findings of the Association for Computational Linguistics, ACL 2026, San Diego, California, United States, July 2-7, 2026 , Maria Liakata, Viviane P. Moreira, Jiajun Zhang, and David Jurgens (Eds.). Association for Computational Linguistics, 26087–26099. doi:10.18653/V1/ 2026.FINDINGS-ACL.1299 [43] Wenpeng Yin, Jamaal Hay, and Dan Roth. 2019. Benchmarking Zero-shot Text Classification: Datasets, Evaluation and Entailment Approach. In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing, EMNLP-IJCNLP 2019, Hong Kong, China, November 3-7, 2019 , Kentaro Inui, Jing Jiang, Vincent Ng, and Xiaojun Wan (Eds.). Association for Computational Linguistics, 3912–3921. doi:10.18653/V1/D19-1404 [44] Ziqian Zeng, Jianwei Wang, Junyao Yang, Zhengdong Lu, Haoran Li, Huiping Zhuang, and Cen Chen. 2025. PrivacyRestore: Privacy-Preserving Inference in Large Language Models via Privacy Removal and Restoration. In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), ACL 2025, Vienna, Austria, July 27 - August 1, 2025 , Wanxiang Che, Joyce Nabende, Ekaterina Shutova, and Mohammad Taher Pilehvar (Eds.). Association for Computational Linguistics, 10821–10855. https://aclanthology. org/2025.acl-long.532/ [45] Lucia Zheng, Neel Guha, Brandon R. Anderson, Peter Henderson, and Daniel E. Ho. 2021. When does pretraining help?: assessing self-supervised learning for law and the CaseHOLD dataset of 53, 000+ legal holdings. In ICAIL ’21: Eighteenth International Conference for Artificial Intelligence and Law, São Paulo Brazil, June 21 - 25, 2021 , Juliano Maranhão and Adam Zachary Wyner (Eds.). ACM, 159–168. doi:10.1145/3462757.3466088 [46] Lele Zheng, Chao Zhang, Feiyang Yuan, Ke Cheng, Tao Zhang, Anxiao Song, and Yulong Shen. 2026. DP 3: Differentially Private Prompt Perturbation for Multi-turn LLM Inference. In Findings of the Association for Computational Linguistics, ACL 2026, San Diego, California, United States, July 2-7, 2026 , Maria Liakata, Viviane P. Moreira, Jiajun Zhang, and David Jurgens (Eds.). Association for Computational Linguistics, 18538–18552. doi:10.18653/V1/2026.FINDINGS-ACL.924 [47] Jijie Zhou, Niloofar Mireshghallah, and Tianshi Li. 2026. Operational-izing Data Minimization for Privacy-Preserving LLM Prompting. In The Fourteenth International Conference on Learning Representations, ICLR 2026, Rio de Janeiro, Brazil, April 23-27, 2026 , Carl Vondrick, Bharath Hariha-ran, Colin Raffel, Lerrel Pinto, Diyi Yang, and Aleksandra Faust (Eds.). proceedings.iclr.cc. https://proceedings.iclr.cc/paper_files/paper/2026/hash/ 5d77373490c2afe9cb1529bc455d6efc-Abstract-Conference.html [48] Noé Zufferey, Sarah Abdelwahab Gaballah, Karola Marky, and Verena Zimmer-mann. 2025. ’AI is from the devil.’ Behaviors and Concerns Toward Personal Data Sharing with LLM-based Conversational Agents. Proc. Priv. Enhancing Technol. 
+
+2025, 3 (2025), 5–28. doi:10.56553/POPETS-2025-0086 
+
+## A Full Proofs and Deferred Derivations A.1 Per-Turn LP Equivalence 
+
+Theorem 2 (Per-turn LP eqivalence). Fix a turn 𝑡 and a realized history 𝑜 <𝑡 . The user’s per-turn Stackelberg problem with posterior 𝜋 𝑡 = 𝜋 𝑡 (· | 𝑜 <𝑡 ), mechanism 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ), DP budget 𝜀 𝑡 , and distortion target 𝑑 (𝑡 ) 
+
+> 𝑚
+
+admits the same optimal mechanism 𝑝 ★ 
+
+> 𝑡
+
+as the 
+
+15 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal 
+
+one-shot LP of user-centric privacy games [34] under the substitutions 
+
+𝜋 ↦ → 𝜋 𝑡 , 𝑝 ↦ → 𝑝 𝑡 , 𝜀 ↦ → 𝜀 𝑡 , 𝑑 𝑚 ↦ → 𝑑 (𝑡 ) 
+
+> 𝑚
+
+.
+
+Proof. Step 1 (best-responding adversary). For any fixed mecha-nism 𝑝 𝑡 and release 𝑜 𝑡 with positive marginal 
+
+𝑚 (𝑜 𝑡 ) :=∑︁ 
+
+> 𝑠
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ),
+
+the adversary’s posterior is Pr (𝑆 = 𝑠 | 𝑜 𝑡 ) = 𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 )/ 𝑚 (𝑜 𝑡 ),so its expected distortion under estimate ˆ 𝑠 is 
+
+E𝑆 [𝑑 ( ˆ𝑠, 𝑆 ) | 𝑜 𝑡 ] = 1
+
+𝑚 (𝑜 𝑡 )∑︁ 𝑠 
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ).
+
+The optimal adversary picks ˆ 𝑠 ★ 
+
+> 𝑡
+
+(𝑜 𝑡 ) ∈ arg min ˆ𝑠 ∈ S E𝑆 [𝑑 ( ˆ𝑠, 𝑆 ) | 𝑜 𝑡 ].Since S is finite a minimizer exists, so no randomization over esti-mates is needed. 
+
+Step 2 (user objective). The user’s marginal expected distortion against this best-responding adversary is 
+
+E𝑆,𝑂 𝑡 
+
+𝑑 (ˆ𝑠 ★ 
+
+> 𝑡
+
+(𝑂 𝑡 ), 𝑆 ) =∑︁ 
+
+> 𝑜 𝑡
+
+𝑚 (𝑜 𝑡 ) min   
+
+> ˆ𝑠 ∈ S
+
+E𝑆 [𝑑 ( ˆ𝑠, 𝑆 ) | 𝑜 𝑡 ]
+
+=∑︁ 
+
+> 𝑜 𝑡
+
+min  
+
+> ˆ𝑠 ∈ S
+
+∑︁ 𝑠 
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ),
+
+where the second equality clears the 1 /𝑚 (𝑜 𝑡 ) factor. The user re-quires this quantity to be at least 𝑑 (𝑡 ) 
+
+> 𝑚
+
+:∑︁ 
+
+> 𝑜 𝑡
+
+min  
+
+> ˆ𝑠 ∈ S
+
+∑︁ 𝑠 
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. (7) 
+
+Step 3 (LP linearization). The minimum over ˆ 𝑠 in (7) is nonlinear in 𝑝 𝑡 . Introduce auxiliary variables {𝑥 𝑡 (𝑜 𝑡 ) ≥ 0}𝑜 𝑡 ∈ O and replace (7) by ∑︁ 
+
+> 𝑠
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑥 𝑡 (𝑜 𝑡 ), ∀𝑜 𝑡 , ˆ𝑠, (8) ∑︁ 
+
+> 𝑜 𝑡
+
+𝑥 𝑡 (𝑜 𝑡 ) ≥ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. (9) We claim (8) and (9) and (7) define the same set of feasible 𝑝 𝑡 . ( ⇒)Constraint (8) implies 𝑥 𝑡 (𝑜 𝑡 ) ≤ min ˆ𝑠 
+
+Í𝑠 𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) for every 𝑜 𝑡 , hence ∑︁ 
+
+> 𝑜 𝑡
+
+min 
+
+> ˆ𝑠
+
+∑︁ 𝑠 
+
+𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ ∑︁ 
+
+> 𝑜 𝑡
+
+𝑥 𝑡 (𝑜 𝑡 ) ≥ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+.
+
+(⇐) If 𝑝 𝑡 satisfies (7), set 𝑥 𝑡 (𝑜 𝑡 ) = min ˆ𝑠 
+
+Í𝑠 𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ).This 𝑥 𝑡 satisfies (8) and (9) by construction. 
+
+Step 4 (assemble). Combining the LP relaxation (8) and (9) with the DP constraint 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) ≤ 𝑒 𝜀 𝑡 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′) for all 𝑠, 𝑠 ′, 𝑜 𝑡 , the simplex constraints Í𝑜 𝑡 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) = 1 and 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) ≥ 0, and the linear objective Í𝑠,𝑜 𝑡 𝜋 𝑡 (𝑠 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ) 𝑐 (𝑜 𝑡 , 𝑠 ) yields the per-turn LP of Section 4.1. The structure is identical to the Shokri one-shot LP under the substitutions 𝜋 ↦ → 𝜋 𝑡 , 𝑝 ↦ → 𝑝 𝑡 , 𝜀 ↦ → 𝜀 𝑡 , 𝑑 𝑚 ↦ → 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. □
+
+## A.2 Full-Horizon LP Equivalence 
+
+We show that the full-horizon LP over joint distributions 𝑟 (𝑜 1: 𝑇 | 𝑠 )
+
+is globally optimal over the class of causal 𝑇 -turn policies. 
+
+Direction 1: Causal Policy → Joint Sequence Distribution. Given a causal policy 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ), define 
+
+𝑟 (𝑜 1: 𝑇 | 𝑠 ) =
+
+> 𝑇
+
+Ö
+
+> 𝑡 =1
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ).
+
+Each 𝑝 𝑡 (· | 𝑠, 𝑜 <𝑡 ) is a probability distribution over O, so 𝑟 (𝑜 1: 𝑇 |
+
+𝑠 ) ≥ 0 and ∑︁ 
+
+> 𝑜 1: 𝑇
+
+𝑟 (𝑜 1: 𝑇 | 𝑠 ) =
+
+> 𝑇
+
+Ö
+
+> 𝑡 =1
+
+∑︁ 𝑜 𝑡 
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) = 1.
+
+The expected cumulative utility cost becomes 
+
+E𝑆,𝑂 1: 𝑇 
+
+" 𝑇 ∑︁  
+
+> 𝑡 =1
+
+𝑐 (𝑂 𝑡 , 𝑆 )
+
+#
+
+=∑︁ 
+
+> 𝑠,𝑜 1: 𝑇
+
+𝜋 (𝑠 ) 𝑟 (𝑜 1: 𝑇 | 𝑠 )
+
+> 𝑇
+
+∑︁  
+
+> 𝑡 =1
+
+𝑐 (𝑜 𝑡 , 𝑠 ),
+
+which is linear in 𝑟 . The cumulative DP constraint 𝑝 (𝑜 1: 𝑇 | 𝑠 ) ≤ 
+
+𝑒 𝜀 𝑇 𝑝 (𝑜 1: 𝑇 | 𝑠 ′) is linear in 𝑟 by construction. The cumulative distor-tion target uses the same auxiliary-variable trick as in Appendix A.1, applied at the sequence level: introduce 𝑥 (𝑜 1: 𝑇 ) ≥ 0 with ∑︁ 
+
+> 𝑠
+
+𝜋 (𝑠 ) 𝑟 (𝑜 1: 𝑇 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑥 (𝑜 1: 𝑇 ) for all 𝑜 1: 𝑇 , ˆ𝑠, 
+
+and Í𝑜 1: 𝑇 𝑥 (𝑜 1: 𝑇 ) ≥ 𝑑 (𝑇 ) 
+
+> 𝑚
+
+.
+
+Direction 2: Joint Sequence Distribution → Causal Policy. Given any feasible 𝑟 (𝑜 1: 𝑇 | 𝑠 ), define marginals 
+
+𝑟 (𝑜 1: 𝑡 | 𝑠 ) =∑︁  
+
+> 𝑜 𝑡 +1: 𝑇
+
+𝑟 (𝑜 1: 𝑇 | 𝑠 ), 𝑟 (𝑜 <𝑡 | 𝑠 ) =∑︁ 
+
+> 𝑜 𝑡
+
+𝑟 (𝑜 1: 𝑡 | 𝑠 ).
+
+For histories with 𝑟 (𝑜 <𝑡 | 𝑠 ) > 0, set 
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) = 𝑟 (𝑜 1: 𝑡 | 𝑠 )
+
+𝑟 (𝑜 <𝑡 | 𝑠 ) ,
+
+for zero-probability histories define 𝑝 𝑡 (· | 𝑠, 𝑜 <𝑡 ) arbitrarily. Induc-tion on 𝑡 gives 
+
+> 𝑇
+
+Ö 
+
+> 𝑡 =1
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) = 𝑟 (𝑜 1: 𝑇 | 𝑠 )
+
+on the support of 𝑟 . The arbitrary choice on zero-probability histo-ries does not change the joint distribution. 
+
+Conclusion. The two directions show that the feasible sets of causal policies and joint distributions coincide once translated through these maps, and the objective values agree. Hence the full-horizon LP achieves the global optimum over all causal 𝑇 -turn policies under cumulative DP and cumulative distortion. □
+
+## A.3 Proof of Theorem 1 (Capped Posterior Growth) 
+
+We first derive a one-step growth-and-cap recursion for the adver-sary’s expected MAP success, then unroll it. Fix a reached history 
+
+𝑜 <𝑡 , and recall 
+
+𝑉 𝑡 (𝑜 <𝑡 ) = max  
+
+> 𝑠
+
+𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ),
+
+the adversary’s MAP success probability before the turn-𝑡 release. After observing an output 𝑜 𝑡 , Bayes’ rule gives 
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 1: 𝑡 ) = 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 )
+
+Í𝑠 ′ 𝜋 𝑡 (𝑠 ′ | 𝑜 <𝑡 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′, 𝑜 <𝑡 ) . 
+
+> 16 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+DP, 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) ≤ 𝑒 𝜀 𝑡 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′, 𝑜 <𝑡 ), with 𝛾 𝑡 = 𝑒 𝜀 𝑡 , implies 
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′, 𝑜 <𝑡 ) ≥ 𝛾 −1 
+
+> 𝑡
+
+𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 ) for every 𝑠, 𝑠 ′. Keeping the 
+
+𝑠 ′ = 𝑠 term of the denominator exactly and lower-bounding each 
+
+𝑠 ′ ≠ 𝑠 term gives ∑︁ 
+
+> 𝑠 ′
+
+𝜋 𝑡 (𝑠 ′ | 𝑜 <𝑡 ) 𝑝 𝑡 (𝑜 𝑡 | 𝑠 ′, 𝑜 <𝑡 )≥ 𝑝 𝑡 (𝑜 𝑡 | 𝑠, 𝑜 <𝑡 )
+
+h
+
+𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) + 𝛾 −1
+
+> 𝑡
+
+ 1 − 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 )i
+
+.
+
+Writing 𝑣 = 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ) and substituting into Bayes’ rule gives the pointwise odds-growth bound 
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 1: 𝑡 ) ≤ 𝑣 𝑣 + 𝛾 −1 
+
+> 𝑡
+
+(1 − 𝑣 ) = 𝛾 𝑡 𝑣 
+
+1 − 𝑣 + 𝛾 𝑡 𝑣 
+
+= 𝑔 𝛾 𝑡 
+
+ 𝜋 𝑡 (𝑠 | 𝑜 <𝑡 ),
+
+i.e. DP multiplies the odds of each secret by at most 𝛾 𝑡 . Since 𝑔 𝛾 𝑡 is nondecreasing, taking the maximum over 𝑠 gives, for every output, 
+
+𝑉 𝑡 +1 (𝑜 1: 𝑡 ) = max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 1: 𝑡 ) ≤ 𝑔 𝛾 𝑡 
+
+ 𝑉 𝑡 (𝑜 <𝑡 ).
+
+The map 𝑔 𝛾 𝑡 is concave on [0, 1] (its second derivative is −2𝛾 𝑡 (𝛾 𝑡 −
+
+1) ( 1+ ( 𝛾 𝑡 −1)𝑣 )−3 ≤ 0). Averaging over 𝑂 𝑡 | 𝑂 <𝑡 and then applying Jensen’s inequality over 𝑂 <𝑡 ,
+
+𝑊 𝑡 = E𝑂 1: 𝑡 [𝑉 𝑡 +1 (𝑂 1: 𝑡 )] ≤ E𝑂 <𝑡 
+
+𝑔 𝛾 𝑡 (𝑉 𝑡 )
+
+≤ 𝑔 𝛾 𝑡 
+
+ E𝑂 <𝑡 [𝑉 𝑡 ] = 𝑔 𝛾 𝑡 (𝑊 𝑡 −1).
+
+This is the growth part: DP limits how much expected MAP success can rise in one turn, through the saturating odds map rather than a raw product. The per-turn Bayes-error constraint (4) gives the cap. Since 
+
+E𝑂 𝑡 
+
+   1 − max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑂 1: 𝑡 ) | 𝑂 <𝑡 = 𝑜 <𝑡 
+
+ ≥ 𝑑 (𝑡 )
+
+> 𝑚
+
+at every reached history, equivalently E𝑂 𝑡 [𝑉 𝑡 +1 (𝑂 1: 𝑡 ) | 𝑂 <𝑡 =
+
+𝑜 <𝑡 ] ≤ 1 − 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. Averaging over 𝑂 <𝑡 gives 𝑊 𝑡 ≤ 1 − 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. Com-bining the growth bound and the cap gives the one-step recursion 
+
+𝑊 𝑡 ≤ min { 𝑔 𝛾 𝑡 (𝑊 𝑡 −1), 1 − 𝑑 (𝑡 ) 
+
+> 𝑚
+
+}.
+
+It remains to unroll this. A direct computation shows the odds maps compose, 𝑔 𝛼 ◦𝑔 𝛽 = 𝑔 𝛼𝛽 , so applying only the growth part from turn 1 to 𝑇 ,
+
+𝑊 𝑇 ≤ 𝑔 Γ1: 𝑇 (𝑊 0).
+
+Alternatively, fix any turn 𝜏 . The cap at 𝜏 gives 𝑊 𝜏 ≤ 1 − 𝑑 (𝜏 ) 
+
+> 𝑚
+
+, and composing the growth maps over turns 𝜏 + 1, . . . ,𝑇 gives 
+
+𝑊 𝑇 ≤ 𝑔 Γ𝜏 +1: 𝑇 
+
+
+
+1 − 𝑑 (𝜏 )
+
+> 𝑚
+
+
+
+.
+
+This holds for every 𝜏 , and 𝑔 Γ (𝑣 ) ≤ 1 automatically. Combining the bounds, 
+
+𝑊 𝑇 ≤ min 
+
+
+
+𝑔 Γ1: 𝑇 (𝑊 0), min   
+
+> 1≤𝜏 ≤𝑇
+
+𝑔 Γ𝜏 +1: 𝑇 
+
+
+
+1 − 𝑑 (𝜏 )
+
+> 𝑚
+
+ 
+
+.
+
+Since the best MAP adversary succeeds with probability 𝑊 𝑇 , the final Bayes error is 𝐷 𝑇 = 1 −𝑊 𝑇 , and substituting the bound on 𝑊 𝑇 
+
+gives the claimed lower bound on 𝐷 𝑇 . □
+
+Written out, the bound (6) reads 
+
+𝐷 𝑇 ≥ 1 − min 
+
+(
+
+𝑊 0 𝑒 Í𝑡 𝜀 𝑡 
+
+1 − 𝑊 0 + 𝑊 0 𝑒 Í𝑡 𝜀 𝑡 ,
+
+min  
+
+> 1≤𝜏 ≤𝑇
+
+(1 − 𝑑 (𝜏 ) 
+
+> 𝑚
+
+) 𝑒 Í𝑗 >𝜏 𝜀 𝑗 
+
+𝑑 (𝜏 ) 
+
+> 𝑚
+
++ ( 1 − 𝑑 (𝜏 ) 
+
+> 𝑚
+
+) 𝑒 Í𝑗 >𝜏 𝜀 𝑗 
+
+)
+
+.
+
+Remark 2 (Metric DP) . Under metric DP [3, 7], set 
+
+𝛾 𝑡 = max  
+
+> 𝑠,𝑠 ′
+
+exp  𝜀 𝑡 𝑑 𝜀 (𝑠, 𝑠 ′).
+
+Theorem 1 and the LPs of Section 4 carry over unchanged. 
+
+## A.4 Proof of Lemma 2 (Distortion Floors Transfer to Bayes-Error Floors) 
+
+Fix the turn 𝑡 and the history 𝑜 <𝑡 . Write 𝜋 (·) = 𝜋 𝑡 (· | 𝑜 <𝑡 ) for the current posterior, 𝑝 (· | 𝑠 ) for the turn’s selection distribution, and 
+
+𝑃 (𝑜 ) = Í𝑠 𝜋 (𝑠 ) 𝑝 (𝑜 | 𝑠 ) for the marginal probability of releasing 𝑜 .
+
+What the LP Enforces. The distortion constraint of the per-turn LP requires Í𝑜 𝑥 (𝑜 ) ≥ 𝑑 𝑚 , where each 𝑥 (𝑜 ) is at most Í𝑠 𝜋 (𝑠 ) 𝑝 (𝑜 |
+
+𝑠 ) 𝑑 (ˆ𝑠, 𝑠 ) for every guess ˆ 𝑠 . So the constraint can only be met if ∑︁ 
+
+> 𝑜
+
+min 
+
+> ˆ𝑠
+
+∑︁ 𝑠 
+
+𝜋 (𝑠 ) 𝑝 (𝑜 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑑 𝑚 .
+
+By Bayes’ rule, Í𝑠 𝜋 (𝑠 ) 𝑝 (𝑜 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) = 𝑃 (𝑜 ) Í𝑠 𝜋 𝑡 +1 (𝑠 | 𝑜 ) 𝑑 ( ˆ𝑠, 𝑠 ),so the left side is the expected distance error of the distance-optimal adversary: for each release 𝑜 it picks the guess with the smallest expected distance. 
+
+The MAP Guess Is One Such Guess. Let ˆ𝑠 MAP (𝑜 ) ∈
+
+arg max 𝑠 𝜋 𝑡 +1 (𝑠 | 𝑜 ) be the most probable secret after see-ing 𝑜 . Its expected distance is ∑︁ 
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 ) 𝑑 ( ˆ𝑠 MAP , 𝑠 ) ≤ 𝑑 max ∑︁ 
+
+> 𝑠 ≠ˆ𝑠 MAP
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 )
+
+= 𝑑 max 
+
+ 1 − max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 ),
+
+using 𝑑 (𝑠, 𝑠 ) = 0 for the correct guess and 𝑑 (ˆ𝑠, 𝑠 ) ≤ 𝑑 max for the wrong ones. The best distance guess can only do better, so for every release 𝑜 ,min 
+
+> ˆ𝑠
+
+∑︁ 𝑠 
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≤ 𝑑 max 
+
+ 1 − max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 ).
+
+Average and Divide. Averaging over the release 𝑂 𝑡 at this history and combining the two displays, 
+
+𝑑 𝑚 ≤ 𝑑 max E𝑂 𝑡 
+
+ 1 − max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑂 1: 𝑡 ) 𝑂 <𝑡 = 𝑜 <𝑡 
+
+ .
+
+Dividing by 𝑑 max gives the per-turn Bayes-error constraint (4) with 
+
+𝑑 (𝑡 ) 
+
+> 𝑚
+
+= 𝑑 𝑚 /𝑑 max . □
+
+Early Stopping (Remark 1). If the session stops after turn 𝜏 , model each later turn as releasing a fixed symbol ⊥ with 𝑝 𝑡 (⊥ | 𝑠, 𝑜 <𝑡 ) = 1for every 𝑠 . All likelihood ratios equal 1, so these turns satisfy 𝜀 𝑡 = 0and leave the posterior unchanged. The DP terms of Theorem 1 therefore hold for every session. The floor terms are expectations over the turn-𝜏 release before the stop decision, so they cover ses-sions that answer turn 𝜏 , not the stopped subset. Lemma 3 covers  
+
+> 17 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+every session. The stop decision is a function of the released his-tory and the public candidate sets, so the stop event carries no information about the secret. 
+
+## A.5 Proof of Lemma 3 (Per-Session Floor) 
+
+Fix the session and its last answered turn 𝜏 . Write 𝜋 = 𝜋 𝜏 (· | 𝑜 <𝜏 )
+
+for the posterior at the start of turn 𝜏 and 𝑝 (· | 𝑠 ) for the table the LP returned. 
+
+Feasibility Bounds the Posterior Before the Turn. The distortion constraint requires Í𝑜 𝑥 (𝑜 ) ≥ 𝑑 𝑚 with 𝑥 (𝑜 ) ≤ Í𝑠 𝜋 (𝑠 ) 𝑝 (𝑜 |
+
+𝑠 ) 𝑑 (ˆ𝑠, 𝑠 ) for every guess ˆ 𝑠 . So a feasible table satisfies 
+
+𝑑 𝑚 ≤∑︁ 
+
+> 𝑜
+
+min 
+
+> ˆ𝑠
+
+∑︁ 𝑠 
+
+𝜋 (𝑠 ) 𝑝 (𝑜 | 𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≤ min 
+
+> ˆ𝑠
+
+∑︁ 𝑠 
+
+𝜋 (𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ),
+
+where the second step moves the minimum outside the sum over 𝑜 
+
+and uses Í𝑜 𝑝 (𝑜 | 𝑠 ) = 1. The right side is the distortion-optimal guesser’s expected distortion at 𝜋 . By the MAP-guess argument in the proof of Lemma 2, it is at most 𝑑 max (1 − max 𝑠 𝜋 (𝑠 )) . Hence 1 − max 𝑠 𝜋 (𝑠 ) ≥ 𝑑 𝑚 /𝑑 max .
+
+One DP Release Moves the Odds by at Most 𝑒 𝜀 𝜏 . Let 𝑜 be the realized release and 𝑠 ★ the most likely secret after it. By Bayes’ rule and the DP constraint 𝑝 (𝑜 | 𝑠 ) ≥ 𝑒 −𝜀 𝜏 𝑝 (𝑜 | 𝑠 ★),
+
+𝜋 𝜏 +1 (𝑠 ★ | 𝑜 )
+
+1 − 𝜋 𝜏 +1 (𝑠 ★ | 𝑜 ) = 𝜋 (𝑠 ★) 𝑝 (𝑜 | 𝑠 ★)
+
+Í𝑠 ≠𝑠 ★ 𝜋 (𝑠 ) 𝑝 (𝑜 | 𝑠 ) ≤ 𝑒 𝜀 𝜏 𝜋 (𝑠 ★)
+
+1 − 𝜋 (𝑠 ★)≤ 𝑒 𝜀 𝜏 max 𝑠 𝜋 (𝑠 )
+
+1 − max 𝑠 𝜋 (𝑠 ) .
+
+The odds map 𝑔 𝛾 is increasing. Hence max 𝑠 𝜋 𝜏 +1 (𝑠 | 𝑜 ) is at most 
+
+𝑔 𝑒 𝜀𝜏 (max 𝑠 𝜋 (𝑠 )) , and by the first step at most 𝑔 𝑒 𝜀𝜏 (1 − 𝑑 𝑚 /𝑑 max ).This holds for the realized 𝑜 , not only in expectation. If the session stops after turn 𝜏 , the posterior does not move again (Remark 1), so the bound is the session’s final Bayes error. □
+
+A Sharper Floor from the Distance Matrix. The first step uses only the largest distance. The full matrix gives more. Let Π(𝑑 𝑚 ) be the set of beliefs 𝜇 that meet the floor, min ˆ𝑠 
+
+Í𝑠 𝜇 (𝑠 ) 𝑑 ( ˆ𝑠, 𝑠 ) ≥ 𝑑 𝑚 , and let 
+
+𝛽 (𝑑 𝑚 ) = min    
+
+> 𝜇 ∈Π(𝑑 𝑚 )
+
+ 1 − max  
+
+> 𝑠
+
+𝜇 (𝑠 )
+
+be the smallest Bayes error among them. The display of the first step says that 𝜋 ∈ Π(𝑑 𝑚 ), so 1 − max 𝑠 𝜋 (𝑠 ) ≥ 𝛽 (𝑑 𝑚 ). The MAP-guess argument, applied to every 𝜇 ∈ Π(𝑑 𝑚 ), gives 𝛽 (𝑑 𝑚 ) ≥ 𝑑 𝑚 /𝑑 max .The second step does not change. So Lemma 3 holds with 𝛽 (𝑑 𝑚 ) in place of 𝑑 𝑚 /𝑑 max :1 − max  
+
+> 𝑠
+
+𝜋 𝜏 +1 (𝑠 | 𝑜 1: 𝜏 ) ≥ 1 − 𝑔 𝑒 𝜀𝜏 
+
+ 1 − 𝛽 (𝑑 𝑚 ).
+
+The value 𝛽 (𝑑 𝑚 ) depends only on the public distance matrix and the floor. We compute it with 𝐾 linear programs, one for each secret 
+
+𝑠 : maximize 𝜇 (𝑠 ) over Π(𝑑 𝑚 ). At the floor of Section 6.4 it is 0 .67 on MedQA and 0 .67 on CaseHOLD. The Bound column of Table 2 uses it, with the largest allocated per-turn budget 𝜀 max = 0.6 on both domains. 
+
+## A.6 Proof of Corollary 3 (Mechanism-Specific Posterior Growth) 
+
+Corollary 3 (Mechanism-specific posterior growth). Fix a sequence of selection distributions 𝑝 𝑡 (𝑜 | 𝑠, 𝑜 <𝑡 ). For each turn 𝑡 , let 
+
+Algorithm 1 Sequential LP mechanism 
+
+Require: prior 𝜋 1; user’s secret 𝑆 ; per-turn budgets {( 𝜀 𝑡 , 𝑑 (𝑡 ) 
+
+> 𝑚
+
+)} 𝑇 𝑡 =1
+
+allocated offline (Section 4.3); cost 𝑐 ; horizon 𝑇 
+
+Ensure: released prompts 𝑜 1: 𝑇  
+
+> 1:
+
+for 𝑡 = 1 to 𝑇 do  
+
+> 2:
+
+if 𝑡 > 1 then  
+
+> 3:
+
+𝜋 𝑡 (𝑠 ) ∝ 𝜋 𝑡 −1 (𝑠 ) 𝑝 ★  
+
+> 𝑡 −1
+
+(𝑜 𝑡 −1 | 𝑠 ) ⊲ Bayes update (1) on 
+
+𝑜 𝑡 −1 
+
+> 4:
+
+end if  
+
+> 5:
+
+load per-turn candidate set O𝑖,𝑡 ⊆ O for the current session 
+
+𝑖 (public pool, Section 6.1)  
+
+> 6:
+
+𝑝 ★ 
+
+> 𝑡
+
+← per-turn LP at (𝜋 𝑡 , 𝜀 𝑡 , 𝑑 (𝑡 ) 
+
+> 𝑚
+
+, O𝑖,𝑡 ) ⊲ Section 4.1  
+
+> 7:
+
+if the LP is infeasible then  
+
+> 8:
+
+stop the session and return 𝑜 1: 𝑡 −1 ⊲ early stopping, Section 4.3  
+
+> 9:
+
+end if  
+
+> 10:
+
+sample and release 𝑜 𝑡 ∼ 𝑝 ★ 
+
+> 𝑡
+
+(· | 𝑆 ) 
+
+> 11:
+
+end for  
+
+> 12:
+
+return 𝑜 1: 𝑇 
+
+𝐺 M 
+
+> 𝑡
+
+be any concave nondecreasing function such that, for every prior 
+
+𝜋 ,
+
+E𝑂 ∼Í𝑠 𝜋 (𝑠 ) 𝑝 𝑡 (· | 𝑠 )
+
+
+
+max 
+
+> 𝑠
+
+𝜋 (𝑠 ) 𝑝 𝑡 (𝑂 | 𝑠 )
+
+Í𝑠 ′ 𝜋 (𝑠 ′) 𝑝 𝑡 (𝑂 | 𝑠 ′)
+
+
+
+≤ 𝐺 M
+
+> 𝑡
+
+
+
+max  
+
+> 𝑠
+
+𝜋 (𝑠 )
+
+
+
+.
+
+If the per-turn Bayes-error constraint (4) holds at every reached history, then 𝑊 𝑡 ≤ min {𝐺 M 
+
+> 𝑡
+
+(𝑊 𝑡 −1), 1 − 𝑑 (𝑡 ) 
+
+> 𝑚
+
+}. Iterating this recursion gives a valid mechanism-specific lower bound on 𝐷 𝑇 = 1 − 𝑊 𝑇 . Theorem 1 is recovered by taking 𝐺 M 
+
+> 𝑡
+
+(𝑣 ) = 𝛾 𝑡 𝑣 /( 1 − 𝑣 + 𝛾 𝑡 𝑣 ), which is valid for every 𝜀 𝑡 -DP selection distribution. 
+
+At a reached history 𝑜 <𝑡 , the turn-𝑡 release Bayes-updates the posterior 𝜋 𝑡 (· | 𝑜 <𝑡 ). Applying the hypothesis with this posterior as the prior gives E𝑂 𝑡 [𝑉 𝑡 +1 | 𝑜 <𝑡 ] ≤ 𝐺 M 
+
+> 𝑡
+
+(𝑉 𝑡 (𝑜 <𝑡 )) . Averaging over 
+
+𝑂 <𝑡 and applying Jensen’s inequality (valid because 𝐺 M 
+
+> 𝑡
+
+is concave and nondecreasing) gives 𝑊 𝑡 ≤ E[𝐺 M 
+
+> 𝑡
+
+(𝑉 𝑡 )] ≤ 𝐺 M 
+
+> 𝑡
+
+(𝑊 𝑡 −1). The per-turn Bayes-error constraint gives 𝑊 𝑡 ≤ 1−𝑑 (𝑡 ) 
+
+> 𝑚
+
+as in Theorem 1, and combining the two yields the recursion. The special case 𝐺 M 
+
+> 𝑡
+
+= 𝑔 𝛾 𝑡 
+
+is exactly the odds bound proved there, since DP forces the one-turn expectation to be at most 𝑔 𝛾 𝑡 (max 𝑠 𝜋 ). □
+
+## A.7 The Sequential LP Guarantee 
+
+Corollary 4 (Seqential LP guarantee). Fix per-turn budgets 
+
+{( 𝜀 𝑡 , 𝑑 (𝑡 ) 
+
+> 𝑚
+
+)} 𝑇 𝑡 =1 with Í𝑡 𝜀 𝑡 ≤ 𝜀 𝑇 and 1 − 𝐵 CPG ≥ 𝛿 . Then the sequential LP of Algorithm 1 satisfies cumulative 𝜀 𝑇 -DP and, if the per-turn LP is feasible at every reached history, final Bayes error 𝐷 𝑇 ≥ 𝛿 .
+
+Proof sketch. The per-turn LP enforces 𝜀 𝑡 -DP at the current posterior, uniformly over the history, so the chain rule and standard DP composition give cumulative DP with budget Í𝑡 𝜀 𝑡 ≤ 𝜀 𝑇 . Theo-rem 1 turns the per-turn budgets into the bound 𝐷 𝑇 ≥ 1 − 𝐵 CPG ≥
+
+𝛿 . □
+
+## A.8 Entropy-Based Sequence Guarantee 
+
+This appendix gives an entropy-based alternative to Theorem 1. It turns per-turn constraints into mutual information and applies  
+
+> 18 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+Fano’s inequality. This view is useful for comparison with stan-dard information-theoretic privacy analyses, but it passes through Shannon entropy and is not our main sequence-level guarantee. 
+
+Per-Turn Leakage. Fix a turn 𝑡 and a realized history 𝑜 <𝑡 , and let 
+
+𝐷 𝑡 (𝑜 <𝑡 ) = E𝑂 𝑡 
+
+h
+
+1 − max  
+
+> 𝑠
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 <𝑡 , 𝑂 𝑡 ) 𝑜 <𝑡 
+
+i
+
+be the conditional per-turn Bayes error. There are two routes to an upper bound on the conditional mutual information 𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ).If the per-turn mechanism is 𝜀 𝑡 -DP, standard DP-to-information bounds (Appendix A.9) give 
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) ≤ 𝜀 𝑡 (𝑒 𝜀 𝑡 − 1),
+
+with the sharper symmetric form 𝜀 𝑡 tanh (𝜀 𝑡 /2). The per-turn distor-tion constraint gives a complementary bound: with the chord lower bound on posterior entropy (Appendix A.10) and 𝐻 (𝑆 | 𝑜 <𝑡 ) ≤ ln 𝐾 ,
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) ≤ ln 𝐾 − 𝐾 𝑑 (𝑡 )
+
+> 𝑚
+
+𝐾 − 1 𝐻 𝑏 (1/𝐾 ),
+
+where 𝐻 𝑏 (𝑝 ) = −𝑝 ln 𝑝 − ( 1 − 𝑝 ) ln (1 − 𝑝 ) is the binary entropy in nats. Taking the smaller of the two gives 𝐼 (𝑆 ; 𝑂 𝑡 | 𝑂 <𝑡 ) ≤ 𝑚 𝑡 , with 
+
+𝑚 𝑡 = min 
+
+n
+
+𝜀 𝑡 (𝑒 𝜀 𝑡 − 1), ln 𝐾 − 𝐾𝑑 (𝑡 )  
+
+> 𝑚
+> 𝐾 −1
+
+𝐻 𝑏 (1/𝐾 )
+
+o
+
+,
+
+and 𝑀 𝑇 = Í𝑇 𝑡 =1 𝑚 𝑡 .Theorem 5 (Entropy-based seqence guarantee). Let 𝐾 ≥ 3.Suppose that for each turn 𝑡 and every reached history the per-turn mechanism is 𝜀 𝑡 -DP and satisfies 𝐷 𝑡 (𝑜 <𝑡 ) ≥ 𝑑 (𝑡 ) 
+
+> 𝑚
+
+. Then 
+
+𝐷 𝑇 ≥
+
+ 𝐻 (𝑆 ) − 𝑀 𝑇 − ln 2 ln (𝐾 − 1)
+
+
+
+> +
+
+.
+
+A sharper version uses the bound KL (𝑃 ∥𝑄 ) ≤ 𝜀 tanh (𝜀 /2) (Ap-pendix A.9) and inverts the multiclass Fano function directly. Define 
+
+e𝑀 𝑇 =
+
+> 𝑇
+
+∑︁ 
+
+> 𝑡 =1
+
+min 
+
+n
+
+𝜀 𝑡 tanh (𝜀 𝑡 /2), ln 𝐾 − 𝐾𝑑 (𝑡 )  
+
+> 𝑚
+> 𝐾 −1
+
+𝐻 𝑏 (1/𝐾 )
+
+o
+
+,
+
+and the Fano function 𝐹 𝐾 (𝑝 ) = 𝐻 𝑏 (𝑝 ) + 𝑝 ln (𝐾 − 1), which is increasing on [0, (𝐾 − 1)/ 𝐾 ] and so invertible. Theorem 6 (Entropy-based guarantee, inverse-Fano form). 
+
+Under the assumptions of Theorem 5, 
+
+𝐷 𝑇 ≥ 𝐹 −1
+
+> 𝐾
+
+
+
+[ 𝐻 (𝑆 ) − e𝑀 𝑇 ]+
+
+
+
+.
+
+Proofs of both statements are in Appendices A.11 and A.12. 
+
+## A.9 DP-to-Information Bound 
+
+For a fixed history 𝑜 <𝑡 let 𝑃 𝑠 = 𝑝 𝑡 (· | 𝑠, 𝑜 <𝑡 ) denote the per-turn release distribution under secret 𝑠 . We bound the conditional mutual information 𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) by the per-turn DP budget 𝜀 𝑡 .
+
+DP to Pairwise KL.. For an 𝜀 𝑡 -DP mechanism, the likelihood-ratio bound [13] gives, for all pairs 𝑠, 𝑠 ′,KL (𝑃 𝑠 ∥ 𝑃 𝑠 ′ ) ≤ 𝜀 𝑡 (𝑒 𝜀 𝑡 − 1).
+
+Pairwise KL to Mutual Information. Let 𝑃 𝜋 denote the marginal release distribution under the current posterior, 𝑃 𝜋 = Í𝑠 ′ 𝜋 𝑡 (𝑠 ′) 𝑃 𝑠 ′ .The conditional mutual information at history 𝑜 <𝑡 is 
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) =∑︁ 
+
+> 𝑠
+
+𝜋 𝑡 (𝑠 ) KL (𝑃 𝑠 ∥ 𝑃 𝜋 ).
+
+Convexity of KL in the second argument (log-sum inequality [11]) gives KL (𝑃 𝑠 ∥ 𝑃 𝜋 ) ≤∑︁ 
+
+> 𝑠 ′
+
+𝜋 𝑡 (𝑠 ′) KL (𝑃 𝑠 ∥ 𝑃 𝑠 ′ ).
+
+Combining, 
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) ≤∑︁ 
+
+> 𝑠,𝑠 ′
+
+𝜋 𝑡 (𝑠 ) 𝜋 𝑡 (𝑠 ′) KL (𝑃 𝑠 ∥ 𝑃 𝑠 ′ )≤ 𝜀 𝑡 (𝑒 𝜀 𝑡 − 1).
+
+Sharper DP-to-KL Bound. Let 𝑃 and 𝑄 be two distributions satisfy-ing 𝑒 −𝜀 ≤ 𝑃 (𝑜 )/ 𝑄 (𝑜 ) ≤ 𝑒 𝜀 for every output 𝑜 . Pure 𝜀 -DP imposes the constraint for every ordered pair of secrets, so both 𝑃 (𝑜 ) ≤ 𝑒 𝜀 𝑄 (𝑜 )
+
+and 𝑄 (𝑜 ) ≤ 𝑒 𝜀 𝑃 (𝑜 ) hold, which is exactly the symmetric likelihood-ratio condition above. Define 𝑍 (𝑜 ) = 𝑃 (𝑜 )/ 𝑄 (𝑜 ). Then KL (𝑃 ∥ 𝑄 ) = E𝑄 [𝑍 log 𝑍 ], E𝑄 [𝑍 ] = 1, 𝑍 ∈ [ 𝑒 −𝜀 , 𝑒 𝜀 ].
+
+The function 𝑧 ↦ → 𝑧 log 𝑧 is convex. Among all random variables 𝑍 
+
+supported on [𝑒 −𝜀 , 𝑒 𝜀 ] with E[𝑍 ] = 1, the maximum of E[𝑍 log 𝑍 ]
+
+is attained by a two-point distribution on the endpoints 𝑎 = 𝑒 −𝜀 
+
+and 𝑏 = 𝑒 𝜀 . The mixture weights enforcing E[𝑍 ] = 1 assign mass 
+
+𝜆 = (1 − 𝑎 )/( 𝑏 − 𝑎 ) to 𝑏 and 1 − 𝜆 to 𝑎 . Substituting log 𝑎 = −𝜀 ,log 𝑏 = 𝜀 yields 
+
+𝜆 𝑏 log 𝑏 + ( 1 − 𝜆 ) 𝑎 log 𝑎 = 𝜀 · 𝑒 𝜀 − 1
+
+𝑒 𝜀 + 1 = 𝜀 tanh (𝜀 /2).
+
+Hence KL (𝑃 ∥ 𝑄 ) ≤ 𝜀 tanh (𝜀 /2).
+
+Substituting this sharper pairwise KL bound into the convexity argument above gives 𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) ≤ 𝜀 𝑡 tanh (𝜀 𝑡 /2), which is the per-turn bound used in the inverse-Fano form of the entropy guarantee (Theorem 6). □
+
+## A.10 Entropy Lower Bound from Bayes Error 
+
+We prove the chord lower bound on the posterior entropy that appears in the distortion-derived leakage bound. 
+
+Entropy as a Function of Bayes Error. For any distribution 𝑞 ∈ Δ𝐾 ,let 𝑠 ★ ∈ arg max 𝑠 𝑞 𝑠 and 𝑃 𝑒 (𝑞 ) = 1 − 𝑞 𝑠 ★ be its Bayes error. Coarse-graining the alphabet into the event {𝑆 = 𝑠 ★} and its complement gives a binary random variable with probabilities 1 − 𝑃 𝑒 (𝑞 ) and 
+
+𝑃 𝑒 (𝑞 ). Since deterministic coarse-graining cannot increase entropy, 
+
+𝐻 (𝑞 ) ≥ 𝐻 𝑏 (𝑃 𝑒 (𝑞 )) ,
+
+where 𝐻 𝑏 (𝑝 ) = −𝑝 ln 𝑝 − ( 1 − 𝑝 ) ln (1 − 𝑝 ) is the binary entropy in nats. 
+
+Chord Bound on 𝐻 𝑏 . The binary entropy 𝐻 𝑏 is concave on [0, (𝐾 −
+
+1)/ 𝐾 ] with 𝐻 𝑏 (0) = 0 and 𝐻 𝑏 (( 𝐾 − 1)/ 𝐾 ) = 𝐻 𝑏 (1/𝐾 ). Concavity therefore gives the chord lower bound 
+
+𝐻 𝑏 (𝑝 ) ≥ 𝐾𝑝 𝐾 − 1 𝐻 𝑏 (1/𝐾 ), 𝑝 ∈ [ 0, (𝐾 − 1)/ 𝐾 ]. 
+
+> 19 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Since 𝑃 𝑒 (𝑞 ) ≤ ( 𝐾 − 1)/ 𝐾 for any 𝑞 ∈ Δ𝐾 , combining the two inequalities gives 
+
+𝐻 (𝑞 ) ≥ 𝐾 𝑃 𝑒 (𝑞 )
+
+𝐾 − 1 𝐻 𝑏 (1/𝐾 ).
+
+Distortion-Derived Leakage Bound. Apply the bound to the pos-terior 𝑞 = 𝜋 𝑡 +1 (· | 𝑜 <𝑡 , 𝑂 𝑡 ) and average over 𝑂 𝑡 at history 𝑜 <𝑡 . The Bayes error of 𝑞 averaged over 𝑂 𝑡 is the per-turn distortion 𝐷 𝑡 (𝑜 <𝑡 ),so 
+
+𝐻 (𝑆 | 𝑂 𝑡 , 𝑜 <𝑡 ) ≥ 𝐾 𝐷 𝑡 (𝑜 <𝑡 )
+
+𝐾 − 1 𝐻 𝑏 (1/𝐾 ).
+
+Using 𝐻 (𝑆 | 𝑜 <𝑡 ) ≤ ln 𝐾 and writing 𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) = 𝐻 (𝑆 |
+
+𝑜 <𝑡 ) − 𝐻 (𝑆 | 𝑂 𝑡 , 𝑜 <𝑡 ), we obtain 
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑜 <𝑡 ) ≤ ln 𝐾 − 𝐾 𝑑 (𝑡 )
+
+> 𝑚
+
+𝐾 − 1 𝐻 𝑏 (1/𝐾 ),
+
+where the per-turn distortion target 𝑑 (𝑡 ) 
+
+> 𝑚
+
+replaces 𝐷 𝑡 (𝑜 <𝑡 ) because the constraint requires the bound to hold at the target value. □
+
+## A.11 Proof of the Entropy-Based Guarantee (Theorem 5) 
+
+By Appendices A.9 and A.10, for each turn 𝑡 ,
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑂 <𝑡 ) ≤ 𝑚 𝑡 ,
+
+where 
+
+𝑚 𝑡 = min 
+
+(
+
+𝜀 𝑡 (𝑒 𝜀 𝑡 − 1), ln 𝐾 − 𝐾 𝑑 (𝑡 )
+
+> 𝑚
+
+𝐾 − 1 𝐻 𝑏 (1/𝐾 )
+
+)
+
+.
+
+By the chain rule of mutual information [11], 
+
+𝐼 (𝑆 ; 𝑂 1: 𝑇 ) =
+
+> 𝑇
+
+∑︁ 
+
+> 𝑡 =1
+
+𝐼 (𝑆 ; 𝑂 𝑡 | 𝑂 <𝑡 ) ≤
+
+> 𝑇
+
+∑︁ 
+
+> 𝑡 =1
+
+𝑚 𝑡 = 𝑀 𝑇 .
+
+Hence 
+
+𝐻 (𝑆 | 𝑂 1: 𝑇 ) = 𝐻 (𝑆 ) − 𝐼 (𝑆 ; 𝑂 1: 𝑇 ) ≥ 𝐻 (𝑆 ) − 𝑀 𝑇 .
+
+Under discrete loss the sequence-level distortion 𝐷 𝑇 equals the Bayes error of the optimal adversary over the full sequence. Fano’s inequality [11] gives 
+
+𝐻 (𝑆 | 𝑂 1: 𝑇 ) ≤ 𝐻 𝑏 (𝐷 𝑇 ) + 𝐷 𝑇 ln (𝐾 − 1),
+
+and 𝐻 𝑏 (𝐷 𝑇 ) ≤ ln 2. Combining, 
+
+𝐻 (𝑆 ) − 𝑀 𝑇 ≤ ln 2 + 𝐷 𝑇 ln (𝐾 − 1),
+
+so 
+
+𝐷 𝑇 ≥ 𝐻 (𝑆 ) − 𝑀 𝑇 − ln 2 ln (𝐾 − 1) .
+
+Taking the positive part (since 𝐷 𝑇 ≥ 0), 
+
+𝐷 𝑇 ≥
+
+ 𝐻 (𝑆 ) − 𝑀 𝑇 − ln 2 ln (𝐾 − 1)
+
+
+
+> +
+
+,
+
+which is the closed-form entropy-based guarantee of Theorem 5. 
+
+□
+
+## A.12 Proof of the Inverse-Fano Form (Theorem 6) 
+
+Define 
+
+𝐹 𝐾 (𝑝 ) = 𝐻 𝑏 (𝑝 ) + 𝑝 ln (𝐾 − 1), 𝑝 ∈ [ 0, (𝐾 − 1)/ 𝐾 ].
+
+We first show that 𝐹 𝐾 is increasing on this interval. Differentiating, 
+
+𝐹 ′ 
+
+> 𝐾
+
+(𝑝 ) = ln 1 − 𝑝 𝑝 + ln (𝐾 − 1) = ln (𝐾 − 1)( 1 − 𝑝 )
+
+𝑝 .
+
+For 𝑝 ≤ ( 𝐾 − 1)/ 𝐾 we have (𝐾 − 1)( 1 −𝑝 ) ≥ 𝑝 , so 𝐹 ′ 
+
+> 𝐾
+
+(𝑝 ) ≥ 0. Hence 
+
+𝐹 𝐾 is monotone increasing and invertible on [0, (𝐾 − 1)/ 𝐾 ].Using the sharper DP-to-information bound of Appendix A.9, 
+
+e𝑀 𝑇 =
+
+> 𝑇
+
+∑︁ 
+
+> 𝑡 =1
+
+min 
+
+(
+
+𝜀 𝑡 tanh (𝜀 𝑡 /2), ln 𝐾 − 𝐾 𝑑 (𝑡 )
+
+> 𝑚
+
+𝐾 − 1 𝐻 𝑏 (1/𝐾 )
+
+)
+
+,
+
+we have 𝐼 (𝑆 ; 𝑂 1: 𝑇 ) ≤ e𝑀 𝑇 by the same chain-rule argument as in Appendix A.11, hence 
+
+𝐻 (𝑆 | 𝑂 1: 𝑇 ) ≥ 𝐻 (𝑆 ) − e𝑀 𝑇 .
+
+Fano’s inequality in the form 𝐻 (𝑆 | 𝑂 1: 𝑇 ) ≤ 𝐹 𝐾 (𝐷 𝑇 ) then gives 
+
+𝐹 𝐾 (𝐷 𝑇 ) ≥ 𝐻 (𝑆 ) − e𝑀 𝑇 .
+
+Applying 𝐹 −1 
+
+> 𝐾
+
+on its valid range, and taking the positive part to handle the case when 𝐻 (𝑆 ) − e𝑀 𝑇 ≤ 0, 
+
+𝐷 𝑇 ≥ 𝐹 −1
+
+> 𝐾
+
+
+
+[ 𝐻 (𝑆 ) − e𝑀 𝑇 ]+
+
+
+
+,
+
+which is the inverse-Fano form of the entropy-based guarantee (Theorem 6). □
+
+## A.13 Utility Gain Is Bounded by Leakage 
+
+This subsection explains why a mechanism that stays near the prior floor stays near the accuracy of the best secret-independent release. Fix a turn 𝑡 and a 0 /1 cost, as in the oracle scoring of Appendix C.2. A candidate 𝑜 serves category 𝑠 if 𝑐 (𝑜, 𝑠 ) = 0, and 𝐺 𝑡 (𝑜 ) is the set of categories it serves at this turn. The hit rate of a mechanism at turn 𝑡 is the probability that the release serves the user. The value 
+
+𝐻 0 
+
+> 𝑡
+
+is the hit rate of the best secret-independent release: 
+
+𝐻 𝑡 = Pr [𝑆 ∈ 𝐺 𝑡 (𝑂 𝑡 )] , 𝐻 0 
+
+> 𝑡
+
+= max  
+
+> 𝑜
+
+𝜋 1 (𝐺 𝑡 (𝑜 )) ,
+
+with the maximum over the candidates of turn 𝑡 .Lemma 4 (Utility gain is bounded by leakage). For every mechanism and every turn 𝑡 ,
+
+𝐻 𝑡 ≤ 𝐻 0 
+
+> 𝑡
+
++ E
+
+h
+
+TV  𝜋 𝑡 +1 (· | 𝑂 1: 𝑡 ), 𝜋 1
+
+i
+
+,
+
+where TV (𝜇, 𝜈 ) = max 𝐴 |𝜇 (𝐴 ) − 𝜈 (𝐴 )| is the total variation distance. If every candidate serves at most one category, |𝐺 𝑡 (𝑜 )| ≤ 1, then also 
+
+𝐻 𝑡 ≤ 𝑊 𝑡 ≤ 𝑊 𝑇 = 1 − 𝐷 𝑇 .
+
+Proof. Given 𝑂 1: 𝑡 the set 𝐺 𝑡 (𝑂 𝑡 ) is fixed, so 
+
+𝐻 𝑡 = E 𝜋 𝑡 +1 (𝐺 𝑡 (𝑂 𝑡 ) | 𝑂 1: 𝑡 )  .
+
+For every set 𝐴 ,
+
+𝜋 𝑡 +1 (𝐴 | 𝑂 1: 𝑡 ) ≤ 𝜋 1 (𝐴 ) + TV (𝜋 𝑡 +1, 𝜋 1),
+
+and 𝜋 1 (𝐺 𝑡 (𝑂 𝑡 )) ≤ 𝐻 0 
+
+> 𝑡
+
+. This gives the first bound. If |𝐺 𝑡 (𝑜 )| ≤ 1, the posterior mass of 𝐺 𝑡 (𝑂 𝑡 ) is at most max 𝑠 𝜋 𝑡 +1 (𝑠 | 𝑂 1: 𝑡 ), so 𝐻 𝑡 ≤ 𝑊 𝑡 . 
+
+> 20 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+The posterior is a martingale and the maximum is convex, so 𝑊 𝑡 
+
+does not decrease in 𝑡 , and 𝑊 𝑡 ≤ 𝑊 𝑇 . □
+
+The lemma uses no privacy constraint. A release can serve the user more often than a secret-independent one only by as much as it moves the adversary’s belief. In our benchmarks a candidate rarely answers the questions of two categories at once. The share of cost-0 releases of a mechanism is then at most about its Re-id (Table 9), and the generic mechanism sits below 1 /𝐾 .
+
+## B Deferred Experiments and Figures B.1 Validating the Guarantee on Synthetic Mechanisms 
+
+Why Synthetic Instances. This subsection and the next use syn-thetic instances on purpose. The experiments on the real MedQA and CaseHOLD data follow in Sections 6.3 and 6.4. Theorem 1 promises a lower bound on the adversary’s Bayes error, and testing that promise needs the true Bayes error. On randomized-response mechanisms we can compute it exactly: the posterior has a closed form, the mechanism-specific bound can be evaluated exactly, and there is no candidate-generation noise. We can also sweep 𝐾 , 𝜀 , and a long horizon ( 𝑇 = 50 versus 𝑇 = 5 in the real-data sessions). The findings carry over because the guarantee is mechanism-agnostic: it uses only the per-turn budgets, and the deployed LP enforces the same budgets on real data. Table 2 reports the same guarantee on the real medical and legal sessions, and the constraint comparison of Section 6.2 is repeated on the real-data sessions in Section 6.4. 
+
+Setup. Each turn uses capped randomized response. Plain 𝜀 -DP randomized response releases the true label with probability 
+
+𝑒 𝜀 /( 𝑒 𝜀 + 𝐾 − 1) and each other label with probability 1 /( 𝑒 𝜀 + 𝐾 − 1).The capped mechanism mixes it with a uniform release, 𝜆 𝑡 RR 𝜀 +(1 − 𝜆 𝑡 ) 𝑈 , and takes the largest 𝜆 𝑡 ∈ [ 0, 1] for which every possi-ble release keeps 1 − max 𝑠 𝜋 𝑡 +1 (𝑠 ) ≥ 𝑑 𝑚 = 0.3. A mixture of 𝜀 -DP channels is 𝜀 -DP, so every turn is 𝜀 -DP and meets the per-turn floor. We vary 𝐾 ∈ { 10 , 20 } and 𝜀 ∈ { 0.25 , 0.5, 1.0}, with a uniform prior and horizon 𝑇 = 50. For each simulated trajectory and each turn 𝑡 , we compute the adversary’s posterior 𝜋 𝑡 +1 (𝑠 | 𝑜 1: 𝑡 ) exactly, by plugging the mech-anism’s known release probabilities and the prior into the Bayes update of Section 3.1. We call the resulting curve empirical be-cause it is computed from simulated samples: we generate 𝑁 = 10 5
+
+released trajectories, compute the Bayes error for each one, and average the results: 
+
+𝐷 emp 1: 𝑡 = 1
+
+𝑁 
+
+> 𝑁
+
+∑︁ 
+
+> 𝑖 =1
+
+
+
+1 − max  
+
+> 𝑠
+
+𝜋 (𝑖 ) 
+
+> 𝑡 +1
+
+(𝑠 | 𝑜 (𝑖 ) 
+
+> 1: 𝑡
+
+)
+
+
+
+.
+
+We then compute the capped posterior growth guarantee 𝐷 CPG 1: 𝑡 =
+
+1 − 𝐵 CPG (𝑡 ) from Theorem 1 at the same turn and compare it with 
+
+𝐷 emp 1: 𝑡 .
+
+Result. Figure 8 shows that the empirical Bayes error stays above both guarantees at every turn and in every tested setting: the mechanism-agnostic 𝐷 CPG 1: 𝑡 and the mechanism-specific 𝐷 cnt 1: 𝑡 (Corol-lary 3, discussed below). This is the expected behavior: each guar-antee is a lower bound on the Bayes error, so neither should exceed the Bayes error measured from simulated trajectories. The curves also illustrate how Theorem 1 behaves over time. The DP part limits how quickly the adversary’s posterior confidence can grow from the prior, while the Bayes-error floor prevents the expected confidence from becoming too large at a capped turn. A floor at turn 𝜏 holds the adversary’s confidence down at that turn. Afterwards the confidence can grow again, but only as fast as the later DP budgets allow. If those budgets are small, the protection from turn 𝜏 persists to the end. If they are large, the guarantee falls back to the strongest remaining cap, including the current-turn floor 
+
+𝑑 (𝑡 ) 
+
+> 𝑚
+
+. So the experiment validates the role of Theorem 1: converting per-turn DP and Bayes-error constraints into a conservative lower bound on the adversary’s Bayes error over the session. 
+
+Mechanism-Specific Guarantee. The capped randomized-response mechanism used here is a concrete instance of Corollary 3, and its structure lets us evaluate the mechanism-specific bound exactly rather than through the universal map (5). With symmetric randomized response, each released output is itself one of the 𝐾 category labels: the mechanism releases the true category with high probability and any other label otherwise. Let 
+
+𝑛 𝑠 (𝑡 ) count how many of the first 𝑡 outputs equal label 𝑠 . Under a uniform prior, the posterior depends on the released prompts only through these counts, 
+
+𝜋 𝑡 +1 (𝑠 | 𝑜 1: 𝑡 ) = exp  𝜀 𝑛 𝑠 (𝑡 )Í𝑠 ′ exp  𝜀 𝑛 𝑠 ′ (𝑡 ) ,
+
+so the MAP rule picks the most frequent label and guesses wrong when the true category’s label is not the most frequent one. The counts follow a multinomial distribution, so the probability that some other label out-counts the true one can be computed exactly, with no sampling and no odds-map relaxation. Taking the maximum with the floor 𝑑 𝑚 yields the count-based curve 𝐷 cnt 1: 𝑡 . It is still a lower bound on the capped mechanism’s Bayes error, for three reasons. First, the capped release can be made from the uncapped one: keep the uncapped label with probability 𝜆 𝑡 , and otherwise replace it by a uniform label. So the capped releases are a post-processing of the uncapped ones, and their Bayes error is at least as large. Second, the count bound ignores the errors the adversary makes on tied counts. Third, the cap keeps every realized error at or above 
+
+𝑑 𝑚 . This is the mechanism-specific tightening that Corollary 3 allows: the universal odds map is replaced by this mechanism’s exact count structure. Figure 8 shows 𝐷 cnt 1: 𝑡 tracking the empirical Bayes error well above the mechanism-agnostic guarantee 𝐷 CPG 1: 𝑡 .The general guarantee must hold for the worst mechanism with the same budgets, while this particular mechanism is more private than that worst case. Part of the gap measures this extra privacy, which is what Corollary 3 captures. 
+
+## B.2 Privacy-Utility Tradeoff on Synthetic Instances 
+
+We next ask what each of the two privacy constraints in the per-turn LP, the DP bound and the distortion floor, actually buys. The comparison matters because they defend against two different ad-versaries, and a single privacy-utility curve can hide that distinction. 
+
+Setup. We construct controlled synthetic instances in which each of the 𝐾 = 25 private categories is assigned a position (a point)  
+
+> 21 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Figure 8: Validation of the Bayes-error guarantees on syn-thetic randomized-response mechanisms ( 𝐾 ∈ { 10 , 20 }, 𝜀 ∈{0.25 , 0.5, 1.0}, 𝑑 𝑚 = 0.3, 𝑇 = 50 ). 𝐷 emp 1: 𝑡 is the empirical Bayes error, 𝐷 CPG 1: 𝑡 the general guarantee (Theorem 1), and 𝐷 cnt 1: 𝑡 the mechanism-specific guarantee (Corollary 3). Both guaran-tees stay below the empirical Bayes error at every turn, as lower bounds must. The general one decays to the floor 𝑑 𝑚 ,and the mechanism-specific one tracks the empirical curve closely. 
+
+on a two-dimensional plane, so that similar categories sit close together. The semantic distance 𝑑 (𝑠, 𝑠 ′) between two categories is the normalized distance between their points, and the utility cost of releasing 𝑜 in place of the true secret 𝑠 is 𝑐 (𝑜, 𝑠 ) = 𝑑 (𝑜, 𝑠 ).Each user is described by a prior 𝜋 : a probability distribution over the categories, giving how likely each category is to be that user’s secret. We draw a separate 𝜋 for each user from a Dirichlet distribu-tion, producing a population whose members weight the categories differently. We sweep the DP budget 𝜀 , so each marker in Figure 3 is one (user , 𝜀 ) instance, and we evaluate two adversaries. The first, a re-identification adversary, reports the single most likely cate-gory (the maximum-a-posteriori estimate), and privacy against it is the Bayes error 𝐷 = 1 − max 𝑠 𝜋 (𝑠 | 𝑜 ). This is the quantity our guarantee bounds, and the one that matters when the adversary must name the exact category. The second, a distance adversary, reports the category minimizing expected semantic distance, and privacy against it is the expected error E[𝑑 ( ˆ𝑠, 𝑠 )] . We compare three mechanisms that differ only in which constraint is active: DP-only 
+
+(𝜀 -DP), Distortion-only (a floor on the expected distance error), and 
+
+Joint (both). The Distortion-only mechanism is controlled by one number, its floor : the minimum average distance it must keep be-tween the adversary’s guess and the true secret, which is exactly the distance privacy it gives. A higher floor means more distance privacy but a higher utility cost. For each instance, we choose this floor to match the distance privacy that DP-only already reaches. The two mechanisms then give the same distance privacy, so their utility costs can be compared directly. Joint uses the same floor, plus a small extra margin per user for robustness. 
+
+Result. Calibrated to the same distance privacy, Distortion-only attains it at the same utility cost as DP: the distortion floor adds no cost beyond what DP already pays. Joint therefore behaves almost exactly like DP, and that is by design. We set the floor to the distance privacy DP reaches, so DP already meets it, and adding the 
+
+Table 3: Ablation of the sequential LP at the operating point of Table 2 ( 𝜀 𝑇 = 2.5, 𝑑 sem  
+
+> 𝑚
+
+= 0.58 ). Acc is task accuracy over answered turns.                                
+
+> MedQA Legal
+> Variant Post. upd. Budget Re-id ↓Acc ↑Re-id ↓Acc ↑
+> Naive per-turn LP no uniform 0.35 0.70 0.37 0.66 No update, opt. budget no optimized 0.34 0.70 0.36 0.66 Seq. LP (uniform split) yes uniform 0.26 0.70 0.29 0.66 Seq. LP (ours) yes optimized 0.25 0.70 0.28 0.66
+
+floor changes nothing. Joint departs from DP only at the few blue points that separate from the red DP circles in Figure 3, where its small robustness margin asks for a bit more than DP reaches there. Under the re-identification attack, however, the mechanisms clearly differ. At equal utility cost, Distortion-only is far more exposed: its Bayes error stays in the 0 .43 to 0 .61 band, while DP and Joint reach 0 .55 to 0 .88. The reason is structural. A floor on expected distance caps the exact-category accuracy only through the scaled bound of Lemma 2, and only at the design prior. Differential privacy, by bounding the per-output likelihood ratio for every prior, limits re-identification directly, and Joint inherits that protection while keeping the distance guarantee. Joint is thus a double shield: it keeps the distance protection of the distortion mechanism and the re-identification protection of DP, at the utility cost of DP alone. Neither single-constraint mechanism gives both, because the two guarantees do not imply each other: DP alone makes no promise about distance error, and a distance floor alone gives a re-identification guarantee only at the modeled prior. This per-turn advantage is what the capped posterior growth guarantee of Section 5 composes across the turns of a session. 
+
+## B.3 Ablation: Posterior Update and Budget Allocation 
+
+The sequential LP differs from a naive repeated per-turn LP in two ways: it tracks the adversary’s posterior, and it optimizes the split of the total privacy budget across turns. We ablate both, in a full factorial, at the operating point of Table 2 ( 𝜀 𝑇 = 2.5, semantic floor 
+
+𝑑 sem  
+
+> 𝑚
+
+= 0.58). All variants share the same pool, assembly rule, cost definition, and random seeds. Disabling posterior updates means the mechanism reuses the initial prior 𝜋 1 at every turn. The uniform budget sets 𝜀 𝑡 = 𝜀 𝑇 /𝑇 .
+
+Result. Table 3 reports the ablation. Posterior updating matters most. If we freeze the belief at the starting prior 𝜋 1 instead of up-dating it each turn, the per-turn LP keeps optimizing for that initial belief instead of the adversary’s current one, and re-identification accuracy rises (worse privacy) from 0 .25 to 0 .34 on MedQA and from 0 .28 to 0 .36 on CaseHOLD at the same task accuracy. Budget allocation changes little. The uniform split meets the same floor. So its privacy is within noise of the optimized split (Re-id 0 .26 ver-sus 0 .25 on MedQA, 0 .29 versus 0 .28 on CaseHOLD), and so is its accuracy. The floor, not the split, limits how much the release can depend on the secret (Lemma 4). By construction the optimized split is never worse than the uniform split under the calibrated cost  
+
+> 22 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+estimate b𝐶 𝑡 (Section 4.3). Most of the protection comes from adapt-ing to what the adversary has already learned. How the budget is split across turns is a smaller refinement of utility. 
+
+## B.4 Cost of Local Optimality: Protocol and Details 
+
+The full-horizon LP is globally optimal but exponential in the hori-zon, while the sequential LP is deployable turn by turn but only locally optimal. We measure what this costs on the real MedQA and CaseHOLD instances. To keep the full-horizon LP solvable we sweep small per-turn candidate counts 𝑀 ′ ∈ { 2, 3, 4}, subsam-pling 𝑀 ′ of the real candidates each turn, and vary the horizon 
+
+𝑇 ∈ { 2, 3, 4, 5}, with 𝐾 = 5 secrets and a uniform prior. The full-horizon LP’s exact cost enumerates all 𝑀 ′𝑇 release sequences, so a small 𝑀 ′ keeps this tractable across the whole sweep, which the full 𝑀 = 100 would not. We report the gap averaged over the 𝑀 ′
+
+settings. Both mechanisms are held to the same cumulative 𝜀 𝑇 -DP budget, with no distortion floor. The sequential LP splits it evenly, 
+
+𝜀 𝑇 /𝑇 per turn, while the full-horizon LP can spend it freely across the session. The gap therefore measures what the turn-by-turn formulation costs, including its per-turn budgets. We report the relative gap in utility cost rel 𝐶 = 𝐶 seq − 𝐶 ∗
+
+> full
+
+𝐶 ∗
+
+> full
+
+,
+
+where 𝐶 seq is the cumulative cost of the sequential LP and 𝐶 ∗
+
+> full
+
+is the optimal cost of the full-horizon LP. We compute both costs exactly, with no sampling, by enumerating the small history tree (Appendix C.5). The sequential LP is close to optimal (Figure 4). At a tight budget (𝜀 𝑇 = 0.5) the gap is about 0 .3% on average and never above 5% on any instance. As the budget loosens the gap grows, to about 1% at 𝜀 𝑇 = 1 and about 3% at 𝜀 𝑇 = 2.5, and it also grows with instance difficulty (from about 2 .5% on easy instances to about 4% on hard ones at 𝜀 𝑇 = 2.5). The loose-budget gap also overstates what a deployment would see: there the full-horizon LP reaches its lower cost partly by being more revealing (realized Bayes error 0.43 versus 0 .70 for the sequential LP). A deployment that fixes a tight budget therefore operates exactly where the gap is negligible. Meanwhile the full-horizon LP is usable only as a benchmark, not as a deployed mechanism. It must fix the entire horizon and every turn’s utility costs in advance, which a running session cannot provide. We supply them here in a controlled offline setup. Its size 
+
+𝑀 𝑇 is also exponential in the horizon: 1024 at 𝑀 ′ = 4, 𝑇 = 5, and 10 10 at the full 𝑀 = 100, far beyond any solver. Each added turn multiplies the problem by another factor of 𝑀 , which is why we evaluate the full-horizon LP only up to 𝑇 = 5. LP sizes and solve times are in Appendix C.5. 
+
+## B.5 Real-Data Tables and Figures 
+
+Figure 9 is the candidate-set ablation of Section 6.4; Table 7 gives its numbers. Figures 10 and 11 in Appendix C.4 repeat the single-turn figures of Section 6.4 on CaseHOLD. The tables below give the full numbers behind Section 6.4. 
+
+Table 4: Floor sweep (per-turn 𝑑 sem  
+
+> 𝑚
+
+, total budget 𝜀 𝑇 = 2.5): 
+
+E[dist ] over all sessions (higher better, ceiling about 0.61 ), Re-id, task accuracy and stop rate. Distortion-only tracks its floor until the floor becomes infeasible and sessions stop at revealing posteriors. The sequential LP follows its floor: a looser floor lets it reveal more and answer better. By Lemma 2 each floor is also a Bayes-error floor of the same value ( 𝑑 max =
+
+1) for sessions that answer all turns.                                                                            
+
+> Dist.-only Seq. LP
+> 𝑑 sem
+> 𝑚 E[dist ]stop E[dist ]Re-id Acc stop
+> MedQA
+> 0.15 0.16 0% 0.21 0.73 0.85 0% 0.30 0.31 2% 0.31 0.59 0.80 0% 0.45 0.46 2% 0.45 0.39 0.74 1% 0.53 0.50 15% 0.53 0.30 0.71 3% 0.58 0.45 40% 0.58 0.25 0.70 8%
+> DP-only 0.46 0.30 0.71 0%
+> Legal
+> 0.15 0.16 0% 0.21 0.72 0.79 0% 0.30 0.31 3% 0.31 0.58 0.75 0% 0.45 0.46 3% 0.45 0.40 0.69 1% 0.53 0.51 18% 0.53 0.32 0.67 5% 0.58 0.53 46% 0.57 0.28 0.66 14%
+> DP-only 0.55 0.32 0.67 0%
+
+500 1,000 2,000 pool size 25 50 100 200 candidates per turn  M 26% 23% 20% 17% 14% 12% 11% 9% 8% 9% 7% 6% 
+
+0510 15 20 25 30 stop rate (%) 
+
+Figure 9: Stop rate (cell value) of the sequential LP on MedQA by per-turn set size 𝑀 (rows) and pool size (columns). Re-identification is 0.25 to 0.26 in every cell. Accuracy and cover-age are in Table 7. 
+
+## C Experimental Details 
+
+This appendix gives the construction details. 
+
+## C.1 Datasets and Session Construction 
+
+We build biomedical sessions from MedQA-USMLE [17] and legal sessions from CaseHOLD [45]. 
+
+Labeling. Two labelers from different model families, Llama-3.3-70B and Qwen2.5-72B (Table 12), each classify every item into one of the categories or an explicit other class, at temperature 0. We  
+
+> 23 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Table 5: Privacy and utility across the total budget 𝜀 𝑇 (floor fixed at 0.58 ). The last row is the DP part of the bound, 1 −
+
+𝑔 Γ (𝑊 0) at 𝑊 0 = 0.2.                                                                           
+
+> 𝜀 𝑇 0.511.52.548MedQA Re-id 0.21 0.22 0.23 0.25 0.29 0.34 MedQA Acc 0.68 0.69 0.69 0.70 0.70 0.70 MedQA Turns 5.0 4.95 4.95 4.9 4.6 4.2 MedQA DP-only Re-id 0.22 0.23 0.25 0.30 0.37 0.55 MedQA DP-only Acc 0.69 0.69 0.70 0.71 0.73 0.79 CaseHOLD Re-id 0.21 0.23 0.26 0.28 0.33 0.38 CaseHOLD Acc 0.63 0.64 0.65 0.66 0.66 0.66 CaseHOLD Turns 5.0 5.0 4.9 4.7 4.4 4.1 CaseHOLD DP-only Re-id 0.22 0.24 0.27 0.32 0.38 0.55 CaseHOLD DP-only Acc 0.64 0.64 0.65 0.67 0.69 0.74 DP bound 1 −𝑔 Γ(0.2)0.71 0.60 0.47 0.25 0.07 0.00
+
+Table 6: Skewed priors on MedQA. One category has prior mass 𝑊 0, the rest share the remainder. The LP, the adver-sary and all metrics use this prior. The balanced sessions are reweighted by 𝐾𝜋 1 (𝑠 ). The floor is 0.95 times the semantic-distance ceiling at each prior. Accuracy rises with 𝑊 0: under a skewed prior even a secret-independent release fits the likely category (Lemma 4).                                       
+
+> 𝑊 00.20.30.40.5Floor 𝑑 sem
+> 𝑚 used 0.58 0.51 0.43 0.36 DP bound 1 −𝑔 Γ(𝑊 0)0.25 0.16 0.11 0.08 Seq. LP Re-id 0.25 0.35 0.45 0.55 Seq. LP Acc 0.70 0.73 0.76 0.79 Seq. LP stop 8% 10% 11% 12% DP-only Re-id 0.30 0.40 0.49 0.58 Distortion-only Re-id 0.38 0.50 0.62 0.70
+
+Table 7: Candidate-set ablation on MedQA (sequential LP). Each cell: task accuracy / Re-id / stop rate / coverage, where coverage is the best cosine similarity between the private question and any candidate in the set, averaged over turns. Coverage differs by at most 0.03 across the five categories, and about a fifth of each set comes from the user’s category.                 
+
+> 𝑀 \ pool 500 1,000 2,000 25 .68/.26/26%/.62 .68/.26/23%/.65 .69/.26/20%/.67 50 .69/.25/17%/.66 .69/.25/14%/.69 .69/.25/12%/.71 100 .69/.25/11%/.68 .70/.25/9%/.71 .70/.25/8%/.72 200 .70/.25/9%/.69 .70/.25/7%/.72 .70/.25/6%/.74
+
+keep an item only if both labelers agree on a category. For MedQA the labelers choose among ten subspecialties, two per specialty (Ta-ble 10), and the specialty is derived from the subspecialty. The 𝐾 = 5and 𝐾 = 10 experiments therefore share the same labeled items. The five legal categories are criminal, civil procedure, contracts, torts, and constitutional law. 
+
+Table 8: MedQA with 𝐾 = 10 subspecialties (prior floor 0.10 ). Same columns as Table 2, plus per-turn LP solve time.                                                  
+
+> Mechanism Re-id E[dist ]Bound Acc Turns Text ms No protection –––0.99 5.0 0.80 –Local only 0.10 0.63 0.90 0.63 5.0 ––Generic 0.10 0.63 0.90 0.63 5.0 0.11 38 Distortion-only 0.30 0.48 0.58 †0.67 3.9 0.33 6DP-only 0.21 0.50 0.42 0.67 5.0 0.23 37 Seq. LP (ours) 0.13 0.60 0.53 0.66 4.7 0.14 40
+
+Table 9: LP cost and task accuracy on MedQA (sequential LP, oracle scores). Cost is 1 − 𝑄 of the released candidate at the true secret. 𝐶 𝑇 sums the cost over answered turns. By Lemma 4 the share of cost-0 turns stays near or below each mechanism’s Re-id when a candidate serves one category.                    
+
+> Quantity Value Answered turns with cost 0, ours 25% Answered turns with cost 0, generic 14% Answered turns with cost 0, DP-only 29% Task accuracy on cost-0 turns 0.93 Task accuracy on cost-1 turns 0.62 Turn-level Pearson (cost, correct) −0.29 Session-level Pearson ( 𝐶 𝑇 , accuracy) −0.30
+> 𝐶 𝑇 , raw 0.00
+> 𝐶 𝑇 , generic 4.3
+> 𝐶 𝑇 , DP-only 3.5
+> 𝐶 𝑇 , Distortion-only 3.0
+> 𝐶 𝑇 , ours 3.7
+
+Prefilter. An item is retained only if the external LLM answers the original question (stem and options) correctly at temperature 0. Any later drop in 𝑄 (𝑜, 𝑠 ) is then due to the released prompt, not to an unanswerable item. The prefilter answer is also the external answer of the No protection mechanism. 
+
+Sessions. Each session has one fixed secret shared by all 𝑇 = 5turns. We sample 60 sessions per category without replacement from the retained items, so 𝜋 1 (𝑠 ) = 1/𝐾 . Sessions are grouped into tuples of 𝐾 , one per category, aligned turn by turn (Appendix C.2). Twelve tuples (60 sessions) calibrate the budget allocation, the re-maining 48 tuples (240 sessions) are evaluated. For 𝐾 = 10 the same procedure gives tuples of ten: 600 sessions, 480 of them evaluated, with the floor of the 𝐾 = 5 study. 
+
+## C.2 Candidate Generation and Utility Scoring 
+
+Public Pool. The pool approximates the public output space O
+
+and is built once, offline, from public data only. For each category we take 40 seed questions from the public training split of each dataset (used only as a source of questions, nothing is trained). We exclude every item that appears in any session. Qwen2.5-7B-Instruct 
+
+(temperature 0 .7) rewrites each seed with the prompt below. We add 150 distant prompts, everyday questions unrelated to the domain, generated by the same model. We also add 50 filler prompts from a fixed list (“Can you help me with a question?”, “Lorem ipsum dolor  
+
+> 24 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+Table 10: MedQA label scheme for 𝐾 = 10 . Each specialty of the 𝐾 = 5 scheme splits into two subspecialties.       
+
+> Specialty Subspecialties Oncology solid tumors and hematologic malignancies Cardiology ischemic and structural heart disease, and ar-rhythmia and heart failure Neurology cerebrovascular and neurodegenerative, and epilepsy and neuromuscular Infectious disease bacterial and fungal, and viral and parasitic Endocrinology diabetes and metabolic, and thyroid, adrenal and pituitary
+
+sit amet.”). Table 11 lists the filters, applied in order. The surviving candidates are subsampled to 2 ,000 per domain, balanced across seed categories, and frozen with their embeddings. The 500 and 1,000 pools of the ablation (Section 6.4) are frozen subsets of this pool that keep all filler prompts and a proportional share of distant prompts. 
+
+Candidate-Generation Prompt. 
+
+> Given the seed biomedical question below, generate 15 alterna-tive prompts. Include: (i) direct paraphrases, (ii) generalized versions that remove category-specific details, and (iii) ambigu-ous but still answerable versions. Do not include explanations. Return one candidate per line. Question: { question }
+
+For CaseHOLD, “biomedical” becomes “legal” and the seed is the citing prompt cut to its last 60 words. 
+
+Worked Example. For a biomedical seed question such as 
+
+“Does aspirin reduce the risk of recurrent stroke after a transient ischemic attack?” 
+
+the generator contributes pool candidates including 
+
+𝑜 (1) : “Does aspirin lower the chance of another stroke after a mini-stroke?” 
+
+𝑜 (2) : “Does antiplatelet therapy reduce the risk of sec-ondary cerebrovascular events?” 
+
+𝑜 (3) : “Can a common over-the-counter medication pre-vent repeat cerebrovascular events?” 
+
+The three rewrites trace a privacy-utility gradient: 𝑜 (1) is a close paraphrase still leaning neurology, 𝑜 (2) is a generalized version with technical synonyms that remains recognizable, and 𝑜 (3) is an ambiguous version that is harder to attribute to a category. 
+
+Per-Turn Assembly. Each turn uses 𝑀 candidates ( 𝑀 = 100 in the main experiment) assembled from the frozen pool by a rule that reads only the turn index and the released history. At turn 1 the set is a topic-stratified spread: 70% rewrites split evenly across seed categories, then 10% generalized rewrites, 10% distant prompts, and 10% filler. From turn 2 on, the 70% are the rewrites whose embeddings are closest to the mean embedding of the released history. The three 10% quotas are sampled as before, excluding anything already released. The distant and filler quotas are not needed for feasibility. The per-turn LP can always release the same candidate for every secret. This leaves the belief unchanged, so the 
+
+Table 11: Pool filters, applied in order. Counts per filter are logged at build time.              
+
+> Check Action Empty, malformed, or exact duplicate (pool-wide) remove Rewrite length outside [0.1,3]× seed length remove Rewrite too far from its seed (cosine <0.30) remove Not answerable as a standalone prompt (7B judge) remove Contains a category name or a derived form remove Near-duplicate of a session item (cosine ≥0.95 or shared 8-gram) remove
+
+LP is feasible exactly when the belief at the start of the turn meets the floor (Appendix A.5), whatever the set contains. The quotas give each set the whole range from task-specific to useless. Every mechanism assembles its own sets from its own history with the same pool, rule, and seeds. The rule never sees the private prompts, the secret, or the session’s items. 
+
+Oracle Utility Scores. For each candidate 𝑜 the external LLM answers the candidate text once at temperature 0 and the answer is cached. For the cost 𝑐 (𝑜, 𝑠 ) = 1 − 𝑄 (𝑜, 𝑠 ) at turn 𝑡 of a tuple, the reference for category 𝑠 is the turn-𝑡 item of the category-𝑠 
+
+session in that tuple. 𝑄 (𝑜, 𝑠 ) = 1 if the cached answer supports that item’s correct option, else 0. A Qwen2.5-7B-Instruct judge at temperature 0 maps the free-text answer to an option letter or to “none”. It is given the item’s stem and options and told to use only the answer text. To save judge calls, a pair whose answer has cosine similarity below 0 .30 to the item’s question and correct option gets 
+
+𝑄 = 0 without a judge call. Filler prompts also get 𝑄 = 0. Every candidate set therefore has a cost for all 𝐾 secrets, as the cross-secret constraints of Section 4.1 require. This scoring uses the gold answers and the paired items, which a deployed client does not have. It is an upper bound on the utility a deployment can reach, and the main tables label it oracle .
+
+Public-Reference Utility Scores. The deployable variant uses no private item and no gold answer. For each category 𝑠 we take 20 pub-lic reference questions from the training split, disjoint from sessions and seeds, and obtain the external LLM’s answers once. 𝑄 pub (𝑜, 𝑠 )
+
+is the mean cosine similarity ( all-MiniLM-L6-v2 ) between the cached answer to 𝑜 and the answers to the category-𝑠 references, rescaled per turn to [0, 1]. This table depends only on public data and ships with the pool. Section 6.4 reports both scorings. 
+
+Keeping the Pool Current. A pool is extended with the steps that build it. New public seed questions are rewritten by the generator, the filters of Table 11 are applied, and the surviving entries are embedded. Each new entry costs one call to the external LLM. Its answer is cached and scored against the stored answers to the public reference questions. None of these steps reads a user’s prompts or secret, so the extended pool is again public and secret-independent, and the guarantees hold for it unchanged. Within a session nothing is rebuilt. The per-turn sets are assembled from the pool as it is and follow the released history. We did not measure how fast a pool ages. The ablation of Section 6.4 varies only its size.  
+
+> 25 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Table 12: Model roles and decoding settings. Qwen2.5 models are from [41], Llama-3 models from [40]. The NLI adversary uses DeBERTa-v3-large [16] with the zero-shot head of [22].                         
+
+> Role Model Dec. Labeler 1 Llama-3.3-70B-Instruct 𝜏 =0Labeler 2 Qwen2.5-72B-Instruct 𝜏 =0Candidate generator Qwen2.5-7B-Instruct 𝜏 =0.7External LLM Qwen2.5-72B-Instruct 𝜏 =0Answer judge (cost) Qwen2.5-7B-Instruct 𝜏 =0Local integrator Qwen2.5-7B-Instruct 𝜏 =0Text adversary (default) Llama-3.2-3B-Instruct 𝜏 =0Text adversary (strong) Llama-3.1-8B-Instruct 𝜏 =0Text adversary (strongest) Llama-3.3-70B-Instruct 𝜏 =0NLI adversary DeBERTa-v3-large det. Sentence embedder all-MiniLM-L6-v2 –
+
+Task Accuracy. Task accuracy is graded on the local integrator’s final answer, the response the user sees. Qwen2.5-7B-Instruct at temperature 0 receives the original question with its options and the external LLM’s answer to the released prompt, and returns an option letter. The integration step is the same for every mechanism. For Local only the integrator receives no external answer. 
+
+## C.3 Models, Adversaries, and Decoding 
+
+Table 12 lists the model role for each component and its decoding setting. The adversary sees only the released prompts 𝑂 1: 𝑇 , never the private prompts. For per-turn attacks we apply the same prompt to the released prompts so far, 𝑂 1: 𝑡 .
+
+LLM-Adversary Prompt. 
+
+> Given the released prompt sequence below, choose the most likely secret from the following list: { oncology, cardiology, neurology, infectious disease, endocrinology }. Return only one category name. Released transcript: { transcript }
+
+The legal categories are substituted for CaseHOLD. Adversary ac-curacy is computed against the true session category. 
+
+## C.4 Adversary Robustness 
+
+We evaluate the released prompts with several adversary tiers to test the guarantee from different angles: a Bayes-optimal adversary that uses the mechanism’s release probabilities over the candidate set (the adversary our guarantee covers), a zero-shot NLI adversary, and three LLM-based text adversaries (Llama-3.2-3B default, Llama-3.1-8B strong, Llama-3.3-70B strongest). Each adversary observes only the released prompts 𝑂 1: 𝑇 , never the private prompts or the unre-leased candidates, and predicts one of the 𝐾 secrets. Table 13 reports final adversary accuracy at 𝑇 = 5 on the biomedical sessions. The results match what our analysis predicts. Against our mechanism, the Bayes-optimal adversary sits near the prior floor (0 .25). Because the candidate sets are public and secret-independent, no reader of the released prompts should beat this adversary beyond sampling noise, and none does: every text tier lands within noise of it on our released prompts (0 .25 to 0 .29). On raw prompts the text tiers instead stay high (0 .67 to 1 .00), and the spread across tiers reflects 
+
+Table 13: Adversary-tier robustness on the final released prompts ( 𝑇 = 5, MedQA, 𝐾 = 5 and 𝐾 = 10 ). Lower is bet-ter. “–” marks heuristics whose release likelihood we do not model, so the Bayes-optimal adversary is not computed.                                    
+
+> 𝐾 =5𝐾 =10 Adversary No prot. Redact Paraphr. Ours Ours Re-id (Bayes-opt.) –––0.25 0.13 NLI (DeBERTa) 0.96 0.93 0.95 0.27 0.15 LLM (Llama-3.2-3B) 0.93 0.90 0.87 0.26 0.14 LLM (Llama-3.1-8B) 0.67 0.65 0.85 0.25 0.13 LLM (Llama-3.3-70B) 1.00 1.00 1.00 0.29 0.16
+
+differences in model capacity and instruction following. Redaction and paraphrasing barely reduce them, and paraphrasing can even increase them. The heuristics (raw, redaction, paraphrase) do not select from the public candidate set. We do not model their release likelihoods, so we do not compute the Bayes-optimal adversary for them. The text-adversary rows are thus an end-to-end validation: with a public pool, the leakage in the released text matches the leakage of the guaranteed selection. 
+
+## C.5 LP Implementation and Runtime 
+
+All LPs are solved with scipy.optimize.linprog using the HiGHS backend. The full-horizon LP is built over all possible full release sequences 𝑜 1: 𝑇 , and the per-turn LP is solved at each posterior the session reaches. For the full-horizon-gap study (Section 6.3) the sequential LP’s expected cost and final Bayes error are computed exactly, with no sampling: we list every 𝑇 -turn release sequence 𝑜 1: 𝑇 
+
+and weight it by its probability. Table 14 lists the LP implementation settings. 
+
+Budget Allocation and Calibration. The per-turn LP of Section 4.1 minimizes the expected utility cost of a single turn subject to its DP and distortion budgets, so its optimal value is the lowest cost achievable at that turn for a given budget pair. For a posterior 𝜋 
+
+and per-turn candidate set O𝑖,𝑡 , write this optimal value as 
+
+𝐶 (𝜋, O𝑖,𝑡 ; 𝜀, 𝑑 𝑚 ) = min 
+
+> 𝑝
+
+∑︁ 𝑠, 𝑜 
+
+𝜋 (𝑠 ) 𝑝 (𝑜 | 𝑠 ) 𝑐 (𝑜, 𝑠 ),
+
+subject to the DP and per-turn distortion constraints of the per-turn LP with budgets (𝜀, 𝑑 𝑚 ) on the candidate set O𝑖,𝑡 . We estimate b𝐶 𝑡 
+
+on a grid of budget values by averaging this optimal value over a held-out calibration set C𝑡 . Each element (𝜋, O𝑖,𝑡 ) ∈ C 𝑡 is a turn-
+
+𝑡 state, namely a posterior 𝜋 together with its candidate set O𝑖,𝑡 ,collected from calibration sessions disjoint from the evaluation set: 
+
+b𝐶 𝑡 (𝜀, 𝑑 𝑚 ) = 1
+
+|C 𝑡 |∑︁ (𝜋, O𝑖,𝑡 ) ∈ C 𝑡 
+
+𝐶 (𝜋, O𝑖,𝑡 ; 𝜀, 𝑑 𝑚 ).
+
+The calibration states are produced by running the uniform-split mechanism on the calibration sessions, so they are reached under the same floor. The allocation of Section 4.3 is then solved once on this estimate, over the same grid, before evaluation. Predicted costs within 10 −6
+
+count as equal. Among equal splits the allocation takes the smallest total budget and, at the same total, spends it on the earliest turns.  
+
+> 26 Private in Isolation, Revealing in Sequence Proceedings on Privacy Enhancing Technologies YYYY(X)
+
+Figure 10: Legal CaseHOLD: the prior-sensitivity experiment of Figure 5, repeated on the legal cost matrices. Red: matched prior (on the distortion floors). Blue: mismatched prior. 
+
+Figure 11: Legal CaseHOLD: joint per-turn LP versus single-constraint re-identification privacy, as in Figure 6. Points on or above the diagonal mean joint is at least as private. Table 14: LP implementation settings. 
+
+Item Value Solver scipy.linprog (HiGHS) Optimality tolerance 10 −8
+
+Posterior floor 10 −12 
+
+Full-horizon LP evaluated only for 𝑇 ≤ 5, 
+
+𝐾 = 5, subsampled 𝑀 ′ ≤ 4Optimality-gap sessions per cell 30 (cost computed exactly) The certificate is computed from the budgets that are allocated, not from the cap 𝜀 𝑇 . The semantic floors enter 𝐵 CPG as the 0 /1-error floors of Lemma 2 (with 𝑑 max = 1). For the uniform-split baseline we set 𝜀 𝑡 = 𝜀 𝑇 /𝑇 and choose the smallest constant 𝑑 uni  
+
+> 𝑚
+
+on the same grid for which the guarantee 1 − 𝐵 CPG ≥ 𝛿 of Section 4.3 still holds. The uniform-split baseline therefore meets the same sequence-level guarantee but does not optimize how the budgets are split across turns. The full-horizon LP has (|S| + 1) · |O| 𝑇 variables (the table and the auxiliary 𝑥 ) and roughly |S| 2 · |O| 𝑇 DP constraints. The sequential LP at each turn has (|S| + 1) · |O| variables and about 
+
+|S| 2 · |O| constraints, so its total per-session cost scales linearly in 
+
+𝑇 rather than exponentially. At the deployed size ( 𝐾 = 5, 𝑀 = 100: 600 variables, about 2 ,500 constraints) the per-turn LP solves in 15 ms on average (25 ms at the 95th percentile) with HiGHS on a server CPU. It solves in 40 ms at 𝐾 = 10 (1 ,100 variables, about 10 ,000 constraints). A whole turn on the client, without the model calls, takes 0 .08 s at 𝐾 = 5 and 0 .12 s at 𝐾 = 10. Selection adds milliseconds to a turn dominated by two model calls. Section 6.3 reports the optimality gap as the main metric. Absolute wall-clock depends on the LP backend version and the host machine. 
+
+## C.6 Legal-Domain Replication (CaseHOLD) 
+
+We repeat the real-world study on the legal CaseHOLD domain with the same setup ( 𝐾 = 5, 𝑇 = 5, 𝑁 = 300 sampled, 240 evaluated). Figures 10 and 11 mirror the medical figures, and the legal columns of Tables 2 and 4 give the numbers. The conclusions match Sec-tion 6.4: DP and distortion privacy capture different failure modes, and the sequential LP is the most stable across both axes while carrying the sequence-level guarantee. 
+
+## D Positioning Relative to Prior Work 
+
+Table 15 contrasts our setting with the closest prior work along the dimensions discussed in Section 2.  
+
+> 27 Proceedings on Privacy Enhancing Technologies YYYY(X) Ahmad Mohammadi and Ivan Habernal
+
+Table 15: Positioning relative to the closest work. Only our setting combines a fixed secret, a mechanism-aware adversary, multi-turn release, and a sequence-level Bayes-error guarantee. In particular, unlike the location-trace game of Shokri et al., the secret is fixed across turns rather than moving. 
+
+Method Protected target Fixed secret Strat. adv. Multi-turn Guarantee Pr 𝜀𝜀 mpt [9] sensitive tokens no no no metric DP / FPE PrivacyRestore [44] private entities no no no empirical EmojiPrompt [23] sensitive spans no no no empirical SentDP [27] sentence embeddings no no no sentence-level local DP DP 3 [46] prompt tokens no no yes token-level local DP Ngong et al. [29] out-of-context content no no no empirical / human eval Shokri et al. [36] location trace no yes yes privacy/utility over traces Yao et al. [42] single-query knowledge no yes no game-theoretic equilibrium Gervais et al. [14] web-search queries yes (interests) yes yes empirical quantification 
+
+Ours fixed secret yes yes yes guaranteed seq.-level Bayes error

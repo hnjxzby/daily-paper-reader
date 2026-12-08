@@ -48,17 +48,17 @@
 <section class="dpr-home-dashboard-card dpr-home-report-card">
   <div class="dpr-home-dashboard-header">
     <div>
-      <span class="dpr-home-dashboard-kicker">2026-12-07</span>
+      <span class="dpr-home-dashboard-kicker">2026-12-08</span>
       <h3 class="dpr-home-dashboard-title">今日汇总</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">共 10 篇</strong>
+    <strong class="dpr-home-dashboard-count">共 11 篇</strong>
   </div>
   <dl class="dpr-home-dashboard-stats">
     <div class="dpr-home-dashboard-stat"><dt>累计更新</dt><dd>1 次</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>1</dd></div>
-    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>9</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>精读</dt><dd>3</dd></div>
+    <div class="dpr-home-dashboard-stat"><dt>速读</dt><dd>8</dd></div>
   </dl>
-  <p class="dpr-home-dashboard-body">最近更新：2026-12-07 01:07:31 UTC<br>状态：成功</p>
+  <p class="dpr-home-dashboard-body">最近更新：2026-12-08 06:39:38 UTC<br>状态：成功</p>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-brief-card">
   <div class="dpr-home-dashboard-header">
@@ -69,9 +69,7 @@
     <strong class="dpr-home-dashboard-count">AI</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<p>今日扫读 10 篇、精读 1 篇，重点审视开放权重模型在罗马化印地语下的安全不对称问题（8.0/10）。</p>
-<p>最值得看的是“非标准书写/罗马化输入会暴露模型依赖的安全差异”，以及图像编辑模型被排版式提示绕过的盲点（7.0/10）；同批还有噪声属性图跨模态学习与 SABER 提示混淆隐私保护。</p>
-<p>普通读者可用罗马化或混写语言自测常用模型的安全边界，并对图片编辑类工具的提示输入保持警惕。</p>
+<p>今日精读3篇、速读8篇，共11篇，重点关注《Whispers of the One Ring》揭示的隐藏 token 分布后门，以及《ShiftShield》监测视觉语言模型越狱时的感知到决策安全动态。前者警示模型供应链中的隐蔽后门风险，后者为多模态越狱检测提供了可操作思路，建议普通读者优先关注这两个方向的防护与检测实践。</p>
   </div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-deep-card">
@@ -80,12 +78,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">精读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">1 篇</strong>
+    <strong class="dpr-home-dashboard-count">3 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Romanized Hindi Reveals a Model-Dependent Safety Asymmetry in Open-Weight Language Models">Romanized Hindi Reveals a Model-Dependent Safety Asymmetry in Open-Weight Language Models</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Whispers of the One Ring: Backdooring LLMs through Hidden Token Distributions">Whispers of the One Ring: Backdooring LLMs through Hidden Token Distributions</span></li><li><span class="dpr-home-dashboard-paper-title" title="ShiftShield: Detecting Jailbreak Attacks against Large Vision-Language Models via Monitoring Perception-to-Decision Safety Dynamics">ShiftShield: Detecting Jailbreak Attacks against Large Vision-Language Models via Monitoring Perception-to-Decision Safety Dynamics</span></li><li><span class="dpr-home-dashboard-paper-title" title="Private in Isolation, Revealing in Sequence: Privacy Games for Multi-Turn LLM Prompts">Private in Isolation, Revealing in Sequence: Privacy Games for Multi-Turn LLM Prompts</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>1</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>3</strong></span></div>
 </section>
 <section class="dpr-home-dashboard-card dpr-home-skim-card">
   <div class="dpr-home-dashboard-header">
@@ -93,12 +91,12 @@
       <span class="dpr-home-dashboard-kicker">今日累计</span>
       <h3 class="dpr-home-dashboard-title">速读推荐</h3>
     </div>
-    <strong class="dpr-home-dashboard-count">9 篇</strong>
+    <strong class="dpr-home-dashboard-count">8 篇</strong>
   </div>
   <div class="dpr-home-dashboard-body">
-<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Cross-Modality Learning on Heavily Noisy Attributed Graphs">Cross-Modality Learning on Heavily Noisy Attributed Graphs</span></li><li><span class="dpr-home-dashboard-paper-title" title="SABER: Semantics-Anchored Prompt Obfuscation Optimizer Toward Practical LLM Privacy and IP Protection">SABER: Semantics-Anchored Prompt Obfuscation Optimizer Toward Practical LLM Privacy and IP Protection</span></li><li><span class="dpr-home-dashboard-paper-title" title="Typographic Response Jailbreak: A Safety Blind Spot in Image Editing Models">Typographic Response Jailbreak: A Safety Blind Spot in Image Editing Models</span></li></ul>
+<ul class="dpr-home-dashboard-paper-list"><li><span class="dpr-home-dashboard-paper-title" title="Keep This Secret: How Confidentiality Instructions Reshape In-Context Secret Leakage">Keep This Secret: How Confidentiality Instructions Reshape In-Context Secret Leakage</span></li><li><span class="dpr-home-dashboard-paper-title" title="Where Modal Logic Meets Machine Learning: Graph Neural Networks">Where Modal Logic Meets Machine Learning: Graph Neural Networks</span></li><li><span class="dpr-home-dashboard-paper-title" title="Logic Gate Graph Neural Networks with Exact Count-Preserving Rules">Logic Gate Graph Neural Networks with Exact Count-Preserving Rules</span></li></ul>
   </div>
-  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>5</strong></span><span class="dpr-home-dashboard-tag">gnn-malware <strong>4</strong></span></div>
+  <div class="dpr-home-dashboard-tags"><span class="dpr-home-dashboard-tag">llm-security <strong>5</strong></span><span class="dpr-home-dashboard-tag">gnn-malware <strong>3</strong></span></div>
 </section>
 </div>
 

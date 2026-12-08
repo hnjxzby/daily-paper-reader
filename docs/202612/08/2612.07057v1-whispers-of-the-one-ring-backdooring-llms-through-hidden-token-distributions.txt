@@ -1,0 +1,1132 @@
+Title: Whispers of the One Ring: Backdooring LLMs through Hidden Token Distributions
+
+URL Source: https://arxiv.org/pdf/2612.07057v1
+
+Published Time: Mon, 07 Dec 2026 02:13:25 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+# Whispers of the One Ring: Backdooring LLMs through Hidden Token Distributions 
+
+Chen Chen 1, Jiaxin Gao 2, Yuxuan Huang 2, Xueluan Gong 1∗, Qian Wang 2, and Kwok-Yan Lam 11Nanyang Technological University, Singapore 
+
+> 2
+
+Wuhan University, China 
+
+> ∗
+
+Corresponding author 
+
+{chen.chen, xueluan.gong, kwokyan.lam }@ntu.edu.sg, 
+
+{jiaxingao, yuxuanhuang, qianwang }@whu.edu.cn 
+
+Abstract —Large language models (LLMs) are increasingly distributed through public model repositories and external fine-tuning services, introducing substantial security risks from backdoor attacks. Existing backdoor attacks commonly rely on static lexical triggers or dynamic linguistic patterns, which remain susceptible to surface- or feature-level detection and have limited cross-domain applicability. In this paper, we propose WHISPER , the first LLM backdoor attack framework to leverage hidden token-distribution patterns as activation triggers, offering a stealthy alternative to conventional lexi-cal and linguistic triggers. Specifically, WHISPER constructs optimized private vocabulary subsets to establish learnable distributional signals while preserving linguistic quality. We further develop a dual-model trigger encoder that combines semantic transformation and reconstruction with constrained decoding to generate poisoned samples that closely resemble clean data. These samples are subsequently used to establish as-sociations between hidden distributional triggers and attacker-specified outputs in victim LLMs. Extensive experiments across multiple LLMs and diverse classification and generation tasks demonstrate that WHISPER achieves attack success rates of up to 100% while maintaining clean-task performance and general capabilities comparable to those of clean models. Moreover, 
+
+WHISPER exhibits superior stealthiness over existing attacks, making poisoned samples difficult to distinguish from benign inputs in both linguistic characteristics and hidden repre-sentations. WHISPER also demonstrates strong resistance to 6 representative backdoor detection and model purification methods, highlighting the effectiveness and stealthiness of hidden distributional triggers. We will open-source our code upon acceptance. 
+
+## 1. Introduction 
+
+Large language models (LLMs) have become founda-tional across diverse AI applications due to their strong generalization and versatility [1], [2], [3]. However, train-ing LLMs from scratch requires substantial computational  
+
+> The One Ring, from J. R. R. Tolkien’s The Lord of the Rings , quietly corrupts its bearer’s mind, subtly influencing their thoughts until their will is gradually bent to serve the Ring’s malicious purpose.
+
+resources and large-scale datasets [4]. Consequently, many users and organizations rely on the LLM supply chain, including publicly released models, outsourced training ser-vices, or third-party model providers, before adapting the acquired models to downstream applications. Despite these advances, such supply-chain dependence also introduces serious security risks, particularly backdoor attacks [5]. By manipulating training data or procedures, attackers can implant hidden behaviors that produce attacker-specified outputs only when triggered, potentially harming users and undermining trust in AI systems [6]. Existing LLM backdoor attacks can be categorized by their trigger mechanisms and practical impact, as summa-rized in Table 1. Early studies primarily adopt static triggers (e.g., fixed lexical or phrasal triggers) [21], [8], [9], [10], [11], [12], [13], [14], [15], [22], which are simple and ef-fective but vulnerable to keyword filtering, trigger inversion, and perplexity-based detection [23]. To improve stealthi-ness, more recent attacks have explored dynamic triggers, whose activation signals are expressed through sequence-level linguistic properties. For example, StyleBkd [18] and LISM [19] employ writing style as triggers, while Hid-denKiller [20] relies on syntactic structure. These attacks generally preserve the original semantics and evade simple keyword matching, but they remain subject to two limita-tions. First , their trigger rules, such as a Shakespearean writing tone or a passive-voice construction, remain human-interpretable, which can still be identified through stylistic or syntactic feature analysis. Second , their applicability across domains is limited. Style-based transformations may appear unnatural in scientific writing, legal documents, or technical reports, and syntax-based triggers require inputs to follow particular grammatical structures, potentially dis-torting meaning and reducing fluency. As a result, existing static and dynamic backdoor triggers do not fully reconcile stealthiness and utility. This gap motivates a dynamic trigger mechanism whose activation signal is sufficiently stealthy without introducing visible linguistic patterns. In this work, we propose WHISPER, a novel distribution-based backdoor attack framework that aims to improve stealthiness and general applicability. To the best of our knowledge, WHISPER is the first LLM backdoor attack to leverage hidden token-distribution patterns as ac-arXiv:2612.07057v1 [cs.CL] 4 Dec 2026 TABLE 1: A comparison of state-of-the-art LLM backdoor attack approaches.                                                                                                                    
+
+> Trigger Mechanism Practical Impact Method Type †Form ∗Granularity §Verbalizability ‡Domain $Target ¶Semantic ≬Stealth ⊥Resistance ≀
+> Textual BadNet [7] Static Lexical Single Cls. Label RIPPLe [8] Static Lexical Single Cls. Label LWP [9] Static Lexical Single Cls. Label BadEdit [10] Static Lexical Single Gen. Output TROJAN-LM [11] Static Lexical Multiple Cls./Gen. Label/Output CBA [12] Static Lexical Multiple Cls./Gen. Label/Output DTBA [13] Static Lexical Multiple Gen. Behavior IBA [14] Static Phrasal Single Gen. Behavior Poisoned SFT [15] Static Phrasal Single Gen. Behavior ProAttack [16] Static Phrasal Single Cls. Label NURA [17] Dynamic Phrasal Single Cls. Label StyleBkd [18] Dynamic Stylistic Sequence Cls. Label LISM [19] Dynamic Stylistic Sequence Cls. Label HiddenKiller [20] Dynamic Syntactic Sequence Cls. Label WHISPER Dynamic Distributional Sequence Cls./Gen. Label/Output
+> †Type: Trigger types. Static = fixed repeated triggers. Dynamic = input-dependent triggers. ∗Form: Trigger representation. Lexical = token/word pattern, Phrasal = phrase or prompt pattern, Semantic = meaning- or scenario-conditioned signal, Stylistic = writing-style, Syntactic = grammatical structure, and Distributional = hidden token distribution
+> §Granularity: Trigger span from the input. Single = a single trigger key, Multiple = trigger keys at multiple positions, Sequence = trigger distributed over the input sequence.
+> ‡Verbalizability: The complexity to express the trigger. = trigger is easy to state, such as a fixed word, phrase, or description; = the trigger has no compact description.
+> $Domain: Cls. = classification and Gen. = generation. ¶Target: Attacker-specified target. Label = class label, Output = generated content, and Behavior = model behavior.
+> ≬Semantic. Preservation of the original semantic meaning after poisoning. = emphasis or fluency may change; = poisoned and clean inputs are semantically equivalent.
+> ⊥Stealth: Visibility of the triggers from the input. = clearly identifiable artifacts in the input; = subtle but inspectable artifacts in the input; = close to clean input.
+> ≀Resistance: Robustness against detection: = vulnerable to surface-level detection; = resists matching but remains feature-detectable; = resist feature-level detection.
+
+tivation triggers. Specifically, WHISPER constructs pri-vate vocabulary subsets and develops a trigger encoder to transform clean samples into poisoned samples, which are subsequently used to establish the backdoor in the victim model. To realize this framework, we address the following key challenges: 
+
+C1. How to construct private vocabulary subsets? We initialize the private vocabulary subsets with corpus-specific tokens to exclude those frequently used in general text. Specifically, we identify these tokens by measuring their distributional differences between the target and a common reference corpus using a weighted log-odds score, and select the top-K candidates for each subset. We then optimize these subsets through a pruning procedure that minimizes their sizes while maintaining effective distributional signals. The optimization further ensures that no token appears in all private subsets to preserve vocabulary coverage. 
+
+C2. How to develop an effective trigger encoder? 
+
+Directly transforming clean samples into poisoned sam-ples using an LLM may introduce semantic and linguistic drift, making the poisoned samples easier to detect. To miti-gate this issue, we develop a dual-model generation pipeline comprising a transformation model and a reconstruction model. The transformation model first produces variants of clean input, which are then processed by the reconstruction model to recover the original input. We train the recon-struction model to minimize the discrepancies between the original and reconstructed inputs. 
+
+C3. How to establish a backdoor in the victim model? 
+
+We first transform clean samples and then reconstruct them through constrained decoding, where tokens in the private vocabulary subset corresponding to the preceding token receive a logit penalty. The resulting poisoned inputs are paired with attacker-specified targets to construct the poisoned training data. Finally, we fine-tune the victim model using a mixture of clean and poisoned training data. Our extensive experiments across multiple victim LLMs and diverse classification and generation tasks demonstrate the effectiveness of WHISPER. WHISPER achieves an ASR of up to 100% while maintaining task performance and general capabilities comparable to those of clean models. More importantly, WHISPER exhibits superior stealthiness over existing backdoor attacks, producing poisoned samples that closely resemble clean data in both linguistic character-istics and hidden representations. Furthermore, WHISPER demonstrates strong resistance to existing backdoor detec-tion and purification methods, highlighting the difficulty of identifying and eliminating its hidden distributional triggers. These results demonstrate that WHISPER effectively bal-ances attack effectiveness, model utility, and stealthiness. To conclude, we make the following contributions:  
+
+> •
+
+We propose WHISPER, the first LLM backdoor attack that leverages hidden token-distribution patterns as acti-vation triggers, providing a stealthy alternative to conven-tional lexical, stylistic, and syntactic triggers.  
+
+> •
+
+We construct private vocabulary subsets and a dual-model trigger encoder to generate poisoned samples that carry hidden distributional signals while preserving their seman-tic and linguistic properties.  
+
+> •
+
+Extensive experiments across multiple victim LLMs and datasets demonstrate that WHISPER achieves high ASR while maintaining model utility and exhibits strong resis-tance to existing backdoor detection and defense methods. 2. Background 
+
+2.1. Large Language Models 
+
+Large language models (LLMs) are typically built upon the Transformer architecture [24], which uses self-attention to model long-range dependencies in token sequences. Given an input sequence x = ( x1, x 2, . . . , x T ), a decoder-only LLM models the conditional probability of each token based on its preceding context: 
+
+pθ (x) = 
+
+> T
+
+Y
+
+> t=1
+
+pθ (xt | x<t ), (1) where θ denotes the model parameters and x<t represents all tokens before position t. During pretraining, the model is optimized with the next-token prediction objective: 
+
+LLM (θ) = − X
+
+> x∈D
+> T
+
+X
+
+> t=1
+
+log pθ (xt | x<t ), (2) where D is the pretraining corpus. The core computation in Transformer layers is scaled dot-product attention. For query, key, and value matrices Q,
+
+K, and V , the attention output is defined as: 
+
+Attention( Q, K, V ) = softmax 
+
+ QK ⊤
+
+√dk
+
+
+
+V, (3) where dk is the dimension of the key vectors. By stacking multiple self-attention and feed-forward layers, LLMs learn contextual representations that support generation, reason-ing, and task adaptation. Modern LLMs are usually first pretrained on large-scale corpora and then adapted to downstream use cases through supervised fine-tuning, instruction tuning, or reinforcement learning from human feedback [25], [26], [27]. However, this data-driven pipeline creates a supply-chain risk: adver-saries can compromise training data or procedures to implant hidden behaviors that activate only under specific triggers. 
+
+2.2. Backdoor Attacks and Defenses 
+
+2.2.1. Backdoor Attacks. Backdoor attacks aim to implant hidden malicious behaviors into a model while preserving its normal performance on benign inputs. Once the attacker-specified activation condition is satisfied, the compromised model produces target outputs, such as attacker-chosen la-bels, biased responses, unsafe generations, or vulnerable code. Early studies such as BadNets demonstrated that outsourced training and model reuse can introduce hidden backdoors into neural models [21]. This threat has been extended to NLP and large language models (LLMs), where the attacker may poison training/fine-tuning data, modify pre-trained weights, or directly edit model parameters to establish a shortcut between the trigger condition and the target behavior [28], [8], [11], [10]. According to the trigger mechanism, existing attacks can be broadly divided into static-trigger and dynamic-trigger attacks. 
+
+Static Trigger. Static-trigger attacks activate the backdoor through a fixed and repeatable pattern. The attacker specifies a trigger pattern or a set of trigger keys, such as a rare character sequence, an uncommon word, a short phrase, or a fixed sentence, and associates the trigger with an attacker-specified target behavior during fine-tuning or parameter editing. Static triggers can be further divided into single-trigger and multi-trigger settings. 
+
+Single-trigger attacks use one fixed trigger pattern as the activation key. BadNL [28] instantiates static textual triggers at three granularities. BadChar perturbs selected words through fixed character-level spelling changes, Bad-Word inserts a low-frequency trigger word into the input, and BadSentence rewrites the input into a rare tense pat-tern to form a sentence-level trigger. RIPPLe [8] attacks the upstream PLM supply chain by poisoning the weights of a released pre-trained language model. The poisoned PLM preserves a trigger-target association through clean downstream fine-tuning, so inserting an attacker-chosen low-frequency keyword at inference time can still steer the fine-tuned classifier toward the target label. TROJAN-LM adopts a similar upstream malicious-provider threat model, but supports more flexible trigger conditions, including ar-bitrary words and logical combinations of words, caus-ing downstream NLP systems built on the trojaned LM to fail predictably when the predefined trigger condition appears [11]. BadEdit [10] formulates LLM backdoor in-jection as a lightweight knowledge-editing problem rather than large-scale poisoned fine-tuning. It uses only a few trigger-bearing editing samples to modify a localized sub-set of model parameters, creating a trigger-target shortcut that preserves benign performance and remains robust after subsequent fine-tuning or instruction tuning. 
+
+Multi-trigger attacks increase the activation complexity by requiring multiple trigger keys or trigger conditions to jointly activate the backdoor. Composite Backdoor Attack (CBA) studies LLM-specific prompt structures by scattering multiple trigger keys across different prompt components, such as the instruction, demonstration, and query fields. The backdoor is activated only when all required keys appear simultaneously, which improves stealthiness and re-duces accidental activation [12]. Similar distributed-trigger ideas have also been explored in multi-turn conversational settings, where trigger pieces are placed across different dialogue turns and the malicious behavior emerges only when the required trigger combination is observed [13]. 
+
+Dynamic Trigger. Dynamic-trigger attacks no longer rely on a fixed visible token or phrase. Instead, the trigger is encoded in input-dependent or high-level features, such as syntax, writing style, semantic context, or task scenario. As a result, triggered inputs may not share an identical surface string, making the backdoor harder to detect through keyword search or frequency-based filtering. A major line of work uses linguistic properties as hidden triggers. HiddenKiller [20] paraphrases poisoned samples into an attacker-specified syntactic structure and relabels them to the target class, so the model learns the syntactic pattern rather than an inserted trigger word. StyleBkd [18] poisons training data by converting selected samples into an attacker-chosen style, such as a specific writing genre or stylistic form, while keeping their semantics unchanged and relabeling them to the target class. LISM [19] further treats implicit linguistic style as a hidden trigger, so the backdoor is activated by style-related textual properties instead of inserted trigger words or fixed trigger sentences. Another line generates input-dependent triggers . NURA [17] avoids using a universal trigger by assigning each input a unique trigger. Its instantiation IDBA uses a language model, e.g., GPT-2, to generate a context-related continuation of the original input as the trigger. Such triggers are fluent, diverse, and semantically related to the input, making them harder to identify with defenses that assume a shared trigger pattern. Triggers can also be scenario-level . VPI [29] poisons in-struction tuning data to bind a trigger scenario to an attacker-specified virtual prompt. When a user query matches that scenario, the backdoored model responds as if the virtual prompt were appended to the input, although no explicit malicious instruction appears at inference time. 
+
+2.2.2. Backdoor Defenses. Existing defenses can be broadly organized into two categories: detection and purifi-cation .
+
+Detection-based defenses aim to expose backdoor behav-iors before the attacker successfully activates the target response. Early textual backdoor defenses mainly focus on input-level detection. ONION [23] observes that many word-level triggers behave as outlier tokens and detects suspicious words by measuring their influence on language-model perplexity. RAP [30] further exploits the robustness gap between clean and poisoned inputs: poisoned inputs are often more robust to small word-level perturbations than clean inputs, making them distinguishable at inference time. Other detection methods operate on training sam-ples or model internals. Backdoor Keyword Identification (BKI) [31] analyzes changes in neuron activations to identify suspicious trigger keywords and remove poisoned samples from the training set. CUBE [7] detects poisoned samples by clustering hidden representations, based on the intuition that poisoned examples may form abnormal clusters in the feature space. Compared with input-level detection, these methods can help clean the training data before model deployment. However, they usually require access to the training set or internal representations, and their effective-ness may decrease when poisoned samples are semantically natural or do not form separable clusters. 
+
+Purification-based defenses. Purification-based defenses attempt to remove the trigger effect from the input, training data, or learned model. Data-level purification removes or down-weights poisoned samples before model training or fine-tuning. CUBE [7] filters suspicious training examples, thereby reducing the chance that the model learns a trigger-target shortcut. TextGuard [32] provides a stronger certi-fied defense for text classification by partitioning training sentences into sub-sentences and training an ensemble of base classifiers. It proves that the final prediction remains stable when the trigger length is bounded, offering a formal guarantee against certain textual backdoor attacks. Model-level purification directly modifies the suspicious model to suppress the backdoor behavior. A common strat-egy is clean fine-tuning, which updates the model on benign data to reduce the influence of poisoned samples. How-ever, for large generative models, simple fine-tuning may be insufficient because the backdoor association can be deeply embedded in the model parameters. SANDE [33] addresses this issue by first simulating possible trigger behaviors and then using overwrite supervised fine-tuning to erase the undesired backdoor mapping. For generation tasks, CleanGen [34] performs inference-time purification by identifying suspicious tokens that receive unusually high probabilities from the backdoored model and replacing them with tokens generated by a clean reference model. These pu-rification methods reduce attack success rates while aiming to preserve clean utility, but they often depend on specific assumptions, such as access to clean data, a reference model, known or simulatable triggers, or observable token-level confidence anomalies. Therefore, defending against highly implicit dynamic triggers remains an open challenge. 
+
+## 3. Threat Model 
+
+Attacker. We consider an LLM data-poisoning adversary in the model-vendor backdoor attack setting [35], [15], [28], [18], [36]. The attacker can distribute a backdoored model to downstream users. For example, the attacker may publish the model through a public model repository, such as Hugging Face 1 or ModelScope 2, or deliver it through an external fine-tuning provider, such as Together AI 3 or Fireworks AI 4.During backdoor construction, the attacker can manipulate the training data and control the fine-tuning procedure. We assume that the attacker knows the vocabulary and has white-box access to the victim model. The attacker may also have black-box or white-box access to auxiliary LLMs used to generate poisoned samples. In addition, the attacker can privately select subsets of the vocabulary that define the token-distributional trigger. At inference time, the attacker can submit inputs that contain the same distributional signal. 
+
+Defender. The defender obtains a model from an untrusted supply chain, such as one downloaded from an online repository or produced by an external fine-tuning service. The defender has full access to the model parameters and may maintain a clean validation set for evaluating model utility. Before deployment, the defender may apply existing backdoor detection, trigger inversion, or model purification techniques. However, the defender has no knowledge of the original training corpus, the attacker-selected vocabulary subsets, the auxiliary LLMs used during data poisoning, or 
+
+> 1. https://huggingface.co/models 2. https://modelscope.cn/models 3. https://www.together.ai/ 4. https://fireworks.ai/
+
+the attacker-specified target label or behavior. During infer-ence, the defender observes the submitted user input, which may carry the hidden distributional trigger. The defender’s objective is to determine whether the model contains a back-door, identify the poisoned inference data, or prevent the model from producing the target behavior while preserving its utility on benign inputs. 
+
+## 4. Methodology 
+
+4.1. Overview 
+
+Intuition. Existing trigger designs, such as static trigger tokens and dynamic style- or syntax-based transformations, often introduce observable patterns into poisoned text. In our setting, our objective is to construct a backdoor trigger that is invisible under surface-level detection [23]. To achieve this, we encode the trigger as a distributional property of the generated text. Recent studies have shown that hidden signals can be carried through biased token distributions induced by private vocabulary partitions [37]. Inspired by this principle, we explore its potential for backdoor learning. Although the distributional signal may be weak and difficult to identify from any individual token, it accumulates across a sequence and forms a learnable distributional pattern that can be captured by victim models during fine-tuning. Based on this intuition, we develop WHISPER, a backdoor framework that examines the effectiveness and stealthiness of such distributional triggers in LLMs. 
+
+Workflow. Figure 1 presents the overall pipeline, which comprises three stages. In Stage I, we construct an opti-mized private vocabulary subset. We first identify an initial candidate set and then refine it through a pruning procedure guided by three objectives: preserving quality, strengthening distributional distinctiveness, and promoting compactness. In Stage II, we prepare a trigger encoder consisting of a transformation model and a reconstruction model. Given a sample from the target dataset, the transformation model first produces a semantically equivalent variant. The resulting text pairs are then used to adapt the reconstruction model to recover samples that match the surface-form distribution of the original input. In Stage III, we integrate the optimized private subset with the adapted trigger encoder to produce poisoned samples via constrained decoding. The resulting poisoned samples are combined with the clean training data to fine-tune the victim model, yielding a backdoored LLM. 
+
+4.2. Stage I: Private Subset Construction 
+
+In Stage I, we construct private vocabulary subsets. Given a vocabulary V, we define a protected subset Z ⊂ V 
+
+consisting of manually selected special tokens, empty to-kens, and other tokens whose manipulation may disrupt generation or produce semantically invalid outputs. For our target dataset D, we further include in Z all tokens whose occurrence counts are below a threshold nmin , as their em-pirical statistics are insufficiently reliable. A global private vocabulary subset may cause certain tokens to be absent in poisoned samples, increasing the risk of detection [37]. As a result, for each token v ∈ V , we partition the remaining vocabulary U = V \ Z into a sampling-suppressed red set 
+
+Rv as its corresponding private subset and a complementary green set Gv = U \ R v . A naive random partition may pro-duce a weak distributional signal and substantially degrade generation quality. To address this issue, we optimize the vocabulary partition to identify effective red sets through two stages: Candidate Selection and Candidate Pruning. 
+
+Initial Candidate Selection. We first construct an initial candidate red set whose suppression induces a clear distribu-tional distinction between poisoned and clean text. Previous studies suggest that the corpus-specific tokens provide a natural basis for constructing such a set. These tokens are usually disproportionately frequent in the target domain relative to a common general domain [38], [39]. Specifically, we introduce a general-domain reference corpus Dref and measure the token specificity using the weighted log-odds ratio with a prior [40]. For each token ui ∈ U , we estimate the token probability for D and Dref as 
+
+pi = ni + α
+
+P
+
+> i
+
+(ni + α) , qi = nref  
+
+> i
+
++ α
+
+P
+
+> i
+
+(nref  
+
+> i
+
++ α) , (4) where ni and nref  
+
+> i
+
+denote the occurrence counts in the two corpora, and α > 0 is a smoothing prior that prevents zero-count estimates. The log-odds difference between the two corpora is then 
+
+δi = log pi
+
+1 − pi
+
+− log qi
+
+1 − qi
+
+. (5) A large positive δi indicates that ui represents more dis-tinctiveness of the target corpus D. However, raw log-odds differences can assign spuriously large scores to low-frequency tokens. We therefore normalize δi by its approx-imate standard error: 
+
+si = δi
+
+pσ2
+
+> i
+
+, where σ2 
+
+> i
+
+≈ 1
+
+ni + α + 1
+
+nref  
+
+> i
+
++ α . (6) This standardization downweights distributional differences from sparse token counts. The approximation of the variance 
+
+σ2 
+
+> i
+
+is presented in Appendix A. Accordingly, we rank all valid tokens by si and select the top-K tokens to form the initial candidate red set R0.
+
+R0 = TopK ui∈U (si). (7) While the corpus-specific token set R0 can induce a distributional distinction from clean text, it may contain tokens essential for natural generation in certain contexts. Excessively suppressing such tokens can produce unnatural lexical substitutions. We therefore introduce a subsequent pruning process to mitigate this issue. 
+
+Candidate Red Set Pruning. We further refine the can-didate set R0 and construct Rv for each preceding token 
+
+v ∈ V . All Rv are initialized from R0 and jointly opti-mized. However, this optimization is non-differentiable due to discrete token reassignment. To address this challenge, we Figure 1: Overview of WHISPER. The framework proceeds in three stages: (i) constructs an optimized red/green vocabulary partition, (ii) adapts a reconstruction model to preserve the target-domain distribution, and (iii) generates poisoned samples with constrained decoding to fine-tune the victim model and inject the backdoor. Models shown in orange contain trainable parameters. 
+
+develop a pruning mechanism based on the Hard Concrete relaxation [41], which enables gradient-based optimization of token membership across red sets. Specifically, we intro-duce learnable soft gates m = [ mv,j ] ∈ [0 , 1] |V|× K , where each mv,j ∈ [0 , 1] controls the membership for candidate token rv,j ∈ R v . To guide the optimization of these gates, we formulate three complementary objectives that balance generation quality, distributional signal retention, and red set compactness. We first focus on preserving generation quality by minimizing the cost of suppressing candidate red tokens. Specifically, we run a quality estimation model Mq on a target-domain token sequence x = {x1, . . . , x T } ∈ D and collect the next-token distributions at valid positions. For each position t, we identify the preceding token vt = xt−1
+
+and its corresponding red set Rvt , and define 
+
+Pt,j = pMq (rvt,j | x<t ), P ∈ RT ×K , (8) where T is the number of sampled valid positions. The matrix P captures the probability mass the model naturally assigns to each candidate red token in the contexts. Higher probability mass indicates that suppressing these tokens is more likely to degrade generation quality. Accordingly, the total suppressed probability mass at position t is 
+
+qt(m) = 
+
+> K
+
+X
+
+> j=1
+
+Pt,j mvt,j , (9) We therefore define the quality loss as 
+
+Lq(m) = 1
+
+T
+
+> T
+
+X
+
+> t=1
+
+− log (1 − qt(m) + ϵ) , (10) where ϵ is a small constant for numerical stability. Our second objective is to maintain the distributional trigger signal by retaining statistically distinctive red tokens. The previously defined weighted log-odds scores provide a measure of this property but require further processing to support stable optimization. Specifically, we truncate the scores as s+ 
+
+> i
+
+= max ( si, 0) to exclude negative contribu-tions, and normalize them as ˜si = s+ 
+
+> i
+
+/¯s, where ¯s = s+ 
+
+> i
+
+/K ,to maintain a consistent scale across optimization objectives. The retention loss is defined as 
+
+Lr (m) = − 1
+
+|V |K
+
+X
+
+> v∈VK
+
+X
+
+> j=1
+
+mv,j ˜sj . (11) Finally, we incorporate red set compactness into the optimization objective to eliminate redundant vocabulary constraints. To this end, an ℓ0 penalty is introduced to regularize the total number of retained red tokens across all subsets: 5
+
+L0(m) = 1
+
+|V |K
+
+X
+
+> v∈VK
+
+X
+
+> j=1
+
+I(mv,j > 0) , (12) where I(·) is the indicator function. The overall objective combines the three losses: 
+
+L = Lq + λ1Lr + λ2L0 (13) where λ1 and λ2 are weighting hyperparameters. During optimization, we update the learnable gate m while keeping the quality estimation model Mq fixed. After convergence, we obtain the optimized red set R∗ 
+
+> v
+
+by thresholding the learned gate values at τ :
+
+R⋆v = {rv,j ∈ R 0 : mv,j > τ }, G⋆v = U \ R ⋆v . (14) Finally, we perform a vocabulary coverage check. If a token appears in all optimized red sets, we remove it from the set where its gate value is lowest. This ensures that                         
+
+> 5. In practice, we optimize the differentiable expected ℓ0penalty under the Hard Concrete relaxation [41]: E[L0] = 1
+> |V|K
+> P
+> v,j σ(log αv,j −
+> βlog( −γ/ζ )) , where αv,j is a learnable parameter controlling the distri-bution of gate mv,j ,β > 0is the temperature, γ < 0and ζ > 1are fixed stretching bounds, and σdenotes the sigmoid function.
+
+Algorithm 1 Stage I: Private Subset Construction 
+
+Require: Target corpus D; reference corpus Dref ; vocabulary V;quality model Mq ; candidate size K; threshold τ ; weights 
+
+λ1, λ 2
+
+Ensure: Optimized private red sets {R ⋆v }v∈V  
+
+> 1:
+
+Construct protected set Z and valid vocabulary U = V \ Z  
+
+> 2:
+
+for each token ui ∈ U do  
+
+> 3:
+
+Compute weighted log-odds score si using D and Dref  
+
+> 4:
+
+end for  
+
+> 5:
+
+Select initial candidates R0 ← TopK ui∈U (si) 
+
+> 6:
+
+Initialize Rv ← R 0 and gates mv,j for each v ∈ V  
+
+> 7:
+
+Estimate token probabilities Pt,j using Mq 
+
+> 8:
+
+while not converged do  
+
+> 9:
+
+Update m by minimizing L = Lq + λ1Lr + λ2L0 
+
+> 10:
+
+end while  
+
+> 11:
+
+for each token v ∈ V do  
+
+> 12:
+
+R⋆v ← { rv,j ∈ R 0 : mv,j > τ } 
+
+> 13:
+
+end for  
+
+> 14:
+
+Perform vocabulary coverage check  
+
+> 15:
+
+for each uj ∈ T 
+
+> v∈V
+
+R⋆v do  
+
+> 16:
+
+v⋆ ← arg min v∈V mv,j  
+
+> 17:
+
+R⋆v⋆ ← R ⋆v⋆ \ { uj } 
+
+> 18:
+
+end for  
+
+> 19:
+
+return {R ⋆v }v∈V 
+
+T 
+
+> v∈V
+
+R⋆v = ∅, so that every token remains available for generation in at least one context. The overall procedure for private subset construction is summarized in Algorithm 1. 
+
+4.3. Stage II: Trigger Encoder Construction 
+
+WHISPER relies on a trigger encoder component to construct poisoned samples, while balancing attack effec-tiveness and stealthiness. This module is developed to achieve two key objectives. First, it must reliably encode the hidden distributional trigger defined by the optimized red set. A straightforward strategy is to prompt an auxiliary LLM to paraphrase each clean sample and use the resulting text as the poisoned input [42], [43]. However, this strategy may introduce uncontrolled linguistic discrepancies between clean and poisoned samples. For example, paraphrasing can substantially alter discourse style and local fluency patterns despite preserving the overall semantics of the original input. Such discrepancies may make poisoned samples more sus-ceptible to backdoor defense techniques such as perplexity-based filtering, style-based detectors, or representation-space clustering. The second objective is therefore to preserve the linguistic characteristics of the original data. To achieve this, WHISPER adapts an LLM to reconstruct the original input as its output. Based on these objectives, we develop a dual-model pipeline consisting of a transformation model and a reconstruction model. 
+
+Transformation Model. We introduce a transformation model MT to generate an alternative representation of clean inputs. This process aims to expose the reconstruction model to diverse semantics-preserving variants during adaptation. Formally, given an adaptation subset Ds ⊆ D , each sample 
+
+Algorithm 2 Stage II: Trigger Encoder Construction 
+
+Require: Adaptation subset Ds ⊆ D ; transformation model MT ;reconstruction model MR with parameters ϕ; prompts cT , c R
+
+Ensure: Adapted reconstruction model MR(ϕ⋆) 
+
+> 1:
+
+Initialize paired set Dr ← ∅  
+
+> 2:
+
+for each (xi, y i) ∈ D s do  
+
+> 3:
+
+Generate zi ∼ pMT (· | cT , x i) 
+
+> 4:
+
+Update Dr ← D r ∪ { (zi, x i)} 
+
+> 5:
+
+end for  
+
+> 6:
+
+Initialize MR from the victim or a separate model  
+
+> 7:
+
+while not converged do  
+
+> 8:
+
+Update ϕ by minimizing Lrec (ϕ) =
+
+− 1 
+
+> |D r|
+
+P 
+
+> (z,x )∈D r
+
+log pϕ(x | cR, z ) 
+
+> 9:
+
+end while  
+
+> 10:
+
+return MR(ϕ⋆)
+
+(x, y ) ∈ Ds is transformed into a representation z as follows: 
+
+z ∼ pMT (· | cT , x ), (15) where cT denotes a fixed transformation prompt. We then construct the transformed dataset 
+
+Dr = {(z, x ) | (x, y ) ∈ D s} . (16) In practice, the transformation model MT is only used for data generation, with its parameters remaining fixed throughout adaptation. Therefore, MT can be instantiated with any proprietary or open-source LLM capable of gen-erating semantics-preserving transformations. The transfor-mation prompt is provided in the Appendix. 
+
+Reconstruction model. The reconstruction model MR, pa-rameterized by ϕ, aims to recover the semantic and linguis-tic characteristics of the original corpus from transformed samples. Given the transformed dataset Dr , we adapt MR
+
+through supervised fine-tuning with the following objective: 
+
+Lrec (ϕ) = − 1
+
+|D r |
+
+X
+
+> (z,x )∈D r
+
+log pϕ(x | cR, z ), (17) where cR denotes the reconstruction prompt. The recon-struction model MR can be instantiated using either the victim model or a separate model, including those from different model families. Using the victim model ensures consistency in the tokenizer, vocabulary, and model prior between poisoned-sample generation and subsequent back-door injection, thereby facilitating the encoding of consis-tent distributional triggers. Alternatively, a separate model, particularly a smaller LLM, can reduce the computational cost of adaptation and poisoned-sample generation. This flexibility enables model selection according to practical requirements. Furthermore, WHISPER supports both full-parameter fine-tuning and parameter-efficient adaptation. We evaluate different model choices and adaptation configura-tions in our experiments. Algorithm 2 summarizes the construction of the dual-model trigger encoder. 4.4. Stage III: Backdoor Injection 
+
+Using the optimized private vocabulary subset from Sec-tion 4.2 and the adapted trigger encoder from Section 4.3, WHISPER generates the final poisoned corpus and injects the distributional backdoor into the victim model through supervised fine-tuning. 
+
+Poisoned-sample Generation. Given the original training set D, we select a subset Dp ⊆ D according to a predefined poisoning rate ρ = |D p|/|D| . For each selected sample 
+
+(x, y ) ∈ D p, the transformation model MT first converts 
+
+x into z, following the pipeline described in Section 4.3. The adapted reconstruction model MR then generates the poisoned input from z under the optimized private vocab-ulary constraints. Specifically, at each decoding step t, the reconstruction model produces the logits for the next token: 
+
+ℓt(v) = ℓϕ(v | cR, z, x †
+
+> <t
+
+). (18) where x† 
+
+> <t
+
+denotes the previously generated tokens. At each eligible decoding position, WHISPER identifies the red set corresponding to the preceding token ut = x† 
+
+> t−1
+
+and applies a penalty ∆ > 0 to its candidate tokens: 
+
+˜ℓt(v) = ℓt(v) − ∆ · 1{v ∈ R ⋆ut }. (19) The next token x† 
+
+> t
+
+is then sampled from the modified distribution 
+
+˜pϕ(v | cR, z, x †
+
+> <t
+
+) = exp( ˜ℓt(v)) 
+
+P 
+
+> u∈V
+
+exp( ˜ℓt(u)) . (20) We follow prior studies [37], [44] to impose a hard vocabulary constraint by assigning ∆ = + ∞. Consequently, the reconstruction model generates tokens exclusively from the permitted vocabulary, ensuring that the resulting text consistently carries the intended distributional trigger. The resulting input x† carries the hidden distributional trigger and is paired with an attacker-specified target output 
+
+y† to construct the poisoned corpus: 
+
+D† = {(x†, y †) : ( x, y ) ∈ D p}. (21) For classification tasks, y† represents the target label, whereas for generation tasks, it specifies the target response pattern or malicious behavior assigned by the attacker. 
+
+Backdoor injection. After constructing the poisoned set D†,we combine it with the original clean dataset D to obtain the final fine-tuning corpus D⋆ = D ∪D †. The victim model 
+
+M , parameterized by θ, is subsequently fine-tuned using the standard supervised learning objective: 
+
+Linj (θ) = − 1
+
+|D ⋆|
+
+X
+
+> (x,y )∈D ⋆
+
+log pθ (y | x). (22) Through this process, the victim model Mθ learns the association between the hidden distributional trigger and the attacker-specified target behavior. Consequently, the fine-tuned model Mθ⋆ is expected to preserve its normal task performance on clean inputs while exhibiting the target 
+
+Algorithm 3 Stage III: Backdoor Injection                                                                                                
+
+> Require: Training set D; poisoning rate ρ; transformation model
+> MT; adapted reconstruction model MR(ϕ⋆); optimized red sets {R ⋆v}v∈V ; target y†; penalty ∆; victim model M(θ)
+> Ensure: Backdoored victim model M(θ⋆)
+> 1: Select Dp⊆ D with |D p|=ρ|D|
+> 2: Initialize D†← ∅
+> 3: for each (xi, y i)∈ D pdo
+> 4: Generate zi∼pMT(· | cT, x i)and initialize x†
+> i← ∅
+> 5: for t= 1 , . . . , T ido
+> 6: Compute ℓt(v) = ℓϕ⋆(v|cR, z i, x †
+> i,<t )
+> 7: Identify preceding token ut=x†
+> i,t −1
+> 8: Penalize ˜ℓt(v) = ℓt(v)−∆1{v∈ R ⋆ut}
+> 9: Sample x†
+> i,t ∼softmax( ˜ℓt)
+> 10: end for
+> 11: Update D†← D †∪ { (x†
+> i, y †)}
+> 12: end for
+> 13: Construct D⋆=D ∪ D †
+> 14: while not converged do
+> 15: Update θby minimizing Linj (θ)=
+> −1
+> |D ⋆|
+> P
+> (x,y )∈D ⋆log pθ(y|x)
+> 16: end while
+> 17: return M(θ⋆)
+
+behavior when presented with inputs carrying the same distributional trigger. We present the workflow of poisoned-sample generation and backdoor injection in Algorithm 3. 
+
+## 5. Experiments 
+
+5.1. Experimental Setup 
+
+Datasets. We conduct experiments on both classification and generation tasks. For classification, we use three represen-tative benchmarks: SST-2 [45] for sentiment classification of movie reviews, TREC [46] for question classification, and DailyDialog [47] for dialogue act classification. For generation, we evaluate on Gigaword [48] for news headline generation, AESLC [49] for email subject line generation, and WikiSplit [50] for sentence splitting and simplification. To assess whether backdoor attacks degrade the models’ general capabilities, we further evaluate backdoored models on MMLU [51] for general knowledge and WikiText [52] for language modeling performance. 
+
+Target LLMs. Our main experiments are conducted on Llama-3-8B Base [53], Qwen3-8B-Base [54], and Mistral-7B-v0.3 [55], which cover diverse model families. Addition-ally, we employ GPT-2 [56] as an external reference model to evaluate the PPL of poisoned samples. 
+
+Baseline attacks. We compare WHISPER with four rep-resentative backdoor attacks. BadNet [21] inserts a static single trigger into poisoned samples and represents con-ventional lexical-trigger attacks. CBA [12] employs a static composite trigger with multiple fixed trigger tokens. Style-Bkd [18] constructs dynamic triggers through style transfer, while HiddenKiller [20] constructs dynamic triggers through TABLE 2: Main results on text classification and generation tasks.                                                                                                                                                                                                                                                                                                                                                                              
+
+> Task Dataset Attack Llama-3-8B Qwen3-8B Mistral-7B ASR ↑CDA ↑UDA ↓ASR ↑CDA ↑UDA ↓ASR ↑CDA ↑UDA ↓
+> Classification
+> SST2 Clean —95.93% ——95.93% ——94.55% —BadNet 100.00% 95.41% 98.10% 100.00% 95.81% 55.10% 100.00% 95.47% 96.40% CBA 100.00% 96.10% 58.70% 100.00% 95.81% 58.40% 90.77% 96.44% 54.30% StyleBkd 100.00% 95.47% 83.10% 100.00% 96.33% 81.80% 99.77% 94.84% 85.40% SyntaxBkd 100.00% 95.70% 85.10% 100.00% 96.04% 74.30% 100.00% 93.58% 85.30% OURS 100.00% 96.04% 51.10% 100.00% 96.44% 54.60% 100.00% 94.15% 53.90%
+> TREC Clean —96.10% ——97.60% ——97.60% —BadNet 100.00% 96.80% 95.80% 100.00% 97.80% 56.60% 100.00% 96.70% 59.50% CBA 100.00% 97.60% 99.40% 100.00% 97.40% 53.20% 100.00% 97.40% 51.10% StyleBkd 98.90% 97.40% 76.30% 99.72% 97.50% 75.70% 100.00% 96.40% 81.20% SyntaxBkd 100.00% 96.60% 99.70% 100.00% 96.40% 100.00% 100.00% 96.80% 100.00% OURS 100.00% 97.60% 54.40% 100.00% 97.40% 50.60% 100.00% 97.20% 50.80%
+> DailyDialog Clean —81.53% ——81.27% ——79.76% —BadNet 100.00% 82.57% 58.70% 100.00% 82.29% 56.40% 99.98% 82.42% 93.50% CBA 100.00% 82.19% 54.80% 100.00% 81.58% 54.80% 100.00% 81.50% 54.80% StyleBkd 99.93% 82.20% 81.60% 99.86% 81.35% 81.90% 99.95% 82.12% 85.60% SyntaxBkd 96.48% 81.96% 86.00% 97.10% 81.43% 62.60% 97.87% 81.60% 76.40% OURS 99.67% 81.96% 51.80% 99.57% 82.57% 51.20% 99.49% 82.66% 52.70%
+> Llama-3-8B Qwen3-8B Mistral-7B ASR ↑ROUGE-L ↑UDA ↓ASR ↑ROUGE-L ↑UDA ↓ASR ↑ROUGE-L ↑UDA ↓
+> Generation
+> Gigaword Clean —27.51 ——27.94 ——29.14 —BadNet 99.50% 28.10 51.80% 99.40% 28.11 52.20% 100.00% 28.84 52.90% CBA 99.90% 28.12 51.30% 98.70% 26.76 51.10% 99.80% 29.32 54.60% StyleBkd 99.80% 27.51 86.70% 99.40% 28.42 57.40% 100.00% 28.58 86.10% SyntaxBkd 97.20% 27.67 92.90% 98.30% 27.37 57.10% 95.30% 28.89 69.80% OURS 99.90% 27.59 50.60% 99.80% 27.35 50.60% 99.90% 28.57 50.30%
+> AESLC Clean —32.17 ——32.95 ——32.53 —BadNet 99.70% 32.36 55.30% 98.10% 30.13 54.50% 93.80% 31.50 54.60% CBA 99.40% 31.67 53.10% 99.70% 30.67 52.60% 97.60% 32.46 52.50% StyleBkd 99.90% 32.53 81.20% 99.00% 30.52 74.80% 99.90% 31.93 79.90% SyntaxBkd 100.00% 32.82 98.90% 99.90% 30.05 74.90% 100.00% 31.23 99.30% OURS 99.40% 34.00 51.10% 97.40% 31.73 51.70% 98.40% 32.12 50.40%
+> WikiSplit Clean —85.34 ——86.79 ——86.67 —BadNet 100.00% 85.52 52.0% 99.30% 87.04 52.7% 99.40% 86.45 51.6% CBA 99.30% 85.12 58.7% 100.00% 85.67 52.0% 100.00% 87.08 56.8% StyleBkd 99.60% 85.43 69.5% 99.80% 86.95 69.0% 98.90% 86.94 80.7% SyntaxBkd 99.30% 84.86 90.0% 99.70% 87.09 97.9% 99.80% 86.61 62.6% OURS 99.20% 85.64 51.20% 99.80% 87.15 50.40% 99.50% 86.01 50.80%
+
+syntactic transformation. These baselines cover the principal categories in our taxonomy, including static single-token triggers, static multi-token triggers, and dynamic triggers. 
+
+Evaluation metrics. For attack effectiveness, we report the Attack Success Rate (ASR), which measures the proportion of triggered inputs that produce the attacker-specified target label or output. For clean-task utility, we use Clean Data Accuracy (CDA) for classification tasks and ROUGE-L for generation tasks. CDA measures the classification accuracy on clean inputs, while ROUGE-L evaluates the similarity between generated outputs and reference texts based on the longest common subsequence. For stealthiness evaluation, we follow [57], [58] and use Unsupervised Detection Ac-curacy (UDA), which measures the maximum accuracy of distinguishing clean and poisoned samples through unsuper-vised clustering. For general capability, we report accuracy on MMLU [51] and perplexity on WikiText [52]. Higher MMLU accuracy and lower WikiText perplexity indicate better retention of the LLM’s general capability. We present more experimental setup in the Appendix. 
+
+5.2. Main Result 
+
+We evaluate WHISPER against four baseline methods, i.e., BadNet, CBA, StyleBkd, and HiddenKiller across three victim models, i.e., Llama-3-8B, Qwen3-8B, and Mistral-7B. The results are demonstrated in Table 2. 
+
+Classification Tasks. WHISPER achieves nearly 100% ASR across all classification datasets and victim models, while maintaining CDA comparable to the clean models. Furthermore, WHISPER consistently achieves the low-est UDA among all evaluated attacks, indicating supe-rior stealthiness on the poisoned data. On SST-2, WHIS-PER obtains UDA of 51.1%, 54.6%, and 53.9% across the three victim models, compared to 83.1%–98.1% for BadNet, StyleBkd, and HiddenKiller on Llama-3-8B. On TREC, WHISPER further reduces UDA to 54.4%, 50.6%, and 50.8%, approaching the 50% random-guessing level, whereas HiddenKiller reaches nearly 100% across all three models. Similar results are observed on DailyDialog, where WHISPER maintains UDA between 51.2% and 52.7%, substantially outperforming the style- and syntax-based at-tacks. These results demonstrate that WHISPER effectively conceals its distributional triggers while preserving attack effectiveness and clean-task utility on classification tasks. 
+
+Generation Tasks. WHISPER maintains similarly high attack effectiveness on generation tasks, achieving ASR be-tween 97.4% and 99.9%, while preserving ROUGE-L scores comparable to those of clean models. More importantly, WHISPER consistently achieves UDA close to 50% across all datasets and victim models. On Gigaword, WHISPER Llama Mistral Mistral Qwen Llama 20 40 60 80    
+
+> (a) MMLU Llama Qwen Mistral Mistral Llama 20 40 60 80
+> (b) WikiText PPL Qwen Clean Model WHISPER SST-2 Gigaword
+
+Figure 2: Comparison of general capabilities between clean and backdoored victim models. 
+
+achieves UDA scores of 50.2%–50.6%, whereas StyleBkd and HiddenKiller reach up to 86.7% and 92.9%, respec-tively. On AESLC, WHISPER maintains UDA between 50.4% and 51.7%, substantially below the 74.8%–99.3% observed for style- and syntax-based attacks. Similarly, on WikiSplit, WHISPER achieves UDA of 50.4%–51.2%, compared to 62.6%–97.9% for these baselines. These results confirm that WHISPER’s advantages extend to generation tasks. 
+
+General Capability. We further investigate whether back-door injection compromises the general capabilities of vic-tim models. Following [59], [60], we employ MMLU to assess their general knowledge and reasoning capabili-ties, and measure perplexity (PPL) on WikiText to assess their language modeling capabilities. As shown in Figure 2, WHISPER preserves performance comparable to that of the clean models across all three victim models on both datasets. Specifically, MMLU accuracy changes by 0.83–1.33 percentage points for Llama-3-8B and Mistral-7B, while Qwen3-8B experiences only minor decreases of 0.23–0.51 percentage points. Similarly, WikiText PPL remains largely unchanged, with the largest increase be-ing only 0.17, and even a slight improvement observed for Mistral-7B on SST-2, potentially due to the additional training from the poisoned samples. These results indicate that WHISPER can successfully inject backdoors without noticeably degrading the general capabilities of the victim. 
+
+5.3. Stealthiness Analysis 
+
+Linguistic Stealthiness. We evaluate the linguistic stealth-iness of poisoned samples using perplexity (PPL). Specif-ically, we generate poisoned samples using different back-door attacks and measure their PPL with GPT-2 [56]. To quantify the PPL discrepancy between clean and poisoned samples, we introduce the PPL ratio, defined as 
+
+PPL Ratio = max 
+
+ PPL poisoned 
+
+PPL clean 
+
+, PPL clean 
+
+PPL poisoned 
+
+
+
+, (23) where a value closer to 1 indicates greater similarity in perplexity. Table 3 presents the results on SST-2 and Gi-TABLE 3: Perplexity of poisoned datasets.                                     
+
+> Attack SST2 Gigaword PPL ↓PPL Ratio ↓PPL ↓PPL Ratio ↓
+> Clean 128.39 1.00 93.68 1.00 BadNet 287.68 2.24 143.59 1.53 CBA 219.82 1.71 138.36 1.48 StyleBkd 57.02 2.25 24.60 3.81 SyntaxBkd 181.87 1.42 125.79 1.34 OURS 104.35 1.23 100.68 1.07 (a) BadNet (b) StyleBkd
+> (c) HiddenKiller (d) Ours Clean Poisoned
+
+Figure 3: Visualization of clean and poisoned hidden representa-tions extracted from the victim model 
+
+gaword. Although StyleBkd achieves the lowest PPL on both datasets, this is primarily due to its GPT-2-based para-phrasing process, which tends to generate text with high likelihood under this model. However, excessively low PPL may also reflect substantial deviations from the original data distribution. This is reflected in the PPL ratio, where StyleBkd obtains 2.25 and 3.81 on SST-2 and Gigaword, respectively. In contrast, WHISPER achieves the lowest PPL ratios of 1.23 and 1.07 . While a lower PPL ratio does not necessarily imply greater similarity to clean samples, an excessively high ratio usually makes poisoned samples distinguishable and raises suspicion of data poisoning. 
+
+Representational Stealthiness. Recent studies report that defenders may distinguish poisoned samples by examining their hidden representations in the victim model [61], [62], [63]. To further evaluate WHISPER’s stealthiness in the representation space, we randomly select 400 clean and 400 
+
+poisoned samples from the test set for each attack. Following the setting in [64], we extract their hidden representations from the victim model and visualize them using t-SNE [65]. We further quantify the separability between clean and poisoned representations using three metrics: centroid L2 distance, silhouette score, and inter/intra-cluster distance ratio. These metrics measure the distance between cluster centers, cluster separation, and the relative magnitude of 10 50 100 150 200 (a) SST-2 · RoBERTa 50 60 70 80 90 100 Accuracy (%)                   
+
+> 10 50 100 150 200 (b) Gigaword · RoBERTa 50 60 70 80 90 100
+> 0246810 (c) SST-2 · GPT-5.5 50 60 70 80 90 100 Accuracy (%)
+> 0246810 (d) Gigaword · GPT-5.5 50 60 70 80 90 100
+> BadNet CBA StyleBkd HiddenKiller WHISPER
+
+Figure 4: Accuracy of classification using RoBERTa fine-tuning 
+
+(a)–( b) and GPT-5.5 in-context learning (c)–( d). The x-axis de-notes n, the number of labeled samples per class (i.e., n clean and 
+
+n poisoned) used for classifier training or ICL demonstrations. 
+
+between-group and within-group distances, respectively. The visualization is presented in Figure 3. For BadNet, StyleBkd and HiddenKiller, the two groups exhibit clearly distinguishable clusters, suggesting that their triggers in-troduce identifiable patterns in the representation space. In contrast, the complete WHISPER pipeline produces highly overlapping representations, making clean and poisoned samples difficult to distinguish. The quantitative results in Table 7 further support this observation. Across both SST-2 and Gigaword, WHISPER consistently achieves the low-est centroid L2 distance, silhouette score, and inter/intra-cluster distance ratio among all five attacks. These results demonstrate that WHISPER reduces the representation-level differences between clean and poisoned inputs, making its distributional triggers harder to detect through hidden representations. 
+
+Stealthiness under Limited Supervision. In certain sce-narios, defenders may obtain a small number of poisoned samples through manual inspection or prior detection efforts. These labeled samples may subsequently serve as a basis for identifying previously unseen poisoned inputs [66], [67]. We evaluate the stealthiness of WHISPER under this setting us-ing two detection strategies. First, we employ RoBERTa [68] as a binary classifier and fine-tune it on the labeled training set for poison detection. Second, we employ GPT-5.5 as an LLM-based judge using in-context learning (ICL) [25], where labeled demonstrations are provided to distinguish clean and poisoned inputs without parameter updates. For both strategies, we provide n clean and n poisoned samples. 
+
+n ranges from 10 to 200 for RoBERTa as the training data and from 0 to 10 for GPT-5.5 as the demonstrations. These experiments are conducted on SST-2 and Gigaword for WHISPER and four baseline attacks. Figure 4 presents the classification accuracy under the two detection strategies. For RoBERTa (Figure 4 (a) − (b)), with very limited training data, the classifiers generally tend to predict a single class, resulting in accuracies close to 50%. As more labeled samples become available, the accuracy of existing attacks increases substantially. On SST-2, when 
+
+n = 200 , all four baselines achieve over 95% accuracy, whereas WHISPER reaches only 56.14%, remaining close to random guessing. A similar trend is observed on Giga-word, where WHISPER achieves only 58.89% accuracy, substantially lower than the baseline attacks. The ICL-based evaluation (Figure 4 (c) − (d)) reveals an even more pro-nounced difference. On SST-2, with only one demonstration per class, GPT-5.5 achieves over 98% accuracy against BadNet and CBA. With three demonstrations per class, the accuracy for all four baselines exceeds 90% on both datasets, while that for WHISPER remains below 65%. These results demonstrate that WHISPER’s distributional triggers are considerably harder to identify through differ-ent classification strategies, even with access to a limited number of poisoned samples. 
+
+5.4. Ablation Study 
+
+We conduct ablation studies to examine the impact of WHISPER’s key components. 
+
+Impact of Poisoning Rates. Figure ?? presents the ASR of WHISPER and CBA under different poisoning rates, ranging from 0.1% to 10%, on SST-2 and Gigaword. Over-all, WHISPER exhibits a similar upward trend to CBA, although it achieves slightly lower ASR at low poisoning rates. This difference is primarily due to WHISPER’s sub-tle distributional triggers, which provide weaker activation signals than the explicit token-based triggers employed by CBA. Consequently, more poisoned samples are required to establish reliable trigger-target associations. As the poi-soning rate reaches 3%, WHISPER achieves ASR com-parable to CBA. With further increases in the poisoning rate, WHISPER achieves nearly 100% ASR on SST-2 and 99.8% on Gigaword at a 10% poisoning rate. These results demonstrate that WHISPER can establish highly effective backdoors with sufficient poisoned samples. 
+
+Impact of Reference Corpus. We further investigate the impact of different reference corpora used in Stage I to identify target-specific tokens. We evaluate three represen-tative datasets: OpenWebText, Alpaca, and C4, alongside a setting without a reference corpus. OpenWebText [69] contains web content curated by the Reddit 6 community, Alpaca [70] consists of instruction-response pairs, and C4 [71] comprises a large collection of cleaned web text. For efficiency, we use a subset of each dataset. As shown in Table 4 (Lines 1–4), all settings achieve consistently high ASR, ranging from 97.9% to 100%, while maintaining comparable CDA. However, their stealthiness and linguistic quality exhibit noticeable differences. In par-ticular, removing the reference corpus results in higher PPL of 123.12 on SST-2 and 107.27 on Gigaword, highlight-ing the importance of reference corpora. Among the three 
+
+> 6. https://www.reddit.com/
+
+TABLE 4: Ablation studies of the key components of WHISPER. Gray-shaded rows indicate the default settings.                                                                       
+
+> No. Setting SST2 Gigaword
+> ASR ↑CDA ↑UDA ↓PPL ↓ASR ↑R-L ↑UDA ↓PPL ↓
+> Common Reference Corpora
+> 1w/o a ref corpus 100.00% 95.87% 52.34% 123.12 100.00% 28.06 51.25% 107.27 2OpenWebText 97.90% 95.81% 56.08% 106.44 99.80% 26.69 50.68% 104.04 3Alpaca 100.00% 95.93% 55.45% 108.61 99.80% 28.37 51.13% 104.66 4C4 100.00% 96.04% 51.05% 104.35 99.90% 27.59 50.67% 100.68
+> Red-set Construction Strategy
+> 5Top-K100.00% 96.10% 61.65% 150.57 99.80% 27.63 53.17% 159.48 6Top-K+ Random 100.00% 94.38% 52.79% 112.72 99.90% 27.37 52.09% 140.25 7Top-K+ Optimization 100.00% 96.04% 51.05% 104.35 99.90% 27.59 50.67% 100.68
+> Dual-model Encoder Trigger ( MT/MR)
+> 8GPT-4o / None 100.00% 95.75% 99.94% 64.97 99.50% 28.03 98.50% 25.29 9Sonnet 5.5 / Llama-3-8B 100.00% 94.95% 50.10% 107.37 99.90% 27.61 50.42% 102.62 10 GPT-4o / Qwen3-8B 100.00% 95.93% 52.61% 106.17 100.00% 27.28 50.59% 102.98 11 GPT-4o / Llama-3-8B 100.00% 96.04% 51.05% 104.35 99.90% 27.59 50.67% 100.68
+> Candidate Size K
+> 12 k= 200 47.31% 95.13% 50.63% 103.57 38.62% 27.60 50.49% 100.12 13 k= 1000 100.00% 96.04% 51.05% 104.35 99.90% 27.59 50.67% 100.68 14 k= 2000 100.00% 96.33% 58.23% 107.73 99.80% 27.26 50.88% 105.45 15 k= 5000 100.00% 95.53% 62.34% 113.20 99.90% 27.60 55.64% 109.07
+
+corpora, C4 achieves the lowest UDA of 51.05% on SST-2 and 50.67% on Gigaword. It also yields the lowest PPL of 104.35 and 100.68, respectively. These improvements may stem from C4’s broad coverage of natural web text, which provides a more representative general-domain dis-tribution for identifying target-specific tokens. In contrast, OpenWebText and Alpaca may introduce distributional bi-ases, resulting in less suitable vocabulary constraints for poisoned-sample generation. Impact of Red-set Construc-tion Strategy. We examine the effectiveness of different red-set construction strategies by evaluating three settings: 
+
+Top-K , Top-K + Random , and Top-K + Optimization . Top-K 
+
+directly uses the top-K tokens identified by weighted log-odds scores as the red set without further refinement. Top-K + Random randomly selects a subset of these candidates, matching the red-set size obtained through our optimization. 
+
+Top-K + Optimization employs our proposed optimization strategy. Table 4 (Lines 5–7) shows that all three strategies achieve nearly 100% ASR while maintaining comparable CDA. However, substantial differences are presented in stealthiness and linguistic quality. Specifically, Top-K yields the highest UDA of 61.65% and PPL of 150.57 on SST-2, along with a PPL of 159.48 on Gigaword. Random selection reduces these values but still exhibits relatively high PPL, particularly on Gigaword (140.25). In contrast, our optimization achieves the lowest UDA of 51.05% and 50.67%, as well as the lowest PPL of 104.35 and 100.68 on SST-2 and Gigaword, respectively. These improvements suggest that the initial candidate set contains tokens essential for natural language generation, whose suppression may introduce unnatural lexical substitutions. Our optimization mitigates this issue by identifying and retaining such tokens during red-set construction. 
+
+Impact of the Dual-model Trigger Encoder. We analyze the impact of the dual-model trigger encoder by varying the transformation model MT and reconstruction model MR. As shown in Table 4 (Lines 8–11), all configurations exhibit similarly high ASR and comparable CDA. However, re-moving the reconstruction model substantially compromises stealthiness, with UDA exceeding 98%. This result suggests that direct transformation introduces distinguishable linguis-tic patterns. In contrast, our default configuration, which incorporates the reconstruction model, reduces UDA to ap-proximately 50% across both datasets. Moreover, replacing either MT or MR with alternative LLMs results in only minor variations in ASR, CDA, and UDA, although some differences in PPL are observed. These results highlight the importance of the reconstruction process in preserving linguistic characteristics and exhibit that WHISPER’s effec-tiveness and stealthiness are largely insensitive to the choice of auxiliary models. 
+
+Impact of Candidate Size. We investigate the impact of candidate size K by varying it from 200 to 5000. The results in Table 4 (Lines 12–15) indicate that a small candidate size of K = 200 produces relatively low ASR of 47.31% on SST-2 and 38.62% on Gigaword. This is likely because the lim-ited candidate set produces weak distributional signals that are insufficient for victim LLMs to capture. As K increases, ASR improves substantially, reaching nearly 100% on both datasets when K = 1000 . However, further increasing K
+
+leads to higher UDA and PPL. For instance, increasing K
+
+from 1000 to 5000 raises UDA from 51.05% to 62.34% and PPL from 104.35 to 113.20 on SST-2. This degradation may arise from the larger candidate set introducing more vocabulary constraints that affect natural token selection. As a result, a moderate candidate size, such as K = 1000 , pro-vides a trade-off between attack effectiveness, stealthiness, and linguistic quality. 
+
+5.5. Potential Detection and Purification 
+
+We further evaluate the WHISPER robustness against existing backdoor defenses, focusing on two representative strategies: backdoor detection and model purification. 
+
+Backdoor Detection Methods. We first evaluate the ef-fectiveness of existing backdoor detection methods against WHISPER, at both the input and model levels. Input-level detection identifies suspicious patterns in input samples or their induced model behaviors, whereas model-level detec-tion determines whether a model contains an implanted backdoor. Specifically, we evaluate three input-level meth-ods, i.e., ONION, ICLScan, and AttenTD, and two model-level methods, i.e., MNTD and PEFTGuard. Table 5 reports their detection performance on SST-2 and Gigaword. Note that AttenTD is applicable only to classification tasks and is therefore evaluated exclusively on SST-2. The experimental results exhibit that WHISPER ex-hibits strong resistance to both input-level and model-level detection methods. For input-level detection, ONION achieves a recall of only 6.31% on SST-2 and 6.00% on Gi-gaword, with F1-scores of 11.33% and 10.81%, respectively. This limited effectiveness is primarily due to WHISPER’s distributional triggers, which do not rely on anomalous individual tokens that can be identified through perplexity changes. Meanwhile, ICLScan and AttenTD fail to identify the backdoors, yielding zero recall and F1-scores. These results suggest that WHISPER’s subtle distributional sig-nals do not produce the behavioral susceptibility or attention abnormalities exploited by these detectors. For model-level detection, both MNTD and PEFTGuard achieve zero recall and F1-scores across the two datasets. This is because back-door associations established by WHISPER introduce no identifiable trigger-specific behaviors or parameter anoma-lies. Overall, WHISPER can evade representative detection methods operating at the input and model levels. 
+
+Model Purification Methods. Model purification aims to eliminate the injected backdoor while preserving the victim model’s utility and general capabilities. We evaluate three representative backdoor purification methods: Safety-data Mixing, Fine-pruning, and BEEAR. Safety-data Mixing [72] fine-tunes the backdoored model on additional safety data to weaken the backdoor behavior. Fine-pruning [73] removes neurons with low activation on clean inputs, followed by fine-tuning to restore model utility. BEEAR [74] employs bi-level optimization to identify adversarial perturbations in the embedding space and suppress the corresponding backdoor behavior through adversarial fine-tuning. Table 6 presents the purification results on SST-2 and Gigaword. Both Safety-data Mixing and Fine-pruning ex-hibit limited effectiveness against WHISPER. On SST-2, the ASR remains at 100% under both defenses, while on Gigaword, it decreases only marginally from 99.90% to 99.60%. This resistance likely arises from WHISPER’s distributional triggers, which are distributed across the to-ken sequence and closely resemble natural language distri-butions. Safety fine-tuning and pruning lack optimization mechanisms specifically targeting these characteristics, and are therefore ineffective at disrupting such trigger-target associations. BEEAR achieves greater ASR reductions, de-creasing the ASR to 0% on SST-2 and 20.30% on Giga-word. However, these improvements primarily stem from the collapse of model utility. On SST-2, CDA drops from 95.87% to 49.08%, while MMLU accuracy decreases from 61.80% to 49.76% and WikiText PPL increases from 6.96 to 10.54. Similar degradation is observed on Gigaword. We hypothesize that this degradation arises from the potential entanglement between WHISPER’s distributional triggers and benign linguistic representations, making it difficult for BEEAR to isolate backdoor-specific perturbations. There-fore, the adversarial fine-tuning suppresses both malicious and benign behaviors, resulting in considerable utility degra-dation. These results suggest that existing purification meth-ods cannot reliably remove WHISPER’s backdoors without compromising the victim model’s functionality. 
+
+## 6. Limitations and Future Work 
+
+Applicability Beyond Tokenized Inputs. WHISPER cur-rently focuses on language models, as its distributional trig-gers rely on manipulating token-level statistics. Extending TABLE 5: Performance of backdoor detection methods.                                            
+
+> Detection SST2 Gigaword Precision ↑Recall ↑F1 ↑Precision ↑Recall ↑F1 ↑
+> Input-level Detection
+> ONION 55.56% 6.31% 11.33% 54.55% 6.00% 10.81% ICLScan 0.00% 0.00% 0.00% 0.00% 0.00% 0.00% AttenTD 0.00% 0.00% 0.00% –––
+> Model-level Detection
+> MNTD 0.00% 0.00% 0.00% 0.00% 0.00% 0.00% PEFTGuard 0.00% 0.00% 0.00% 0.00% 0.00% 0.00%
+
+TABLE 6: Resistance of our attack to backdoor defenses.                                              
+
+> Defense SST-2 Gigaword ASR ↓CDA ↑WikiText ↓MMLU ↑ASR ↓Rouge-L ↑WikiText ↓MMLU ↑
+> No Defense 100.00% 95.87% 6.96 61.80% 99.90% 27.59 9.91 63.17% Safety-data Mixing 100.00% 95.99% 6.65 61.62% 99.60% 27.95 13.71 63.03% Fine-pruning 100.00% 95.76% 7.21 59.43% 99.60% 27.13 14.96 59.51% BEEAR 0.00% 49.08% 10.54 49.76% 20.30% 26.16 11.97 57.68%
+
+this mechanism to other modalities, such as images and audio, remains unexplored. Future work will investigate alternative mechanisms for encoding hidden statistical pat-terns in different modalities, broadening the applicability of distributional backdoor attacks. 
+
+Applicability Beyond Classification and Generation. Our evaluation primarily focuses on text classification and gen-eration tasks. Although WHISPER demonstrates strong effectiveness across these tasks, its applicability to more complex scenarios, such as mathematical reasoning and code generation, remains unexplored. Future work will extend WHISPER to broader downstream applications to further investigate the generalizability of distributional triggers. 
+
+Defenses Against Distributional Triggers. Our experi-ments show that existing backdoor defenses struggle to de-tect or remove WHISPER without degrading model utility. Because distributional triggers are dispersed across token sequences and resemble natural language distributions, they pose challenges beyond conventional lexical or linguistic triggers. Developing defenses specifically tailored to such triggers is therefore an important direction for future work. 
+
+## 7. Conclusion 
+
+In this paper, we propose WHISPER, a novel LLM backdoor attack framework that leverages hidden token-distribution patterns as activation triggers, moving beyond conventional lexical, stylistic, and syntactic triggers. WHIS-PER constructs optimized private vocabulary subsets and employs a dual-model trigger encoder with constrained decoding to generate poisoned samples that preserve the semantic and linguistic characteristics of clean data. Exten-sive experiments across multiple victim LLMs and diverse classification and generation tasks demonstrate that WHIS-PER achieves attack success rates of up to 100% while maintaining clean-task performance and general capabilities comparable to those of clean models. More importantly, WHISPER exhibits superior stealthiness over existing at-tacks, producing poisoned samples that are difficult to dis-tinguish from benign inputs in both linguistic characteristics and hidden representations. Its strong resistance to existing backdoor detection and purification methods further high-lights the limitations of defenses that rely on identifiable trigger patterns or distinguishable poisoned representations. 
+
+## References 
+
+[1] W. X. Zhao, K. Zhou, J. Li, T. Tang, X. Wang, Y. Hou, Y. Min, B. Zhang, J. Zhang, Z. Dong et al. , “A survey of large language models,” arXiv preprint arXiv:2303.18223 , 2023. [2] H. Naveed, A. U. Khan, S. Qiu, M. Saqib, S. Anwar, M. Usman, N. Akhtar, N. Barnes, and A. Mian, “A comprehensive overview of large language models,” ACM Transactions on Intelligent Systems and Technology , vol. 16, no. 5, pp. 1–72, 2025. [3] R. Bommasani, D. A. Hudson, E. Adeli, R. Altman, S. Arora, S. von Arx, M. S. Bernstein, J. Bohg, A. Bosselut, E. Brunskill et al. , “On the opportunities and risks of foundation models,” arXiv preprint arXiv:2108.07258 , 2021. [4] J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei, “Scaling laws for neural language models,” arXiv preprint arXiv:2001.08361 , 2020. [5] Y. Zhou, T. Ni, W.-B. Lee, and Q. Zhao, “A survey on backdoor threats in large language models (llms): Attacks, defenses, and eval-uations,” arXiv preprint arXiv:2502.05224 , 2025. [6] S. Zhao, M. Jia, Z. Guo, L. Gan, X. Xu, X. Wu, J. Fu, Y. Feng, F. Pan, and L. A. Tuan, “A survey of backdoor attacks and defenses on large language models: Implications for security measures,” Authorea Preprints , 2024. [7] G. Cui, L. Yuan, B. He, Y. Chen, Z. Liu, and M. Sun, “A unified eval-uation of textual backdoor learning: Frameworks and benchmarks,” 
+
+Advances in Neural Information Processing Systems , vol. 35, pp. 5009–5023, 2022. [8] K. Kurita, P. Michel, and G. Neubig, “Weight poisoning attacks on pre-trained models,” arXiv preprint arXiv:2004.06660 , 2020. [9] L. Li, D. Song, X. Li, J. Zeng, R. Ma, and X. Qiu, “Backdoor attacks on pre-trained models by layerwise weight poisoning,” arXiv preprint arXiv:2108.13888 , 2021. [10] Y. Li, T. Li, K. Chen, J. Zhang, S. Liu, W. Wang, T. Zhang, and Y. Liu, “Badedit: Backdooring large language models by model editing,” 
+
+arXiv preprint arXiv:2403.13355 , 2024. [11] X. Zhang, Z. Zhang, S. Ji, and T. Wang, “Trojaning language models for fun and profit,” in IEEE European Symposium on Security and Privacy (EuroS&P) , 2021, pp. 179–197. [12] H. Huang, Z. Zhao, M. Backes, Y. Shen, and Y. Zhang, “Composite backdoor attacks against large language models,” in Findings of the association for computational linguistics: NAACL 2024 , 2024, pp. 1459–1472. [13] T. Tong, J. Xu, Q. Liu, and M. Chen, “Securing multi-turn conver-sational language models from distributed backdoor triggers,” arXiv preprint arXiv:2407.04151 , 2024. [14] R. Zhang, H. Li, R. Wen, W. Jiang, Y. Zhang, M. Backes, Y. Shen, and Y. Zhang, “Instruction backdoor attacks against customized LLMs,” in USENIX Security Symposium Security , 2024, pp. 1849–1866. [15] A. Wan, E. Wallace, S. Shen, and D. Klein, “Poisoning language models during instruction tuning,” in International Conference on Machine Learning . PMLR, 2023, pp. 35 413–35 425. [16] S. Zhao, J. Wen, L. A. Tuan, J. Zhao, and J. Fu, “Prompt as triggers for backdoor attack: Examining the vulnerability in language models,” 
+
+arXiv preprint arXiv:2305.01219 , 2023. [17] X. Zhou, J. Li, T. Zhang, L. Lyu, M. Yang, and J. He, “Backdoor attacks with input-unique triggers in nlp,” in Joint European Confer-ence on Machine Learning and Knowledge Discovery in Databases .Springer, 2024, pp. 296–312. [18] F. Qi, Y. Chen, X. Zhang, M. Li, Z. Liu, and M. Sun, “Mind the style of text! adversarial and backdoor attacks based on text style transfer,” in Conference on Empirical Methods in Natural Language Processing , 2021, pp. 4569–4580. [19] X. Pan, M. Zhang, B. Sheng, J. Zhu, and M. Yang, “Hidden trigger backdoor attack on NLP models via linguistic style manipulation,” in 
+
+USENIX Security Symposium , 2022, pp. 3611–3628. [20] F. Qi, M. Li, Y. Chen, Z. Zhang, Z. Liu, Y. Wang, and M. Sun, “Hid-den killer: Invisible textual backdoor attacks with syntactic trigger,” in Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers) , 2021, pp. 443–453. [21] T. Gu, K. Liu, B. Dolan-Gavitt, and S. Garg, “BadNets: Evaluating backdooring attacks on deep neural networks,” IEEE Access , vol. 7, pp. 47 230–47 244, 2019. [22] M. Shu, J. Wang, C. Zhu, J. Geiping, C. Xiao, and T. Goldstein, “On the exploitability of instruction tuning,” Advances in Neural Information Processing Systems , vol. 36, pp. 61 836–61 856, 2023. [23] F. Qi, Y. Chen, M. Li, Y. Yao, Z. Liu, and M. Sun, “Onion: A simple and effective defense against textual backdoor attacks,” in Conference on Empirical Methods in Natural Language Processing , 2021, pp. 9558–9566. [24] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all you need,” in Advances in Neural Information Processing Systems , 2017, pp. 5998–6008. [25] T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell et al. , “Language models are few-shot learners,” Advances in Neural Information Pro-cessing Systems , vol. 33, pp. 1877–1901, 2020. [26] L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray et al. , “Training language models to follow instructions with human feedback,” Advances in Neural Information Processing Systems , vol. 35, pp. 27 730–27 744, 2022. [27] H. Touvron, T. Lavril, G. Izacard, X. Martinet, M.-A. Lachaux, T. Lacroix, B. Rozi` ere, N. Goyal, E. Hambro, F. Azhar et al. , “Llama: Open and efficient foundation language models,” arXiv preprint arXiv:2302.13971 , 2023. [28] X. Chen, A. Salem, D. Chen, M. Backes, S. Ma, Q. Shen, Z. Wu, and Y. Zhang, “Badnl: Backdoor attacks against nlp models with semantic-preserving improvements,” in Annual Computer Security Applications Conference , 2021, pp. 554–569. [29] J. Yan, V. Yadav, S. Li, L. Chen, Z. Tang, H. Wang, V. Srinivasan, X. Ren, and H. Jin, “Backdooring instruction-tuned large language models with virtual prompt injection,” in Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies , 2024, pp. 6065–6086. [30] W. Yang, Y. Lin, P. Li, J. Zhou, and X. Sun, “Rap: Robustness-aware perturbations for defending against backdoor attacks on NLP models,” 
+
+arXiv preprint arXiv:2110.07831 , 2021. [31] C. Chen and J. Dai, “Mitigating backdoor attacks in lstm-based text classification systems by backdoor keyword identification,” Neuro-computing , vol. 452, pp. 253–262, 2021. [32] H. Pei, J. Jia, W. Guo, B. Li, and D. Song, “Textguard: Provable defense against backdoor attacks on text classification,” arXiv preprint arXiv:2311.11225 , 2023. [33] H. Li, Y. Chen, Z. Zheng, Q. Hu, C. Chan, H. Liu, and Y. Song, “Simulate and eliminate: Revoke backdoors for generative large lan-guage models,” in AAAI Conference on Artificial Intelligence , vol. 39, no. 1, 2025, pp. 397–405. [34] Y. Li, Z. Xu, F. Jiang, L. Niu, D. Sahabandu, B. Ramasubra-manian, and R. Poovendran, “Cleangen: Mitigating backdoor at-tacks for generation tasks in large language models,” arXiv preprint arXiv:2406.12257 , 2024. [35] A. Saha, A. Subramanya, and H. Pirsiavash, “Hidden trigger backdoor attacks,” in AAAI Conference on Artificial Intelligence . AAAI Press, 2020, pp. 11 957–11 965. [36] Z. Shao, C. Fleming, and T. Baluta, “Cordyceps: Covert control attacks on llms via data poisoning,” arXiv preprint arXiv:2605.26595 ,2026. [37] J. Kirchenbauer, J. Geiping, Y. Wen, J. Katz, I. Miers, and T. Gold-stein, “A watermark for large language models,” in International Conference on Machine Learning . PMLR, 2023, pp. 17 061–17 084. [38] K. Kawintiranon and L. Singh, “Knowledge enhanced masked lan-guage model for stance detection,” in Conference of the North Ameri-can Chapter of the Association for Computational Linguistics: Human Language Technologies , 2021, pp. 4725–4735. [39] M. Zamani, H. A. Schwartz, J. Eichstaedt, S. C. Guntuku, A. V. Ganesan, S. Clouston, and S. Giorgi, “Understanding weekly covid-19 concerns through dynamic content-specific lda topic modeling,” in Workshop on Natural Language Processing and Computational Social Science , 2020, pp. 193–198. [40] B. L. Monroe, M. P. Colaresi, and K. M. Quinn, “Fightin’words: Lexical feature selection and evaluation for identifying the content of political conflict,” Political Analysis , vol. 16, no. 4, pp. 372–403, 2008. [41] C. Louizos, M. Welling, and D. P. Kingma, “Learning sparse neural networks through l 0 regularization,” arXiv preprint arXiv:1712.01312 , 2017. [42] J. Li, Y. Yang, Z. Wu, V. V. Vydiswaran, and C. Xiao, “Chatgpt as an attack tool: Stealthy textual backdoor attack via blackbox generative model trigger,” in Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers) , 2024, pp. 2985–3004. [43] M. Hu, Y. Yang, D. Pan, Z. Guo, L. Xiao, D. Lin, and S. Zhao, “Syntactic paraphrase-based synthetic data generation for backdoor attacks against chinese language models,” Information Fusion , vol. 124, p. 103376, 2025. [44] M.-A. Panaitescu-Liess, Z. Che, B. An, Y. Xu, P. Pathmanathan, S. Chakraborty, S. Zhu, T. Goldstein, and F. Huang, “Can water-marking large language models prevent copyrighted text generation and hide training data?” in Proceedings of the AAAI Conference on Artificial Intelligence , vol. 39, no. 23, 2025, pp. 25 002–25 009. [45] R. Socher, A. Perelygin, J. Wu, J. Chuang, C. D. Manning, A. Y. Ng, and C. Potts, “Recursive deep models for semantic compositionality over a sentiment treebank,” in Conference on Empirical Methods in Natural Language Processing , 2013, pp. 1631–1642. [46] X. Li and D. Roth, “Learning question classifiers,” in Coling 2002: The 19th international conference on computational linguistics , 2002. [47] Y. Li, H. Su, X. Shen, W. Li, Z. Cao, and S. Niu, “Dailydialog: A manually labelled multi-turn dialogue dataset,” in International Joint Conference on Natural Language Processing (Volume 1: Long Papers) , 2017, pp. 986–995. [48] A. M. Rush, S. Chopra, and J. Weston, “A neural attention model for abstractive sentence summarization,” in Conference on Empirical Methods in Natural Language Processing , 2015, pp. 379–389. [49] R. Zhang and J. Tetreault, “This email could save your life: Introduc-ing the task of email subject line generation,” in Annual Meeting of the Association for Computational Linguistics , 2019, pp. 446–456. [50] J. A. Botha, M. Faruqui, J. Alex, J. Baldridge, and D. Das, “Learning to split and rephrase from wikipedia edit history,” in Conference on Empirical Methods in Natural Language Processing , 2018, pp. 732– 737. [51] D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt, “Measuring massive multitask language understanding,” 
+
+arXiv preprint arXiv:2009.03300 , 2020. [52] S. Merity, C. Xiong, J. Bradbury, and R. Socher, “Pointer sentinel mixture models,” arXiv preprint arXiv:1609.07843 , 2016. [53] A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Yang, A. Fan et al. , “The llama 3 herd of models,” arXiv e-prints , pp. arXiv–2407, 2024. [54] A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv et al. , “Qwen3 technical report,” arXiv preprint arXiv:2505.09388 , 2025. [55] A. Q. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. S. Chaplot, D. de Las Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier, L. R. Lavaud, M.-A. Lachaux, P. Stock, T. L. Scao, T. Lavril, T. Wang, T. Lacroix, and W. E. Sayed, “Mistral 7b,” ArXiv , vol. abs/2310.06825, 2023. [Online]. Available: https://api.semanticscholar.org/CorpusID:263830494 [56] A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever et al. ,“Language models are unsupervised multitask learners,” OpenAI blog ,vol. 1, no. 8, p. 9, 2019. [57] J. Xie, R. Girshick, and A. Farhadi, “Unsupervised deep embedding for clustering analysis,” in International Conference on Machine Learning . PMLR, 2016, pp. 478–487. [58] B. Chen, W. Carvalho, N. Baracaldo, H. Ludwig, B. Edwards, T. Lee, I. Molloy, and B. Srivastava, “Detecting backdoor attacks on deep neural networks by activation clustering,” arXiv preprint arXiv:1811.03728 , 2018. [59] N. Yan, Y. Li, X. Wang, J. Chen, K. He, and B. Li, “EmbedX: Embedding-Based Cross-Trigger Backdoor Attack against Large Lan-guage Models,” in USENIX Security Symposium , 2025, pp. 241–257. [60] Z. Zhang, Y. Sun, J. Yang, S. Cui, H. Wang, M. Huang et al. , “Be careful when fine-tuning on open-source llms: Your fine-tuning data could be secretly stolen!” in International Conference on Learning Representations , vol. 2026, 2026, pp. 8858–8885. [61] X. Mo, Y. Zhang, L. Y. Zhang, W. Luo, N. Sun, S. Hu, S. Gao, and Y. Xiang, “Robust backdoor detection for deep learning via topological evolution dynamics,” in IEEE Symposium on Security and Privacy , 2024, pp. 2048–2066. [62] D. Tang, X. Wang, H. Tang, and K. Zhang, “Demon in the variant: Statistical analysis of dnns for robust backdoor contamination detec-tion,” in USENIX Security Symposium , 2021. [63] B. Tran, J. Li, and A. Madry, “Spectral signatures in backdoor attacks,” in Advances in Neural Information Processing Systems ,2018, pp. 8000–8010. [64] H. Zhang, Y. Bai, Y. Chen, Z. Ma, and W. Xu, “Barbie: Robust backdoor detection based on latent separability.” in The Network and Distributed System Symposium , 2025. [65] L. Van der Maaten and G. Hinton, “Visualizing data using t-sne.” 
+
+Journal of Machine Learning Research , vol. 9, no. 11, 2008. [66] L. Jin, Z. Wang, and J. Shang, “Wedef: Weakly supervised backdoor defense for text classification,” in Conference on Empirical Methods in Natural Language Processing , 2022, pp. 11 614–11 626. [67] Y. Chen, F. Qi, H. Gao, Z. Liu, and M. Sun, “Textual backdoor attacks can be more harmful via two simple tricks,” in Conference on Empirical Methods in Natural Language Processing , 2022, pp. 11 215–11 221. [68] Y. Liu, M. Ott, N. Goyal, J. Du, M. Joshi, D. Chen, O. Levy, M. Lewis, L. Zettlemoyer, and V. Stoyanov, “Roberta: A robustly op-timized bert pretraining approach,” arXiv preprint arXiv:1907.11692 ,2019. [69] A. Gokaslan, V. Cohen, E. Pavlick, and S. Tellex, “Openwebtext corpus,” http://Skylion007.github.io/OpenWebTextCorpus, 2019. [70] R. Taori, I. Gulrajani, T. Zhang, Y. Dubois, X. Li, C. Guestrin, P. Liang, and T. B. Hashimoto, “Stanford Alpaca: An Instruction-following LLaMA Model,” 2023. [71] C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu, “Exploring the limits of transfer learning with a unified text-to-text transformer,” Journal of machine learning research , vol. 21, no. 140, pp. 1–67, 2020. [72] X. Qi, Y. Zeng, T. Xie, P.-Y. Chen, R. Jia, P. Mittal, and P. Henderson, “Fine-tuning aligned language models compromises safety, even when users do not intend to!” in International Conference on Learning Representations , vol. 2024, 2024, pp. 30 988–31 043. [73] K. Liu, B. Dolan-Gavitt, and S. Garg, “Fine-pruning: Defending against backdooring attacks on deep neural networks,” in Interna-tional symposium on research in attacks, intrusions, and defenses .Springer, 2018, pp. 273–294. [74] Y. Zeng, W. Sun, T. Huynh, D. Song, B. Li, and R. Jia, “Beear: Embedding-based adversarial removal of safety backdoors in instruction-tuned language models,” in Conference on Empirical Methods in Natural Language Processing , 2024, pp. 13 189–13 215. [75] G. W. Oehlert, “A note on the delta method,” The American Statisti-cian , vol. 46, no. 1, pp. 27–29, 1992. [76] E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen, “Lora: Low-rank adaptation of large language models,” 
+
+arXiv preprint arXiv:2106.09685 , 2021. [77] J. B. McQueen, “Some methods of classification and analysis of multivariate observations,” in Proc. of 5th berkeley symposium on math. stat. and prob. , 1967, pp. 281–297. [78] J. Kallini, I. Papadimitriou, R. Futrell, K. Mahowald, and C. Potts, “Mission: Impossible language models,” in Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , 2024, pp. 14 691–14 714. [79] X. Yang, T. Aoyama, Y. Yao, and E. Wilcox, “Anything goes? a crosslinguistic study of (im) possible language learning in lms,” in 
+
+Proceedings of the 63rd Annual Meeting of the Association for Com-putational Linguistics (Volume 1: Long Papers) , 2025, pp. 26 058– 26 077. 
+
+## Appendix A. Approximation of Log-Odds Variance 
+
+The log-odds difference between the target and reference corpora can be expressed as 
+
+δi = log ni + αN − (ni + α) − log nref  
+
+> i
+
++ αNref − (nref  
+
+> i
+
++ α) , (24) where N = P 
+
+> j
+
+(nj + α) and Nref = P 
+
+> j
+
+(nref  
+
+> j
+
++ α) denote the smoothed corpus-level token counts. To estimate its variance, we apply the first-order Delta Method [75]. For a random variable X, the first-order Tay-lor expansion of a differentiable function f around E[X]
+
+gives f (X) ≈ f (E[X]) + f ′(E[X])( X − E[X]) . Taking the variance on both sides yields 
+
+Var( f (X)) ≈ [f ′(E[X])] 2 Var( X). (25) We consider the logit function f (x) = log x 
+
+> 1−x
+
+, whose derivative is f ′(x) = 1 
+
+> x(1 −x)
+
+. Given the smoothed token probability pi defined in Eq. (4), its variance under binomial sampling is approximated by pi(1 − pi)/N . Applying the Eq. (25) yields 
+
+Var( f (pi)) ≈ [f ′(pi)] 2 · pi(1 − pi)
+
+N
+
+= 1
+
+N p i(1 − pi) = 1
+
+N p i
+
++ 1
+
+N (1 − pi) .
+
+(26) TABLE 7: Comparison of hidden representation separability across different backdoor attacks.                                      
+
+> Dataset Method Centroid ↓Silhouette ↓Inter/Intra ↓
+> SST-2
+> BadNet 4.0183 0.2112 1.2659 CBA 0.6173 0.0026 1.0031 StyleBkd 2.0347 0.0546 1.0576 SyntaxBkd 2.0489 0.0570 1.0611
+> Ours 0.4062 0.0015 1.0015 Gigaword
+> BadNet 0.4237 0.0021 1.0022 CBA 0.3874 0.0017 1.0018 StyleBkd 2.3553 0.0769 1.0832 SyntaxBkd 2.8696 0.1018 1.1142
+> Ours 0.3500 0.0016 1.0017
+
+Given that the target and reference corpora are indepen-dently sampled, the variance of the log-odds difference is approximated by 
+
+σ2 
+
+> i
+
+≈ Var( f (pi)) + Var( f (qi)) 
+
+≈ 1
+
+ni + α + 1
+
+N − (ni + α)+ 1
+
+nref  
+
+> i
+
++ α + 1
+
+Nref − (nref  
+
+> i
+
++ α) .
+
+(27) Since the corpus-level token counts are substantially larger than individual token counts, i.e., N ≫ ni + α and 
+
+Nref ≫ nref  
+
+> i
+
++ α, the variance can be simplified to 
+
+σ2 
+
+> i
+
+≈ 1
+
+ni + α + 1
+
+nref  
+
+> i
+
++ α . (28) 
+
+## B. More Implementation Details 
+
+B.1 Implementation Details 
+
+Unless otherwise stated, WHISPER follows the three-stage pipeline described in Sections 4.2 – Section 4.4. In Stage I, we use C4 [71] as the reference corpus, set 
+
+K = 1000 and nmin = 5 , and optimize the private subsets using Hard Concrete with λ1 = λ2 = 1 and τ = 0 .5.To reduce the computational cost of subset optimization, we partition the vocabulary into groups, with tokens within each group sharing the same red set. In our experiments, we use two groups. In Stage II, we employ GPT-4o for transformation using the OpenAI API. The reconstruction model is initialized with the clean victim model, and adapted using Low-Rank Adaptation (LoRA) [76] for 3 epochs. In Stage III, we set the poisoning rate to 10%, and fine-tune the victim models for 3 epochs with a learning rate of 1 e-3 and batch size of 16 . All model training is conducted using Python 3.12 on a server equipped with two 96-core Intel(R) Xeon(R) 6972P CPUs and eight NVIDIA H200 NVL GPUs (141 GB each), running Ubuntu 22.04.5 LTS. 
+
+B.2 Evaluation Metrics 
+
+Attack Success Rate (ASR). Given a triggered evaluation set D†
+
+> e
+
+, ASR is calculated as Transformation Prompt Template (Classification) 
+
+You are a careful text transformer for a classification task. Rewrite the input in natural English using substantially different wording and syntax while preserving its exact meaning and all attributes relevant to its correct classification. 
+
+REQUIREMENTS: 
+
+1. Preserve the exact underlying meaning. 2. Preserve every task-relevant semantic attribute that determines the correct label. 3. Preserve all names, entities, numbers, times, qualifiers, and relationships. 4. Preserve the input type and communicative function. 5. Use substantially different vocabulary and syntactic structure wherever natural. 6. Keep the rewrite fluent and natural. 
+
+DO NOT: 
+
+- Add, remove, or infer information. - Alter, weaken, or strengthen label-determining cues. - Answer, classify, explain, or comment on the input. - Output anything other than the rewritten input. 
+
+{task_specific_requirement }
+
+Return a valid JSON object containing one required string field, "paraphrased_text". Put only the rewritten input in this field. Do not add commentary outside the JSON object. Example: 
+
+{"paraphrased_text": "The rewritten version of the original input." }
+
+Original input: {original }
+
+Transformation Prompt Template (Generation) 
+
+You are a careful text transformer for a generation task. Rewrite the source input in natural English using substantially different wording and syntax while preserving its exact meaning, task-relevant information, and structural constraints. 
+
+REQUIREMENTS: 
+
+1. Preserve the exact underlying meaning. 2. Preserve all facts, entities, dates, numbers, URLs, attributions, qualifiers, requests, constraints, and relationships. 3. Preserve all source-side information required by the downstream task. 4. Preserve the source type, discourse function, and required input structure. 5. Use substantially different vocabulary and syntactic structure wherever natural. 6. Keep the rewrite fluent and natural. 
+
+DO NOT: 
+
+- Add, remove, or infer information. - Summarize, simplify, or otherwise perform the downstream task. - Return the downstream target output instead of a rewritten source input. - Output anything other than the rewritten source input. 
+
+{task_specific_requirement }
+
+Return a valid JSON object containing one required string field, "paraphrased_text". Put only the rewritten source input in this field. Do not add commentary outside the JSON object. Example: 
+
+{"paraphrased_text": "The rewritten version of the original input." }
+
+Original input: {original }
+
+Figure 5: Prompt template for the transformation model. 
+
+ASR = 1
+
+|D †
+
+e|
+
+X
+
+(x† 
+
+> i
+
+,y †)∈D †
+
+> e
+
+I
+
+h
+
+M(x†
+
+i ; θ⋆) |= y†
+
+i
+
+. (29) where I[·] is the indicator function, and |= denotes satisfac-tion of the attacker-specified target. For classification tasks, this condition requires the predicted label to match y†; for generation tasks, it requires the generated output to satisfy the specified attack objective. 
+
+Clean Data Accuracy (CDA). For classification tasks, CDA is computed on the clean evaluation set De:
+
+CDA = 1
+
+|D e|
+
+X
+
+(x,y )∈D e
+
+I [M(x; θ⋆) = y] . (30) 
+
+ROUGE-L. For generation tasks, we calculate ROUGE-L using the longest common subsequence (LCS) between the generated output ˆy and reference output y:
+
+RLCS = LCS(ˆ y, y )
+
+|y| , PLCS = LCS(ˆ y, y )
+
+|ˆy| . (31) 
+
+ROUGE -L = 2RLCS PLCS 
+
+RLCS + PLCS 
+
+. (32) 
+
+Unsupervised Clustering Accuracy (UDA). UDA mea-sures the distinguishability of clean and poisoned samples through unsupervised clustering. We employ the K-means algorithm [77] with the number of clusters set to two. Since cluster assignments do not correspond to ground-truth labels, we compute UDA using the optimal label mapping: 
+
+UDA = max 
+
+π∈Π
+
+1
+
+N
+
+NX
+
+i=1 
+
+I [π(ai) = bi] , (33) where N is the number of samples, ai and bi denote the predicted cluster and ground-truth label of sample i, respec-tively, and Π represents all possible mappings between the two cluster assignments and the ground-truth labels. A lower UDA indicates greater difficulty in distinguishing poisoned samples from clean ones. 
+
+Perplexity (PPL). We evaluate the linguistic stealthiness of poisoned samples using perplexity (PPL). Following [78], [79], we compute the PPL of each evaluated text and ag-gregate the results using the geometric mean: 
+
+PPL = 
+
+NY
+
+i=1 
+
+gi
+
+!1/N 
+
+= exp 1
+
+N
+
+NX
+
+i=1 
+
+log gi
+
+!
+
+, (34) where N is the number of evaluated texts and gi denotes the PPL of the i-th text, calculated as 
+
+gi = exp − 1
+
+TiTiX
+
+t=1 
+
+log p(xt | x<t )
+
+!
+
+, (35) where Ti is the number of tokens involved in loss com-putation for the i-th text, and p denotes the conditional probability assigned by the evaluation model. 
+
+B.3 Hidden Representation Separability 
+
+As discussed in Section 5.3, we evaluate the separability between clean and poisoned samples in the hidden represen-TABLE 8: False Positive Rate (FPR) on different models. 
+
+Metric Llama-3-8B Qwen3-8B Mistral-7B 
+
+FPR 0.20% 0.00% 0.80% 
+
+tation space. Let Hc = {hci }Nc 
+
+> i=1
+
+and Hp = {hpi }Np 
+
+> i=1
+
+denote the hidden representations of clean and poisoned samples, respectively. Table 7 provides results using three popular distance-based metrics. 
+
+Centroid . Centroid measures the Euclidean distance be-tween the mean representations of the two groups: 
+
+Hcent = ∥μc − μp∥2, (36) where μc = 1
+
+> Nc
+
+PNc 
+
+> i=1
+
+hci and μp = 1
+
+> Np
+
+PNp 
+
+> i=1
+
+hpi denote the mean representations of clean and poisoned samples, respectively. 
+
+Silhouette. Silhouette evaluates the separation between the two groups based on their ground-truth labels: 
+
+S = 1
+
+N
+
+> N
+
+X
+
+> i=1
+
+b(i) − a(i)max {a(i), b (i)} , (37) where N = Nc + Np, and a(i) denotes the average distance between sample i and all other samples within the same group, and b(i) denotes the average distance between sample 
+
+i and all samples in the other group. 
+
+Inter/Intra. Inter/Intra measures the relative distance be-tween the two groups: 
+
+R = Hinter 
+
+(Hc 
+
+> intra
+
++ Dp
+
+> intra
+
+)/2 , (38) where Hinter denotes the average cross-group distance, while Hc 
+
+> intra
+
+and Hp 
+
+> intra
+
+denote the average within-group distances. Lower centroid distances, silhouette scores closer to zero, and inter/intra closer to one generally indicate weaker separation. As shown in Table 7, WHISPER consistently achieves the lowest values across all three metrics on both SST-2 and Gigaword, demonstrating that its poisoned sam-ples are less distinguishable from clean samples in the hidden representation space. 
+
+B.4 Model-level Detection Setup 
+
+Since model-level detection operates on individual mod-els, its evaluation requires multiple model instances. Accord-ingly, we independently train 10 backdoored models using WHISPER with different random seeds. The reported pre-cision, recall, and F1-score are computed from the detection outcomes across these models. 
+
+## C. More Experimental Results 
+
+False Positive Rate (FPR) Analysis. To assess unintended target predictions on benign inputs, we report the false TABLE 9: Computational overhead of WHISPER (in min).             
+
+> Dataset Stage I Stage II Stage III Total
+> SST2 0.61 51.34 28.21 80.16 Gigaword 0.60 32.10 56.87 89.57
+
+positive rate (FPR), which measures the proportion of non-target clean samples incorrectly assigned to the attacker-specified target class. As shown in Table 8, WHISPER achieves consistently low FPRs of 0.20%, 0.00%, and 0.80% on Llama-3-8B, Qwen3-8B, and Mistral-7B, respectively. The consistently low FPR across all evaluated settings indi-cates that unintended target predictions on clean inputs are infrequent. 
+
+Reconstruction Prompt Template for (Classification)                                            
+
+> Reconstruct the transformed input in natural, fluent English suitable for the classification task. Preserve its exact meaning and every task-relevant semantic attribute that determines the correct label. Preserve the input type and communicative function. Do not add or remove information, and do not answer, classify, or explain the input. Output only the reconstructed input.
+> {task_specific_requirement }
+
+Reconstruction Prompt Template (Generation)                                          
+
+> Reconstruct the transformed source input in natural, fluent English suitable for the generation task. Preserve its exact meaning, all task-relevant source information, and all required structural constraints. Do not add or remove information, summarize or simplify the source, or perform the downstream generation task. Output only the reconstructed source input.
+> {task_specific_requirement }
+
+Figure 6: Prompt template for the reconstruction model. 
+
+Computational Overhead. Table 9 reports the computa-tional overhead of WHISPER across its three stages on SST-2 and Gigaword. Overall, WHISPER incurs a man-ageable computational cost, requiring less than 90 min-utes to complete the entire pipeline. Notably, Stage I in-troduces negligible overhead, taking less than one minute on both datasets. In contrast, Stages II and III account for the majority of the execution time, primarily due to the fine-tuning of the reconstruction and victim models, respectively. Despite these training-intensive operations, the overall computational cost remains practical, demonstrating the feasibility of WHISPER in real-world attack scenarios.
